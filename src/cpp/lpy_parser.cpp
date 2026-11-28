@@ -282,7 +282,7 @@ static std::string::const_iterator
 readPythonFragment(std::string::const_iterator it,
                    std::string::const_iterator end,
                    const std::string& delimiters,
-                   int lineno = -1)
+                   int lineno = -1, bool axialPattern = false)
 {
     std::vector<char> closing;
     while (it != end) {
@@ -306,14 +306,16 @@ readPythonFragment(std::string::const_iterator it,
             closing.push_back(')');
             break;
         case '[':
-            closing.push_back(']');
+            if (!axialPattern || !closing.empty()) closing.push_back(']');
             break;
         case '{':
-            closing.push_back('}');
+            if (!axialPattern || !closing.empty()) closing.push_back('}');
             break;
         case ')':
         case ']':
         case '}':
+            // At the top level of an LPy pattern these are module symbols.
+            if (axialPattern && closing.empty() && token != ')') break;
             if (closing.empty() || closing.back() != token)
                 LsysSyntaxError("Unexpected closing delimiter in Python fragment.", "", lineno);
             else closing.pop_back();
@@ -324,6 +326,38 @@ readPythonFragment(std::string::const_iterator it,
     if (!closing.empty())
         LsysSyntaxError("Unclosed delimiter in Python fragment.", "", lineno);
     return end;
+}
+
+// Keep top-level pattern symbols separate from nested Python argument delimiters.
+static SourceIterator appendContextQuery(std::string& code, SourceIterator keyword,
+                                         SourceIterator it, SourceIterator end,
+                                         const std::string& filename, int lineno)
+{
+    while (it != end && (*it == ' ' || *it == '\t')) ++it;
+    if (it == end || *it != '(') {
+        LsysSyntaxError("Cannot find opening bracket of InContext", filename, lineno);
+        return end;
+    }
+
+    const auto patternBegin = it + 1;
+    auto close = readPythonFragment(patternBegin, end, ",)", lineno, true);
+    auto parameters = close;
+    while (close != end && *close == ',') {
+        parameters = close;
+        close = readPythonFragment(close + 1, end, ",)", lineno);
+    }
+    if (close == end) {
+        LsysSyntaxError("Cannot find closing bracket of InContext", filename, lineno);
+        return end;
+    }
+    if (parameters == close)
+        LsysWarning("No parameter dictionary found in arguments.", filename, lineno);
+
+    const PatternString query(std::string(patternBegin, parameters), lineno);
+    const size_t id = PatternStringManager::get().register_pattern(query);
+    code += "p" + std::string(keyword, patternBegin) + TOOLS(number)(id);
+    code.append(parameters, close + 1);
+    return close + 1;
 }
 
 /*---------------------------------------------------------------------------*/
@@ -627,14 +661,16 @@ Lsystem::set( const std::string&   _rules , std::string * pycode,
               std::string axiomcode = LsysContext::AxiomVariable + " = ";
               int axiomsize = 0;
               axiomcode += LpyParsing::lstring2py(_it,endpycode,'\n',lineno,&axiomsize);
-              ++lineno;
-              ++_it;
-              if (axiomsize == 0 && (*_it == '\t' || *_it == ' ')){
+              if (_it != endpycode) {
+                  ++lineno;
+                  ++_it;
+              }
+              if (axiomsize == 0 && _it != endpycode && (*_it == '\t' || *_it == ' ')){
                   code += "def "+LsysContext::AxiomVariable+"() :\n";
                   axiom_is_function = true;
               }
               else {
-                  code += axiomcode + *(_it-1);
+                  code += axiomcode + '\n';
               }
 
 			}
@@ -771,7 +807,7 @@ Lsystem::set( const std::string&   _rules , std::string * pycode,
 		  _it2 = _it;
           if(matchDirective(_it,begcode,endpycode,Directive::Undeclare)){
             code+=std::string(beg,_it2);
-			LpyParsing::ModNameList modules = LpyParsing::parse_modlist(_it,endpycode,false);
+			LpyParsing::ModNameList modules = LpyParsing::parse_modlist(_it, endpycode, '\n');
 			code+=" # "+std::string(_it2,_it);
 			for(LpyParsing::ModNameList::const_iterator itmod = modules.begin(); 
 				 itmod != modules.end(); ++itmod){
@@ -878,26 +914,10 @@ Lsystem::set( const std::string&   _rules , std::string * pycode,
 		case 'I': // python comments before rules
 		  _it2 = _it;
 			if (has_keyword_pattern(_it,begcode,endpycode,"InLeftContext") || has_keyword_pattern(_it,begcode,endpycode,"InRightContext")){
-				code+=std::string(beg,_it2);
-				while(_it != endpycode && (*_it == ' ' || *_it == '\t') )++_it;
-		
-				if(*_it != '(') LsysParserSyntaxError("Cannot find opening bracket of InContext");
-				std::string::const_iterator eit = next_token(_it,endpycode);
-				std::string::const_iterator epit = eit-1;
-				while (epit != _it && *epit != ',') {
-					--epit;
-					if (epit != _it && *epit == ')') 
-						while (epit != _it && *epit != '(') --epit;
-				}
-				if (epit == _it){
-					LsysParserWarning("No parameter dictionnay found in arguments. ");
-					epit = eit-1;
-				}
-
-				PatternString q(std::string(_it+1,epit),lineno);
-				size_t pid = PatternStringManager::get().register_pattern(q);
-				code += std::string("p")+std::string(_it2,_it+1)+TOOLS(number)(pid)+std::string(epit,eit);
-				beg = eit;
+                code.append(beg, _it2);
+                _it = appendContextQuery(code, _it2, _it, endpycode, filename, lineno);
+                lineno += std::count(_it2, _it, '\n');
+                beg = _it;
 			}
 			else { if(_it!=endpycode)++_it; toendlineA(_it,endpycode); }
 		  break;
@@ -1425,32 +1445,7 @@ std::string LsysRule::getCoreCode()
     const int sourceLine = lineno == -1 ? lineno : lineno + llineno;
     const auto kind = syntax->kind;
     if (syntax->payload == RuleBodyPayload::ContextQuery) {
-        while (it != _end && (*it == ' ' || *it == '\t')) ++it;
-        if (it == _end || *it != '(') {
-            LsysError("Cannot find opening bracket of InContext", "", sourceLine);
-            break;
-        }
-        const auto endQuery = next_token(it, _end);
-        if (*(endQuery - 1) != ')') {
-            LsysError("Cannot find closing bracket of InContext", "", sourceLine);
-            break;
-        }
-        auto parameters = endQuery - 1;
-        while (parameters != it && *parameters != ',') {
-            --parameters;
-            if (parameters != it && *parameters == ')')
-                while (parameters != it && *parameters != '(') --parameters;
-        }
-        if (parameters == it) {
-            LsysWarning("No parameter dictionnay found in arguments. ", "", sourceLine);
-            parameters = endQuery - 1;
-        }
-
-        PatternString query(std::string(it + 1, parameters), sourceLine);
-        const size_t id = PatternStringManager::get().register_pattern(query);
-        definition += "p" + std::string(start, it + 1) + TOOLS(number)(id);
-        definition.append(parameters, endQuery);
-        it = endQuery;
+        it = appendContextQuery(definition, start, it, _end, "", sourceLine);
     }
     else if (syntax->payload == RuleBodyPayload::InlineModules) {
         size_t productionId;
@@ -1825,7 +1820,7 @@ LpyParsing::parse_modlist(std::string::const_iterator& beg,
   ModNameList result;
   std::string::const_iterator _it = beg;
   while(_it != endpos && *_it != delim){
-	while ((*_it == ' ' || *_it == '\t' || *_it == '\n')&& *_it != delim)++_it;
+	while (_it != endpos && *_it != delim && (*_it == ' ' || *_it == '\t' || *_it == '\n')) ++_it;
 	if (_it == endpos || *_it == delim || *_it == ':' || *_it == '#') break;
 	if (!first){
 		if(*_it != ',') LsysSyntaxError("Invalid syntax in module declaration: Wait for ','.");

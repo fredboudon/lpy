@@ -131,3 +131,25 @@ A(value) --> A(value + 1)
 
     assert lsystem.derivationLength == 2
     assert_axial_tree(lsystem, lsystem.iterate(), "A(6)")
+
+
+@pytest.mark.parametrize("source, expected", [("Axiom: A(2)", "A(2)"), ("Axiom:", "")])
+def test_axiom_at_end_of_file_without_newline(source, expected):
+    lsystem = Lsystem()
+    lsystem.setCode(source)
+
+    assert_axial_tree(lsystem, lsystem.axiom, expected)
+
+
+def test_undeclare_stops_at_newline():
+    lsystem = Lsystem()
+    lsystem.setCode("""
+module RemovedFirst, RemovedSecond
+undeclare RemovedFirst, RemovedSecond
+Axiom: A
+""")
+
+    assert_axial_tree(lsystem, lsystem.axiom, "A")
+    assert {"RemovedFirst", "RemovedSecond"}.isdisjoint(
+        module.name for module in lsystem.context().declaredModules()
+    )
