@@ -72,6 +72,7 @@ __newrightcontext(other.__newrightcontext),
 __formalparameters(other.__formalparameters),
 __nbParams(other.__nbParams),
 __definition(other.__definition),
+__parsedBody(other.__parsedBody),
 __hasquery(other.__hasquery),
 __isStatic(other.__isStatic),
 __staticResult(other.__staticResult),
@@ -124,6 +125,7 @@ void LsysRule::clear(){
   __formalparameters.clear();
   __nbParams = 0;
   __definition.clear();
+  __parsedBody.reset();
   __function = object();
   __hasquery = false;
   __isStatic = false;

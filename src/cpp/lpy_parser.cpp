@@ -35,6 +35,7 @@
 #include <plantgl/python/extract_list.h>
 #include <QtCore/QFileInfo>
 #include <initializer_list>
+#include <variant>
 
 using namespace boost::python;
 TOOLS_USING_NAMESPACE
@@ -329,14 +330,20 @@ readPythonFragment(std::string::const_iterator it,
 }
 
 // Keep top-level pattern symbols separate from nested Python argument delimiters.
-static SourceIterator appendContextQuery(std::string& code, SourceIterator keyword,
-                                         SourceIterator it, SourceIterator end,
-                                         const std::string& filename, int lineno)
+struct ParsedContextQuery {
+    std::string prefix;
+    PatternString pattern;
+    std::string suffix;
+};
+
+static ParsedContextQuery readContextQuery(SourceIterator keyword, SourceIterator& it,
+                                           SourceIterator end, const std::string& filename, int lineno)
 {
     while (it != end && (*it == ' ' || *it == '\t')) ++it;
     if (it == end || *it != '(') {
         LsysSyntaxError("Cannot find opening bracket of InContext", filename, lineno);
-        return end;
+        it = end;
+        return {};
     }
 
     const auto patternBegin = it + 1;
@@ -348,16 +355,23 @@ static SourceIterator appendContextQuery(std::string& code, SourceIterator keywo
     }
     if (close == end) {
         LsysSyntaxError("Cannot find closing bracket of InContext", filename, lineno);
-        return end;
+        it = end;
+        return {};
     }
     if (parameters == close)
         LsysWarning("No parameter dictionary found in arguments.", filename, lineno);
 
-    const PatternString query(std::string(patternBegin, parameters), lineno);
-    const size_t id = PatternStringManager::get().register_pattern(query);
-    code += "p" + std::string(keyword, patternBegin) + TOOLS(number)(id);
-    code.append(parameters, close + 1);
-    return close + 1;
+    it = close + 1;
+    return {std::string(keyword, patternBegin),
+            PatternString(std::string(patternBegin, parameters), lineno),
+            std::string(parameters, it)};
+}
+
+static void emitContextQuery(std::string& code, const ParsedContextQuery& query)
+{
+    if (query.prefix.empty()) return;
+    const size_t id = PatternStringManager::get().register_pattern(query.pattern);
+    code += "p" + query.prefix + TOOLS(number)(id) + query.suffix;
 }
 
 /*---------------------------------------------------------------------------*/
@@ -915,7 +929,7 @@ Lsystem::set( const std::string&   _rules , std::string * pycode,
 		  _it2 = _it;
 			if (has_keyword_pattern(_it,begcode,endpycode,"InLeftContext") || has_keyword_pattern(_it,begcode,endpycode,"InRightContext")){
                 code.append(beg, _it2);
-                _it = appendContextQuery(code, _it2, _it, endpycode, filename, lineno);
+                emitContextQuery(code, readContextQuery(_it2, _it, endpycode, filename, lineno));
                 lineno += std::count(_it2, _it, '\n');
                 beg = _it;
 			}
@@ -1339,33 +1353,6 @@ RuleHeader readRuleHeader(const std::string& rule, int lineno)
 
 } // namespace
 
-void LsysRule::set(const std::string& rule)
-{
-  const RuleHeader header = readRuleHeader(rule, lineno);
-  __codelength = std::count(rule.begin(), rule.end(), '\n');
-  __predecessor = PatternString(header.predecessor, lineno);
-  if (!header.leftContext.empty()) __leftcontext = PatternString(header.leftContext, lineno);
-  if (!header.newLeftContext.empty()) __newleftcontext = PatternString(header.newLeftContext, lineno);
-  if (!header.rightContext.empty()) __rightcontext = PatternString(header.rightContext, lineno);
-  if (!header.newRightContext.empty()) __newrightcontext = PatternString(header.newRightContext, lineno);
-  __definition.assign(header.body, rule.end());
-  if (header.arrow) __definition.insert(0, " --> ");
-  __hasquery = __predecessor.hasRequestModule() 
-			|| __newleftcontext.hasRequestModule()
-			|| __leftcontext.hasRequestModule()
-			|| __newrightcontext.hasRequestModule()
-			|| __rightcontext.hasRequestModule();
-  // check variables
-  if (header.isStatic) setStatic();
-  else {
-	if (LsysContext::current()->optimizationLevel >= 2)
-		keepOnlyRelevantVariables();
-	parseParameters();
-  }
-}
-
-/*---------------------------------------------------------------------------*/
-
 namespace {
 
 enum class RuleBodyKind {
@@ -1406,78 +1393,175 @@ const RuleBodySyntax* matchRuleBodyConstruct(SourceIterator& it, SourceIterator 
     return nullptr;
 }
 
+using ParsedModules = std::vector<std::pair<size_t, std::string>>;
+
+struct ParsedParametricModule {
+    size_t id;
+    std::string variable;
+    std::vector<std::string> arguments;
+};
+
+using ParsedParametricModules = std::vector<ParsedParametricModule>;
+
+struct ParsedRuleProduction {
+    RuleBodyKind kind;
+    ParsedParametricModules modules;
+    size_t sourceNewlines;
+};
+
+ParsedParametricModules readParametricArguments(const ParsedModules& modules)
+{
+    ParsedParametricModules result;
+    result.reserve(modules.size());
+    for (const auto& module : modules) {
+        if (module.first == ModuleClass::GetModule->getId())
+            result.push_back({module.first, module.second, {}});
+        else
+            result.push_back({module.first, {}, LpyParsing::parse_arguments(module.second)});
+    }
+    return result;
+}
+
+std::string emitModuleList(const ParsedModules& modules);
+std::string emitParametricProduction(const ParsedParametricModules& modules, size_t sourceNewlines,
+                                     size_t* productionId = nullptr);
+
 } // namespace
+
+LPY_BEGIN_NAMESPACE
+
+struct ParsedRuleBody {
+    using Part = std::variant<std::string, ParsedModules, ParsedRuleProduction, ParsedContextQuery>;
+    std::vector<Part> parts;
+};
+
+LPY_END_NAMESPACE
+
+namespace {
+
+std::shared_ptr<const ParsedRuleBody> readRuleBody(const std::string& source, int lineno)
+{
+    auto body = std::make_shared<ParsedRuleBody>();
+    const auto begin = source.cbegin();
+    const auto end = source.cend();
+    auto copied = begin;
+    auto it = begin;
+    int lineOffset = 0;
+    while (it != end) {
+        if (*it == '\n') {
+            ++lineOffset;
+            ++it;
+            continue;
+        }
+        if (*it == '#') {
+            it = std::find(it, end, '\n');
+            continue;
+        }
+        if (*it == '\'' || *it == '"') {
+            const auto endString = readPythonString(it, end).first;
+            lineOffset += std::count(it, endString, '\n');
+            it = endString;
+            continue;
+        }
+
+        const auto start = it;
+        const auto* syntax = matchRuleBodyConstruct(it, begin, end);
+        if (!syntax) {
+            ++it;
+            continue;
+        }
+
+        if (copied != start) body->parts.emplace_back(std::string(copied, start));
+        const int sourceLine = lineno == -1 ? lineno : lineno + lineOffset;
+        if (syntax->payload == RuleBodyPayload::ContextQuery) {
+            body->parts.emplace_back(readContextQuery(start, it, end, "", sourceLine));
+        }
+        else {
+            char delimiter = '\n';
+            if (syntax->payload == RuleBodyPayload::ModuleString) {
+                while (it != end && (*it == ' ' || *it == '\t')) ++it;
+                if (it != end && *it == '(') {
+                    delimiter = ')';
+                    ++it;
+                }
+            }
+            const auto payload = it;
+            auto modules = LpyParsing::parselstring(it, end, delimiter, sourceLine, true);
+            const size_t sourceNewlines = std::count(payload, it, '\n');
+            if (syntax->kind == RuleBodyKind::Makestring)
+                body->parts.emplace_back(std::move(modules));
+            else
+                body->parts.emplace_back(ParsedRuleProduction{
+                    syntax->kind, readParametricArguments(modules), sourceNewlines});
+            if (delimiter == ')' && it != end) ++it;
+        }
+        lineOffset += std::count(start, it, '\n');
+        copied = it;
+    }
+    if (copied != end) body->parts.emplace_back(std::string(copied, end));
+    return body;
+}
+
+} // namespace
+
+void LsysRule::set(const std::string& rule)
+{
+  const RuleHeader header = readRuleHeader(rule, lineno);
+  __codelength = std::count(rule.begin(), rule.end(), '\n');
+  __predecessor = PatternString(header.predecessor, lineno);
+  if (!header.leftContext.empty()) __leftcontext = PatternString(header.leftContext, lineno);
+  if (!header.newLeftContext.empty()) __newleftcontext = PatternString(header.newLeftContext, lineno);
+  if (!header.rightContext.empty()) __rightcontext = PatternString(header.rightContext, lineno);
+  if (!header.newRightContext.empty()) __newrightcontext = PatternString(header.newRightContext, lineno);
+  __definition.assign(header.body, rule.end());
+  if (header.arrow) __definition.insert(0, " --> ");
+  __parsedBody = readRuleBody(__definition, lineno);
+  __hasquery = __predecessor.hasRequestModule()
+			|| __newleftcontext.hasRequestModule()
+			|| __leftcontext.hasRequestModule()
+			|| __newrightcontext.hasRequestModule()
+			|| __rightcontext.hasRequestModule();
+  // check variables
+  if (header.isStatic) setStatic();
+  else {
+	if (LsysContext::current()->optimizationLevel >= 2)
+		keepOnlyRelevantVariables();
+	parseParameters();
+  }
+}
 
 std::string LsysRule::getCoreCode()
 {
   std::stringstream res;
-  int llineno = 0;
   std::string definition;
-  const auto begin = __definition.cbegin();
-  const auto _end = __definition.cend();
-  auto copied = begin;
-  auto it = begin;
-  while (it != _end) {
-    if (*it == '\n') {
-        ++llineno;
-        ++it;
-        continue;
-    }
-    if (*it == '#') {
-        it = std::find(it, _end, '\n');
-        continue;
-    }
-    if (*it == '\'' || *it == '"') {
-        const auto endString = readPythonString(it, _end).first;
-        llineno += std::count(it, endString, '\n');
-        it = endString;
-        continue;
-    }
-
-    const auto start = it;
-    const auto* syntax = matchRuleBodyConstruct(it, begin, _end);
-    if (!syntax) {
-        ++it;
-        continue;
-    }
-
-    definition.append(copied, start);
-    const int sourceLine = lineno == -1 ? lineno : lineno + llineno;
-    const auto kind = syntax->kind;
-    if (syntax->payload == RuleBodyPayload::ContextQuery) {
-        it = appendContextQuery(definition, start, it, _end, "", sourceLine);
-    }
-    else if (syntax->payload == RuleBodyPayload::InlineModules) {
-        size_t productionId;
-        definition += "return pproduce" +
-                      LpyParsing::lstring2pyparam(it, _end, '\n', sourceLine, &productionId);
-        if (LsysContext::current()->optimizationLevel >= 1 &&
-            !ParametricProduction::get(productionId)->hasArgs())
-            setStatic();
-    }
-    else {
-        while (it != _end && (*it == ' ' || *it == '\t')) ++it;
-        char delimiter = '\n';
-        if (it != _end && *it == '(') {
-            delimiter = ')';
-            ++it;
-        }
-        if (kind == RuleBodyKind::Makestring)
-            definition += "AxialTree(" + LpyParsing::lstring2py(it, _end, delimiter, sourceLine) + ")";
-        else {
-            if (kind == RuleBodyKind::Produce) definition += "return ";
-            definition += "pproduce" + LpyParsing::lstring2pyparam(it, _end, delimiter, sourceLine);
-        }
-        if (delimiter == ')' && it != _end) ++it;
-    }
-    llineno += std::count(start, it, '\n');
-    copied = it;
+  if (__parsedBody) {
+      for (const auto& part : __parsedBody->parts) {
+          if (const auto* python = std::get_if<std::string>(&part)) {
+              definition += *python;
+          }
+          else if (const auto* query = std::get_if<ParsedContextQuery>(&part)) {
+              emitContextQuery(definition, *query);
+          }
+          else if (const auto* modules = std::get_if<ParsedModules>(&part)) {
+              definition += "AxialTree(" + emitModuleList(*modules) + ")";
+          }
+          else {
+              const auto& production = std::get<ParsedRuleProduction>(part);
+              if (production.kind != RuleBodyKind::Nproduce) definition += "return ";
+              size_t id;
+              definition += "pproduce" +
+                            emitParametricProduction(production.modules, production.sourceNewlines, &id);
+              if (production.kind == RuleBodyKind::Arrow &&
+                  LsysContext::current()->optimizationLevel >= 1 &&
+                  !ParametricProduction::get(id)->hasArgs())
+                  setStatic();
+          }
+      }
   }
-  definition.append(copied, _end);
   if(definition.empty()) res << "\t\tpass\n";
   else {
 	res << definition;
-	if (*(_end-1) != '\t' && *(_end-1) != '\n') res << "\n";
+	if (__definition.back() != '\t' && __definition.back() != '\n') res << "\n";
   }
   std::stringstream head;
   head << "def " << functionName() << "(";
@@ -1509,8 +1593,26 @@ std::string LpyParsing::lstring2py(const std::string& lcode)
 std::string LpyParsing::lstring2py( std::string::const_iterator& beg,
 								    std::string::const_iterator endpos,
 								    char delim, int lineno, int * nbModules){
+  const auto modules = parselstring(beg, endpos, delim, lineno, true);
+  if (nbModules) *nbModules = modules.size();
+  return emitModuleList(modules);
+}
+
+std::string LpyParsing::lstring2pyparam(std::string::const_iterator& beg,
+                                       std::string::const_iterator endpos,
+                                       char delim, int lineno, size_t* productionId)
+{
+  const auto start = beg;
+  const auto modules = parselstring(beg, endpos, delim, lineno, true);
+  return emitParametricProduction(readParametricArguments(modules),
+                                  std::count(start, beg, '\n'), productionId);
+}
+
+namespace {
+
+std::string emitModuleList(const ParsedModules& parsedstring)
+{
   std::string result("[");
-  std::vector<std::pair<size_t,std::string> > parsedstring = parselstring(beg, endpos, delim, lineno,true);
   bool first = true;
   for(std::vector<std::pair<size_t,std::string> >::const_iterator it = parsedstring.begin();
 	  it != parsedstring.end(); ++it){
@@ -1528,57 +1630,40 @@ std::string LpyParsing::lstring2py( std::string::const_iterator& beg,
 		}
   } // end for
   result += "]";
-  if(nbModules) *nbModules = parsedstring.size();
   return result;
 }
 
-std::string LpyParsing::lstring2pyparam( std::string::const_iterator& beg,
-								    std::string::const_iterator endpos,
-								    char delim, int lineno,
-									size_t * pprod_id){
+std::string emitParametricProduction(const ParsedParametricModules& modules, size_t nbInitialLine,
+                                     size_t* pprod_id)
+{
   std::string result;
-  std::string::const_iterator initbeg = beg;
-  std::vector<std::pair<size_t,std::string> > parsedstring = parselstring(beg, endpos, delim, lineno,true);
   ParametricProductionPtr pprod = ParametricProduction::create();
-  if(parsedstring.empty()){ 
-	  pprod->append_module_type("None");
-  }
-  else {
-	  for(std::vector<std::pair<size_t,std::string> >::const_iterator it = parsedstring.begin();
-		  it != parsedstring.end(); ++it){
-			  if (it->first == ModuleClass::GetModule->getId()){
-				  // in the case of production $ is only followed by a var name.
-				  pprod->append_variable_module();
-				  result += "," + it->second;
-			  }
-			  else {
-				  pprod->append_module_type(it->first);
-				  if (!it->second.empty()) {
-					  std::vector<std::string> args = parse_arguments(it->second);
-					  for(std::vector<std::string>::const_iterator itArg = args.begin(); itArg != args.end(); ++itArg){
-						  if(isAConstant(*itArg)){
-							  pprod->append_module_value(LsysContext::current()->evaluate(*itArg));
-						  }
-						  else {
-							  std::string m = "PackedArgs(";                                
-							  if(itArg->size() > m.size() && std::string(itArg->begin(),itArg->begin()+m.size()) == m) {
-								pprod->append_module_star_variable();
-								result += "," + std::string(itArg->begin()+m.size(),itArg->end()-1); 
-							  }
-							  else {
-								pprod->append_module_variable();
-								result += "," + *itArg;
-							  }
-						  }
-					  }
-				  }
-			  }
-	  } // end for
+  if (modules.empty()) pprod->append_module_type("None");
+  for (const auto& module : modules) {
+      if (module.id == ModuleClass::GetModule->getId()) {
+          pprod->append_variable_module();
+          result += "," + module.variable;
+          continue;
+      }
+      pprod->append_module_type(module.id);
+      const std::string unpacking = "PackedArgs(";
+      for (const auto& arg : module.arguments) {
+          if (LpyParsing::isAConstant(arg)) {
+              pprod->append_module_value(LsysContext::current()->evaluate(arg));
+          }
+          else if (arg.size() > unpacking.size() && arg.compare(0, unpacking.size(), unpacking) == 0) {
+              pprod->append_module_star_variable();
+              result += "," + arg.substr(unpacking.size(), arg.size() - unpacking.size() - 1);
+          }
+          else {
+              pprod->append_module_variable();
+              result += "," + arg;
+          }
+      }
   }
   LsysContext::current()->add_pproduction(pprod);
   size_t id = pprod->pid();
   if(pprod_id) *pprod_id = id;
-  size_t nbInitialLine = std::count(initbeg,beg,'\n');
   size_t nbResultLine = std::count(result.begin(),result.end(),'\n');
   std::string complementcode;
   for(;nbResultLine < nbInitialLine; ++nbResultLine) complementcode += '\n';
@@ -1586,6 +1671,8 @@ std::string LpyParsing::lstring2pyparam( std::string::const_iterator& beg,
   return result;
 }
 
+
+} // namespace
 
 /*---------------------------------------------------------------------------*/
 
