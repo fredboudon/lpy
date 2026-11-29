@@ -49,7 +49,7 @@ KW_MAKESTRING: "makestring" _KEYWORD_END
 _KEYWORD_END: /(?![A-Za-z0-9])/
 
 value_after_colon: ":" VALUE
-value_before_colon: BEFORE_COLON ":"
+value_before_colon: BEFORE_COLON ":" COMMENT?
 colon_payload: ":" VALUE?
 section_header: ":"? VALUE?
 line_tail: VALUE?
@@ -60,6 +60,7 @@ axial_payload: VALUE?
 
 // Payloads are handed to the existing LPy or Python reader.
 BEFORE_COLON: /[^:\r\n]*[^:\s][^:\r\n]*/
+COMMENT: /#[^\r\n]*/
 VALUE: /[^\r\n]*[^\s][^\r\n]*/
 %import .lpy_lexical.HORIZONTAL_WS
 %ignore HORIZONTAL_WS

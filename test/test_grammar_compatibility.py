@@ -38,6 +38,12 @@ CASES = [
         "{fragment}\nAxiom: A\n",
         None, None), id="directive-missing-value",
     ),
+    pytest.param(Case(
+        "lsystem_directives", "start", "group 2: # eqresistance",
+        "def Start():\n    useGroup(2)\n\nAxiom: A\nproduction:\n"
+        "{fragment}\nA --> B\nendgroup\n",
+        "B", "group"), id="directive-group-trailing-comment",
+    ),
     # The C++ scanner checks the keyword boundary before applying the table.
     pytest.param(Case(
         "lsystem_directives", "start", "moduleBoundary = 7",
