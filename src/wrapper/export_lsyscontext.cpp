@@ -111,6 +111,7 @@ boost::python::object py_turtle(LsysContext * lc) { return lc->pyturtle(); }
 
 void export_LsysContext(){
 
+    register_ptr_to_python<std::shared_ptr<LsysContext>>();
     class_<LsysContext,boost::noncopyable>
 	("LsysContext", "Lsystem Execution Context", no_init ) // <>("LsysContext()"))
 	.def( "__init__", make_constructor( &create_a_context ), "LsysContext()" ) 

@@ -36,6 +36,7 @@
 #include <QtCore/QFileInfo>
 #include <initializer_list>
 #include <variant>
+#include <map>
 
 using namespace boost::python;
 TOOLS_USING_NAMESPACE
@@ -151,6 +152,19 @@ using SourceIterator = std::string::const_iterator;
 
 using ParsedModules = std::vector<std::pair<size_t, std::string>>;
 std::string emitModuleList(const ParsedModules& modules);
+
+void preserveSourceNewlines(std::string& translation, size_t sourceNewlines)
+{
+    const size_t generated = std::count(translation.begin(), translation.end(), '\n');
+    if (generated < sourceNewlines) translation.append(sourceNewlines - generated, '\n');
+}
+
+std::string emitMakestring(const ParsedModules& modules, size_t sourceNewlines)
+{
+    auto translation = "AxialTree(" + emitModuleList(modules);
+    preserveSourceNewlines(translation, sourceNewlines);
+    return translation + ")";
+}
 
 struct ParsedParametricModule {
     size_t id;
@@ -311,8 +325,7 @@ DirectiveLine readFileValue(Directive id, SourceIterator afterKeyword, SourceIte
         LsysSyntaxError(expected + syntax.keyword, filename, lineno);
     }
     else if (requireValue && !notOnlySpace(field.valueBegin, field.valueEnd)) {
-        const bool afterNewline = !beforeColon && *(field.end - 1) == '\n';
-        LsysSyntaxError(std::string("Cannot find value for ") + syntax.keyword, filename, lineno + afterNewline);
+        LsysSyntaxError(std::string("Cannot find value for ") + syntax.keyword, filename, lineno);
     }
     return field;
 }
@@ -524,6 +537,7 @@ struct ParsedContextQuery {
     std::string prefix;
     PatternString pattern;
     std::string suffix;
+    size_t sourceNewlines = 0;
 };
 
 static ParsedContextQuery readContextQuery(SourceIterator keyword, SourceIterator& it,
@@ -554,14 +568,16 @@ static ParsedContextQuery readContextQuery(SourceIterator keyword, SourceIterato
     it = close + 1;
     return {std::string(keyword, patternBegin),
             PatternString(std::string(patternBegin, parameters), lineno),
-            std::string(parameters, it)};
+            std::string(parameters, close), static_cast<size_t>(std::count(keyword, parameters, '\n'))};
 }
 
 static void emitContextQuery(std::string& code, const ParsedContextQuery& query)
 {
     if (query.prefix.empty()) return;
     const size_t id = PatternStringManager::get().register_pattern(query.pattern);
-    code += "p" + query.prefix + TOOLS(number)(id) + query.suffix;
+    auto translation = "p" + query.prefix + TOOLS(number)(id);
+    preserveSourceNewlines(translation, query.sourceNewlines);
+    code += translation + query.suffix + ')';
 }
 
 /*---------------------------------------------------------------------------*/
@@ -777,14 +793,65 @@ std::string expandPastedSources(const std::string& source, const std::string& fi
 
 } // namespace
 
-void 
-Lsystem::set( const std::string&   _rules , std::string * pycode, 
-			  const boost::python::dict& parameters){
-  ACQUIRE_RESSOURCE
-  std::string filename = getFilename();
-  __clear();
-  if(!filename.empty())setFilename(filename);
-  filename = getShortFilename();
+void Lsystem::set(const std::string& source, std::string* pycode,
+                  const boost::python::dict& parameters)
+{
+    ACQUIRE_RESSOURCE
+    Lsystem prepared;
+    const auto filename = getFilename();
+    for (const auto* option : __context->options) {
+        if (auto* candidate = prepared.__context->options.find(option->name))
+            candidate->setSelection(option->getCurrentValueId());
+    }
+    prepared.__context->LsysContext::operator=(*__context);
+    prepared.__context->clear();
+    if (!filename.empty()) prepared.setFilename(filename);
+    std::string generated;
+
+    // A new context can reuse an existing class by name, including its parameter table.
+    std::map<ModuleClassPtr, std::vector<std::string>> parametersBefore;
+    for (const auto& module : __context->declaredModules())
+        parametersBefore.emplace(module, module->getParameterNames());
+    for (const auto& module : ModuleClass::getPredefinedClasses())
+        parametersBefore.emplace(module, module->getParameterNames());
+
+    try {
+        prepared.prepareModel(source, pycode ? &generated : nullptr, parameters, *this);
+    }
+    catch (...) {
+        PyObject* type;
+        PyObject* value;
+        PyObject* traceback;
+        PyErr_Fetch(&type, &value, &traceback);
+        for (const auto& item : parametersBefore) item.first->setParameterNames(item.second);
+        prepared.__context.reset();
+        PyErr_Restore(type, value, traceback);
+        throw;
+    }
+
+    const bool wasCurrent = __context->isCurrent();
+    if (wasCurrent) __context->done();
+    auto previousContext = std::exchange(__context, std::move(prepared.__context));
+    __rules.swap(prepared.__rules);
+    std::swap(__axiom, prepared.__axiom);
+    __max_derivation = prepared.__max_derivation;
+    __decomposition_max_depth = prepared.__decomposition_max_depth;
+    __interpretation_max_depth = prepared.__interpretation_max_depth;
+    __currentGroup = 0;
+    __lastcomputedscene = PGL(ScenePtr)();
+    __newrules = true;
+    if (wasCurrent) __context->makeCurrent();
+    if (pycode) pycode->swap(generated);
+    RELEASE_RESSOURCE
+}
+
+void Lsystem::prepareModel(const std::string& _rules, std::string* pycode,
+                           const boost::python::dict& parameters, Lsystem& owner)
+{
+    const std::string sourceFilename = getFilename();
+    const std::string filename = getShortFilename();
+    reference_existing_object::apply<Lsystem*>::type converter;
+    __context->setObject("__lsystem__", object(handle<>(converter(&owner))));
   int lineno = 1;
   const std::string _nrules = expandPastedSources(_rules, filename);
 
@@ -797,7 +864,7 @@ Lsystem::set( const std::string&   _rules , std::string * pycode,
   const std::string& rules = _nrules;
 #endif
 
-  ContextMaintainer m(&__context);
+  ContextMaintainer m(__context.get());
 
   std::string::const_iterator begcode = rules.begin();
   std::string::const_iterator _it = begcode;
@@ -830,9 +897,9 @@ Lsystem::set( const std::string&   _rules , std::string * pycode,
   else if (_it != _it2) { _it = _it2; ++lineno; }
   
   //  context initialisation
-  size_t initpos = __context.__initialiseFrom(rules);
+  size_t initpos = __context->__initialiseFrom(rules, sourceFilename);
   if (len(parameters) > 0){
-	  __context.updateNamespace(parameters);
+	  __context->updateNamespace(parameters);
   }
 
   if (initpos != std::string::npos) endpycode = rules.begin()+initpos;
@@ -857,7 +924,7 @@ Lsystem::set( const std::string&   _rules , std::string * pycode,
     }
     case Directive::Module: {
         const auto& modules = std::get<LpyParsing::ModLineDeclaration>(directive.payload);
-        applyModuleDeclarations(__context, modules, directive.sourceLine);
+        applyModuleDeclarations(*__context, modules, directive.sourceLine);
         for (const auto& module : modules.first) {
             if (&module != &modules.first.front()) code += " ; ";
             if (LpyParsing::isValidVariableName(module.name))
@@ -870,7 +937,7 @@ Lsystem::set( const std::string&   _rules , std::string * pycode,
         comment(" # ");
         for (const auto& name : std::get<LpyParsing::ModNameList>(directive.payload)) {
             const auto module = ModuleClassTable::get().find(name);
-            if (module) __context.undeclare(module);
+            if (module) __context->undeclare(module);
             else LsysError("Cannot undeclare a not declared module", filename, lineno);
         }
         break;
@@ -894,7 +961,7 @@ Lsystem::set( const std::string&   _rules , std::string * pycode,
         break;
     }
     case Directive::Group: {
-        group = __context.readInt(std::get<DirectiveLine>(directive.payload).value());
+        group = __context->readInt(std::get<DirectiveLine>(directive.payload).value());
         if (group < 0)
             LsysError("Invalid value for group : " + TOOLS(number)(group) + '.', filename, directive.sourceLine);
         comment();
@@ -965,9 +1032,8 @@ Lsystem::set( const std::string&   _rules , std::string * pycode,
     else {
         const auto& modules = std::get<FileInlineModules>(parsed);
         if (modules.kind == Directive::Makestring) {
-            code += "AxialTree(";
-            if (modules.hasPayload) code += emitModuleList(modules.modules);
-            code += ')';
+            code += modules.hasPayload ? emitMakestring(modules.modules, modules.sourceNewlines)
+                                       : "AxialTree()";
             if (modules.lineDelimited) code += '\n';
         }
         else {
@@ -1336,21 +1402,12 @@ Lsystem::set( const std::string&   _rules , std::string * pycode,
 	code+='\n'+addedcode;
   if(pycode) *pycode = code;
   // printf("%s",code.c_str());
-  try {
-    __context.compile(code);
-  }
-  catch (const error_already_set& e) {
-    if (PyErr_ExceptionMatches(PyExc_SyntaxError)){
-        // PyErr_SyntaxLocation(getFilename().c_str(), 0);
-    }
-    boost::python::throw_error_already_set();
-  //  boost::python::handle_exception();
-  }
+  __context->compileSource(code, sourceFilename);
   __importPyFunctions();
-  if (__context.hasObject(LsysContext::AxiomVariable)){
+  if (__context->hasObject(LsysContext::AxiomVariable)){
       if (!axiom_is_function){
           try
-          { __axiom = AxialTree(extract<boost::python::list>(__context.getObject(LsysContext::AxiomVariable))); }
+          { __axiom = AxialTree(extract<boost::python::list>(__context->getObject(LsysContext::AxiomVariable))); }
           catch(error_already_set const &)
           { 
 		      PyErr_Clear();
@@ -1359,18 +1416,18 @@ Lsystem::set( const std::string&   _rules , std::string * pycode,
       }
       else {
           // Execute function axiom
-           __context.func(LsysContext::AxiomVariable);
-           __axiom =  __context.get_nproduction();
-           __context.reset_nproduction();
+           __context->func(LsysContext::AxiomVariable);
+           __axiom =  __context->get_nproduction();
+           __context->reset_nproduction();
       }
   }
-  if (__context.hasObject(LsysContext::DerivationLengthVariable)){
+  if (__context->hasObject(LsysContext::DerivationLengthVariable)){
       try
-      { __max_derivation = extract<int>(__context.getObject(LsysContext::DerivationLengthVariable)); }
+      { __max_derivation = extract<int>(__context->getObject(LsysContext::DerivationLengthVariable)); }
       catch(error_already_set const &)
       { 
           PyErr_Clear();
-          extract<float> t(__context.getObject(LsysContext::DerivationLengthVariable)); 
+          extract<float> t(__context->getObject(LsysContext::DerivationLengthVariable));
           if (t.check()) {
               __max_derivation = (int)t();
               LsysWarning("Floating point value is given for derivation Length. Rounding.",filename,max_derivation_lineno); 
@@ -1378,13 +1435,13 @@ Lsystem::set( const std::string&   _rules , std::string * pycode,
           else LsysError("Derivation Length has an invalid value.",filename,max_derivation_lineno); 
       }
   }
-  if (__context.hasObject(LsysContext::DecompositionMaxDepthVariable)){
+  if (__context->hasObject(LsysContext::DecompositionMaxDepthVariable)){
       try
-      { __decomposition_max_depth = extract<int>(__context.getObject(LsysContext::DecompositionMaxDepthVariable)); }
+      { __decomposition_max_depth = extract<int>(__context->getObject(LsysContext::DecompositionMaxDepthVariable)); }
       catch(error_already_set const &)
       { 
           PyErr_Clear();
-          extract<float> t(__context.getObject(LsysContext::DecompositionMaxDepthVariable)); 
+          extract<float> t(__context->getObject(LsysContext::DecompositionMaxDepthVariable));
           if (t.check()) {
               __decomposition_max_depth = (int)t();
               LsysWarning("Floating point value is given for decomposition maximum length. Rounding.",filename,decomposition_max_depth_lineno); 
@@ -1392,13 +1449,13 @@ Lsystem::set( const std::string&   _rules , std::string * pycode,
           else LsysError("Decomposition maximum length has an invalid value.",filename,decomposition_max_depth_lineno); 
       }
   }
-  if (__context.hasObject(LsysContext::HomomorphismMaxDepthVariable)){
+  if (__context->hasObject(LsysContext::HomomorphismMaxDepthVariable)){
       try
-      { __interpretation_max_depth = extract<int>(__context.getObject(LsysContext::HomomorphismMaxDepthVariable)); }
+      { __interpretation_max_depth = extract<int>(__context->getObject(LsysContext::HomomorphismMaxDepthVariable)); }
       catch(error_already_set const &)
       { 
           PyErr_Clear();
-          extract<float> t(__context.getObject(LsysContext::HomomorphismMaxDepthVariable)); 
+          extract<float> t(__context->getObject(LsysContext::HomomorphismMaxDepthVariable));
           if (t.check()) {
               __interpretation_max_depth = (int)t();
               LsysWarning("Floating point value is given for homomorphism maximum length. Rounding.",filename,homomorphism_max_depth_lineno); 
@@ -1406,12 +1463,11 @@ Lsystem::set( const std::string&   _rules , std::string * pycode,
           else LsysError("Homomorphism maximum length has an invalid value.",filename,homomorphism_max_depth_lineno); 
       }
   }
-  __context.check_init_functions();
+  __context->check_init_functions();
 
-  if (__context.axiomDecompositionEnabled())
+  if (__context->axiomDecompositionEnabled())
     __axiom = __decompose(__axiom);
 
-  RELEASE_RESSOURCE
 }
 
 /*---------------------------------------------------------------------------*/
@@ -1558,6 +1614,11 @@ const RuleBodySyntax* matchRuleBodyConstruct(SourceIterator& it, SourceIterator 
     return nullptr;
 }
 
+struct ParsedRuleMakestring {
+    ParsedModules modules;
+    size_t sourceNewlines;
+};
+
 struct ParsedRuleProduction {
     RuleBodyKind kind;
     ParsedParametricModules modules;
@@ -1569,7 +1630,7 @@ struct ParsedRuleProduction {
 LPY_BEGIN_NAMESPACE
 
 struct ParsedRuleBody {
-    using Part = std::variant<std::string, ParsedModules, ParsedRuleProduction, ParsedContextQuery>;
+    using Part = std::variant<std::string, ParsedRuleMakestring, ParsedRuleProduction, ParsedContextQuery>;
     std::vector<Part> parts;
 };
 
@@ -1627,7 +1688,7 @@ std::shared_ptr<const ParsedRuleBody> readRuleBody(const std::string& source, in
             auto modules = LpyParsing::parselstring(it, end, delimiter, sourceLine, true);
             const size_t sourceNewlines = std::count(payload, it, '\n');
             if (syntax->kind == RuleBodyKind::Makestring)
-                body->parts.emplace_back(std::move(modules));
+                body->parts.emplace_back(ParsedRuleMakestring{std::move(modules), sourceNewlines});
             else
                 body->parts.emplace_back(ParsedRuleProduction{
                     syntax->kind, readParametricArguments(modules), sourceNewlines});
@@ -1680,8 +1741,8 @@ std::string LsysRule::getCoreCode()
           else if (const auto* query = std::get_if<ParsedContextQuery>(&part)) {
               emitContextQuery(definition, *query);
           }
-          else if (const auto* modules = std::get_if<ParsedModules>(&part)) {
-              definition += "AxialTree(" + emitModuleList(*modules) + ")";
+          else if (const auto* modules = std::get_if<ParsedRuleMakestring>(&part)) {
+              definition += emitMakestring(modules->modules, modules->sourceNewlines);
           }
           else {
               const auto& production = std::get<ParsedRuleProduction>(part);

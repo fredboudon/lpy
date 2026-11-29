@@ -127,6 +127,7 @@ public:
 
   /** compilation of code into the python namespace */
   void compile(const std::string&)  ;
+  void compileSource(const std::string& code, const std::string& filename);
 
   boost::python::object  evaluate(const std::string&)  ;
   boost::python::object  try_evaluate(const std::string&)  ;
@@ -335,7 +336,7 @@ protected:
 
   /// initialise context using python function in namespace.
   bool __initialise();
-  size_t __initialiseFrom(const std::string& lcode);
+  size_t __initialiseFrom(const std::string& lcode, const std::string& filename = "");
 
   void namespaceInitialisation();
 

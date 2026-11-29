@@ -99,7 +99,13 @@ LPY_API void LsysSyntaxError(const std::string& error,const std::string& filenam
             errorCallback(stream.str());
         else
         {
-            PyErr_SetString(PyExc_SyntaxError, stream.str().c_str());
+            if (lineno >= 0) {
+                const auto location = boost::python::make_tuple(
+                    filename.empty() ? "<string>" : filename, lineno, 0, boost::python::object());
+                const auto args = boost::python::make_tuple(error, location);
+                PyErr_SetObject(PyExc_SyntaxError, args.ptr());
+            }
+            else PyErr_SetString(PyExc_SyntaxError, stream.str().c_str());
             boost::python::throw_error_already_set();
         }
     }

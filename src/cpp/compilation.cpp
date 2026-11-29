@@ -58,13 +58,13 @@ void Compilation::setPythonExec(const std::string& path)
 }
 
 
-void Compilation::compile(const std::string& code, PyObject * globals, PyObject * locals, const std::string& fname){
+void Compilation::compile(const std::string& code, PyObject * globals, PyObject * locals, const std::string& fname, const std::string& sourceFilename){
 	if(!code.empty()){
 		switch(Compiler){
 			case eCython:      pyx_file_compile (code, fname, globals, locals); break;
 			case ePythonFile : py_file_compile  (code, fname, globals, locals); break;
 			default:
-			case ePythonStr :  py_string_compile(code, globals, locals); break;
+			case ePythonStr :  py_string_compile(code, globals, locals, sourceFilename); break;
 		}
 	}
 }
@@ -76,10 +76,13 @@ bool Compilation::cythonAvailable = true;
 std::string Compilation::tmp_extension = "py";
 std::string Compilation::python_exec = "python";
 
-void Compilation::py_string_compile(const std::string& code, PyObject * globals, PyObject * locals)
+void Compilation::py_string_compile(const std::string& code, PyObject * globals, PyObject * locals,
+                                    const std::string& sourceFilename)
 {
 	// bp::exec(bp::str(code.c_str()),bp::object(bp::handle<>(bp::borrowed(globals))),bp::object(bp::handle<>(bp::borrowed(locals))));
-	bp::handle<>( PyRun_String(code.c_str(),Py_file_input,globals,locals) );
+	bp::handle<> compiled(Py_CompileString(code.c_str(),
+        sourceFilename.empty() ? "<string>" : sourceFilename.c_str(), Py_file_input));
+    bp::handle<>(PyEval_EvalCode(compiled.get(), globals, locals));
 }
 
 std::string Compilation::generate_fname(const std::string& fname)
