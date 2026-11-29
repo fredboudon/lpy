@@ -37,4 +37,5 @@ axial_payload: VALUE?
 // Payloads are handed to the existing LPy or Python reader.
 BEFORE_COLON: /[^:\r\n]*[^:\s][^:\r\n]*/
 VALUE: /[^\r\n]*[^\s][^\r\n]*/
-%ignore /[ \t]+/
+%import .lpy_lexical.HORIZONTAL_WS
+%ignore HORIZONTAL_WS

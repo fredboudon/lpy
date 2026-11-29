@@ -12,7 +12,7 @@ attributes: COLON attribute (COMMA attribute)*
 attribute: IDENTIFIER EQUAL attribute_value?
 attribute_value: (VALUE_TEXT | group | STRING)+
 
-?fragment: FRAGMENT_TEXT | group | STRING
+?fragment: PYTHON_TEXT | group | STRING
 ?group: parameters | "[" fragment* "]" | "{" fragment* "}"
 
 COMMA: ","
@@ -25,6 +25,5 @@ COMMENT: /#[^\r\n]*/
 MODULE_NAME: /[^, \t\r\n:=(#]+/
 IDENTIFIER: /[a-zA-Z0-9_]+/
 VALUE_TEXT: /[^,()\[\]{}'"#\r\n \t][^,()\[\]{}'"#\r\n]*/
-FRAGMENT_TEXT: /[^()\[\]{}'"#\r\n]+/
-STRING: /'''(?:\\[^\r\n]|(?!''')[^\\\r\n])*'''|"""(?:\\[^\r\n]|(?!""")[^\\\r\n])*"""|'(?:\\[^\r\n]|[^'\\\r\n])*'|"(?:\\[^\r\n]|[^"\\\r\n])*"/
-%ignore /[ \t]+/
+%import .lpy_lexical (HORIZONTAL_WS, PYTHON_TEXT, STRING)
+%ignore HORIZONTAL_WS
