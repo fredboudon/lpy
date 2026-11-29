@@ -153,3 +153,64 @@ Axiom: A
     assert {"RemovedFirst", "RemovedSecond"}.isdisjoint(
         module.name for module in lsystem.context().declaredModules()
     )
+
+
+def test_initialization_declarations_and_import_are_applied_in_order(tmp_path):
+    imported = tmp_path / "file_order_import.lpy"
+    imported.write_text("""
+module FileOrderImported(value)
+imported_scale = 6
+production:
+FileOrderImported(value) --> FileOrderImported(value + 1)
+""")
+
+    lsystem = Lsystem()
+    lsystem.setCode(f"""
+module FileOrderFirst : scale = record_scale('before import', initial_scale)
+lpyimport {imported.with_suffix("")}
+module FileOrderChild(value) : base = FileOrderImported, scale = record_scale('after import', imported_scale)
+events.append('top-level Python')
+Axiom:
+    events.append('axiom')
+    nproduce FileOrderImported(1) FileOrderChild(2)
+production:
+FileOrderChild(value) --> FileOrderChild(value + imported_scale)
+###### INITIALISATION ######
+events = []
+initial_scale = 2
+
+def record_scale(phase, value):
+    events.append((phase, value))
+    return value
+
+def __initialiseContext__(context):
+    events.append('initialization')
+    context.options.setSelection('Module declaration', 'Mandatory')
+""", parameters={"initial_scale": 4})
+
+    assert lsystem.context()["events"] == [
+        "initialization",
+        ("before import", 4),
+        ("after import", 6),
+        "top-level Python",
+        "axiom",
+    ]
+    assert_axial_tree(lsystem, lsystem.axiom, "FileOrderImported(1) FileOrderChild(2)")
+    assert_axial_tree(lsystem, lsystem.iterate(), "FileOrderImported(2) FileOrderChild(8)")
+
+
+def test_pasted_initialization_runs_before_file_directives(tmp_path):
+    axiom = tmp_path / "file_order_axiom.lpy"
+    axiom.write_text("Axiom: FileOrderInitialModule(3)\n")
+    initialisation = tmp_path / "file_order_initialization.lpy"
+    initialisation.write_text("""
+###### INITIALISATION ######
+def __initialiseContext__(context):
+    context.declare("FileOrderInitialModule(value)")
+    context.options.setSelection('Module declaration', 'Mandatory')
+""")
+
+    lsystem = Lsystem()
+    lsystem.setCode(f"%pastefile {axiom}\n%pastefile {initialisation}\n")
+
+    assert_axial_tree(lsystem, lsystem.axiom, "FileOrderInitialModule(3)")
