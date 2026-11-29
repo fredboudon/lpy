@@ -214,3 +214,31 @@ def __initialiseContext__(context):
     lsystem.setCode(f"%pastefile {axiom}\n%pastefile {initialisation}\n")
 
     assert_axial_tree(lsystem, lsystem.axiom, "FileOrderInitialModule(3)")
+
+
+def test_file_items_keep_python_rule_and_declaration_order():
+    lsystem = Lsystem()
+    generated = lsystem.setCode("""
+events = ['first Python block']
+module OrderedHead, Tail, BeforeSplit(value)
+Axiom: OrderedHeadTail(2)
+production:
+OrderedHeadTail(value) --> BeforeSplit(value)
+endlsystem
+events.append('between sections')
+module OrderedHeadTail(value)
+production:
+BeforeSplit(value) --> OrderedHeadTail(value + 1)
+endlsystem
+events.append('last Python block')
+""", debug=True)
+
+    assert lsystem.context()["events"] == [
+        "first Python block", "between sections", "last Python block",
+    ]
+    assert generated.index("first Python block") < generated.index("def ")
+    assert generated.index("between sections") < generated.index("OrderedHeadTail = ")
+    assert generated.index("OrderedHeadTail = ") < generated.index("last Python block")
+    assert_axial_tree(lsystem, lsystem.axiom, "OrderedHead Tail(2)")
+    assert_axial_tree(lsystem, lsystem.iterate(1), "BeforeSplit(2)")
+    assert_axial_tree(lsystem, lsystem.iterate(2), "OrderedHeadTail(3)")

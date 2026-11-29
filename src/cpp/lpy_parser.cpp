@@ -152,6 +152,30 @@ using SourceIterator = std::string::const_iterator;
 using ParsedModules = std::vector<std::pair<size_t, std::string>>;
 std::string emitModuleList(const ParsedModules& modules);
 
+struct ParsedParametricModule {
+    size_t id;
+    std::string variable;
+    std::vector<std::string> arguments;
+};
+
+using ParsedParametricModules = std::vector<ParsedParametricModule>;
+
+ParsedParametricModules readParametricArguments(const ParsedModules& modules)
+{
+    ParsedParametricModules result;
+    result.reserve(modules.size());
+    for (const auto& module : modules) {
+        if (module.first == ModuleClass::GetModule->getId())
+            result.push_back({module.first, module.second, {}});
+        else
+            result.push_back({module.first, {}, LpyParsing::parse_arguments(module.second)});
+    }
+    return result;
+}
+
+std::string emitParametricProduction(const ParsedParametricModules& modules, size_t sourceNewlines,
+                                     size_t* productionId = nullptr);
+
 enum class Directive {
 #define LPY_DIRECTIVE(id, keyword, payload) id,
 #include "lsystem_directives.inc"
@@ -267,6 +291,7 @@ struct ParsedFileDirective {
                                  LpyParsing::ModLineDeclaration, LpyParsing::ModNameList,
                                  std::monostate>;
     Directive kind;
+    SourceIterator begin;
     SourceIterator end;
     int sourceLine;
     int nextLine;
@@ -292,12 +317,12 @@ DirectiveLine readFileValue(Directive id, SourceIterator afterKeyword, SourceIte
     return field;
 }
 
-ParsedFileDirective readFileDirective(Directive id, SourceIterator afterKeyword, SourceIterator end,
+ParsedFileDirective readFileDirective(Directive id, SourceIterator begin, SourceIterator afterKeyword, SourceIterator end,
                                       const std::string& filename, int lineno)
 {
     const auto line = [&](SourceIterator next, ParsedFileDirective::Payload payload) {
         const bool newline = next != afterKeyword && *(next - 1) == '\n';
-        return ParsedFileDirective{id, next, lineno, lineno + newline, std::move(payload)};
+        return ParsedFileDirective{id, begin, next, lineno, lineno + newline, std::move(payload)};
     };
     switch (id) {
     case Directive::Axiom:
@@ -315,12 +340,12 @@ ParsedFileDirective readFileDirective(Directive id, SourceIterator afterKeyword,
     case Directive::Module: {
         auto it = afterKeyword;
         auto modules = LpyParsing::parse_moddeclaration_line(it, end);
-        return {id, it, lineno, lineno, std::move(modules)};
+        return {id, begin, it, lineno, lineno, std::move(modules)};
     }
     case Directive::Undeclare: {
         auto it = afterKeyword;
         auto modules = LpyParsing::parse_modlist(it, end, '\n');
-        return {id, it, lineno, lineno, std::move(modules)};
+        return {id, begin, it, lineno, lineno, std::move(modules)};
     }
     case Directive::Pastefile:
     case Directive::Pastemodule:
@@ -633,11 +658,56 @@ float LpyParsing::getFormatVersion(std::string::const_iterator& it, std::string:
 /*---------------------------------------------------------------------------*/
 
 
-#define PROCESS_RULE(rulecode,code,addedcode,mode,group,consider) \
-	LsysRule& r = __addRule(rulecode,mode,group,lineno - std::count(rule.begin(),rule.end(),'\n'),consider); \
-    code += r.getCoreCode(); \
-    addedcode += r.getCallerCode(); \
-	rule.clear(); \
+namespace {
+
+struct FilePython {
+    SourceIterator begin;
+    SourceIterator end;
+};
+
+struct FileRule {
+    std::string source;
+    int lineno;
+    int section;
+    int group;
+    ConsiderFilterPtr filter;
+};
+
+struct FileInlineModules {
+    Directive kind;
+    ParsedModules modules;
+    ParsedParametricModules production;
+    size_t sourceNewlines;
+    bool hasPayload;
+    bool lineDelimited;
+};
+
+FileInlineModules readFileInlineModules(Directive kind, SourceIterator& it, SourceIterator end, int lineno)
+{
+    while (it != end && (*it == ' ' || *it == '\t')) ++it;
+    const bool lineDelimited = it == end || *it != '(';
+    if (!lineDelimited) ++it;
+    const auto payload = it;
+    FileInlineModules result{kind, {}, {}, 0, it != end, lineDelimited};
+    if (result.hasPayload) {
+        auto modules = LpyParsing::parselstring(it, end, lineDelimited ? '\n' : ')', lineno, true);
+        result.sourceNewlines = std::count(payload, it, '\n');
+        if (kind == Directive::Makestring) result.modules = std::move(modules);
+        else result.production = readParametricArguments(modules);
+        if (it != end && (!lineDelimited || kind == Directive::Makestring)) ++it;
+    }
+    return result;
+}
+
+using FileElement = std::variant<FilePython, FileRule, ParsedFileDirective,
+                                 ParsedContextQuery, FileInlineModules>;
+
+struct FileItem {
+    FileElement element;
+    std::string translation;
+};
+
+} // namespace
 
 #define LsysParserSyntaxError(msg) LsysSyntaxError(msg,filename,lineno)
 #define LsysParserWarning(msg) LsysWarning(msg,filename,lineno)
@@ -681,7 +751,7 @@ std::string expandPastedSources(const std::string& source, const std::string& fi
             continue;
         }
 
-        const auto directive = readFileDirective(kind, it, source.cend(), filename, lineno);
+        const auto directive = readFileDirective(kind, start, it, source.cend(), filename, lineno);
         const auto& import = std::get<ImportDirective>(directive.payload);
         expanded.append(copied, start);
         if (import.moduleName.empty())
@@ -738,7 +808,6 @@ Lsystem::set( const std::string&   _rules , std::string * pycode,
   bool inmodulecode = false;
   std::string modulecode;
   std::string rule;
-  std::string code;
   std::string addedcode;
   int axiom_lineno;
   bool axiom_is_function = false;
@@ -768,11 +837,11 @@ Lsystem::set( const std::string&   _rules , std::string * pycode,
 
   if (initpos != std::string::npos) endpycode = rules.begin()+initpos;
 
-  const auto applyFileDirective = [&](const ParsedFileDirective& directive) {
+  const auto applyFileDirective = [&](const ParsedFileDirective& directive, std::string& code) {
     _it = directive.end;
     lineno = directive.nextLine;
     const auto comment = [&](const char* prefix = "# ") {
-        code += prefix + std::string(_it2, directive.end);
+        code += prefix + std::string(directive.begin, directive.end);
     };
     switch (directive.kind) {
     case Directive::Axiom:
@@ -873,8 +942,62 @@ Lsystem::set( const std::string&   _rules , std::string * pycode,
     }
   };
 
+  std::vector<FileItem> file;
+  // Apply each element as it is read, so declarations and imports are visible to
+  // the parser when it resolves the modules in the next element.
+  const auto processItem = [&](FileElement element) {
+    file.push_back({std::move(element), {}});
+    auto& entry = file.back();
+    const auto& parsed = entry.element;
+    auto& code = entry.translation;
+    if (std::holds_alternative<FilePython>(parsed)) return;
+    if (const auto* rule = std::get_if<FileRule>(&parsed)) {
+        auto& compiled = __addRule(rule->source, rule->section, rule->group, rule->lineno, rule->filter);
+        code += compiled.getCoreCode();
+        addedcode += compiled.getCallerCode();
+    }
+    else if (const auto* directive = std::get_if<ParsedFileDirective>(&parsed)) {
+        applyFileDirective(*directive, code);
+    }
+    else if (const auto* query = std::get_if<ParsedContextQuery>(&parsed)) {
+        emitContextQuery(code, *query);
+    }
+    else {
+        const auto& modules = std::get<FileInlineModules>(parsed);
+        if (modules.kind == Directive::Makestring) {
+            code += "AxialTree(";
+            if (modules.hasPayload) code += emitModuleList(modules.modules);
+            code += ')';
+            if (modules.lineDelimited) code += '\n';
+        }
+        else {
+            if (modules.kind == Directive::Produce) code += "return ";
+            code += "pproduce";
+            if (modules.hasPayload)
+                code += emitParametricProduction(modules.production, modules.sourceNewlines);
+        }
+    }
+  };
+
+  const auto processPython = [&](SourceIterator start, SourceIterator end) {
+    if (start != end) processItem(FilePython{start, end});
+  };
+
+  const auto processRule = [&] {
+    const int sourceLine = lineno - std::count(rule.begin(), rule.end(), '\n');
+    processItem(FileRule{std::move(rule), sourceLine, mode, group, currentConsider});
+    rule.clear();
+  };
+
   const auto processFileDirective = [&](Directive id) {
-    applyFileDirective(readFileDirective(id, _it, endpycode, filename, lineno));
+    processItem(readFileDirective(id, _it2, _it, endpycode, filename, lineno));
+  };
+
+  const auto processInlineModules = [&](Directive id) {
+    processPython(beg, _it2);
+    processItem(readFileInlineModules(id, _it, endpycode, lineno));
+    beg = _it;
+    toendlineA(_it, endpycode);
   };
 
   while(_it!=endpycode){
@@ -902,7 +1025,7 @@ Lsystem::set( const std::string&   _rules , std::string * pycode,
 		  if((matchDirective(_it, begcode, endpycode, Directive::Axiom) ||
                   matchDirective(_it, begcode, endpycode, Directive::LowercaseAxiom)) &&
 			 (_it2 == rules.begin() || *(_it2-1) == '\n')){
-            code.append(beg, _it2);
+            processPython(beg, _it2);
             processFileDirective(*_it2 == 'A' ? Directive::Axiom : Directive::LowercaseAxiom);
             beg = _it;
 		  }
@@ -911,48 +1034,27 @@ Lsystem::set( const std::string&   _rules , std::string * pycode,
 		case 'n':
 		  _it2 = _it;
           if(matchDirective(_it,begcode,endpycode,Directive::Nproduce)){
-    		code += std::string(beg,_it2);
-			code += "pproduce";
-		    while(_it != endpycode && (*_it == ' ' || *_it == '\t') )++_it;
-		    char endproduction = '\n';
-			if(*_it == '(') { endproduction = ')'; ++_it; }
-			if(_it!=endpycode){
-			  code += LpyParsing::lstring2pyparam(_it,endpycode,endproduction,lineno);
-			  if (endproduction == ')') ++_it;
-			}
-			beg = _it;
-			toendlineA(_it,endpycode);
+            processInlineModules(Directive::Nproduce);
 		  }
           else {if(_it!=endpycode)++_it; toendlineA(_it,endpycode); }
 		  break;
 		case 'm':
 		  _it2 = _it;
           if(matchDirective(_it,begcode,endpycode,Directive::Module)){
-            code.append(beg, _it2);
+            processPython(beg, _it2);
             processFileDirective(Directive::Module);
             beg = _it;
             toendlineA(_it,endpycode);
 		  }
 		  else if(matchDirective(_it,begcode,endpycode,Directive::Makestring)){
-			code += std::string(beg,_it2) + "AxialTree(";
-		    while(_it != endpycode && (*_it == ' ' || *_it == '\t') )++_it;
-		    char endproduction = '\n';
-		    if(*_it == '(') { endproduction = ')'; ++_it; }
-			if(_it!=endpycode){
-			  code += LpyParsing::lstring2py(_it,endpycode,endproduction,lineno);
-			  if(_it!=endpycode)_it++;
-			}
-			code += ')';
-            if (endproduction == '\n') code += '\n';
-			beg = _it;
-			toendlineA(_it,endpycode);
+            processInlineModules(Directive::Makestring);
 		  }
           else {if(_it!=endpycode)++_it; toendlineA(_it,endpycode); }
 		  break;
 		case 'u':
 		  _it2 = _it;
           if(matchDirective(_it,begcode,endpycode,Directive::Undeclare)){
-            code.append(beg, _it2);
+            processPython(beg, _it2);
             processFileDirective(Directive::Undeclare);
             beg = _it;
             toendlineA(_it,endpycode);
@@ -962,29 +1064,18 @@ Lsystem::set( const std::string&   _rules , std::string * pycode,
 		case 'p':
 		  _it2 = _it;
 		  if(matchDirective(_it,begcode,endpycode,Directive::Production)){
-            code.append(beg, _it2);
+            processPython(beg, _it2);
             processFileDirective(Directive::Production);
 		  }
 		  else if(matchDirective(_it,begcode,endpycode,Directive::Produce)){
-			  // LsysWarning("Cannot use 'produce' outside production body. Use 'nproduce' instead.",filename,lineno);
-			code += std::string(beg,_it2);
-			code += "return pproduce";
-		    while(_it != endpycode && (*_it == ' ' || *_it == '\t') )++_it;
-		    char endproduction = '\n';
-			if(*_it == '(') { endproduction = ')'; ++_it; }
-			if(_it!=endpycode){
-			  code += LpyParsing::lstring2pyparam(_it,endpycode,endproduction,lineno);
-			  if (endproduction == ')') ++_it;
-			}
-			beg = _it;
-			toendlineA(_it,endpycode);
+            processInlineModules(Directive::Produce);
 		  }
 		  else { if(_it!=endpycode)++_it; toendlineA(_it,endpycode); }
 		  break;
 		case 'd':
 		  _it2 = _it;
 		  if(matchDirective(_it,begcode,endpycode,Directive::DerivationLength)){
-            code.append(beg, _it2);
+            processPython(beg, _it2);
             processFileDirective(Directive::DerivationLength);
             beg = _it;
 		  }
@@ -993,7 +1084,7 @@ Lsystem::set( const std::string&   _rules , std::string * pycode,
 		case 'l':
 		  _it2 = _it;
 		  if(matchDirective(_it,begcode,endpycode,Directive::Lpyimport)){
-            code.append(beg, _it2);
+            processPython(beg, _it2);
             processFileDirective(Directive::Lpyimport);
             beg = _it;
 		  }
@@ -1002,7 +1093,7 @@ Lsystem::set( const std::string&   _rules , std::string * pycode,
 		case 'c':
 		  _it2 = _it;
 		  if(matchDirective(_it,begcode,endpycode,Directive::Consider)){
-            code.append(beg, _it2);
+            processPython(beg, _it2);
             processFileDirective(Directive::Consider);
             beg = _it;
 		  }
@@ -1018,7 +1109,7 @@ Lsystem::set( const std::string&   _rules , std::string * pycode,
 		case 'i':
 		  _it2 = _it;
 		  if(matchDirective(_it,begcode,endpycode,Directive::Ignore)){
-            code.append(beg, _it2);
+            processPython(beg, _it2);
             processFileDirective(Directive::Ignore);
             beg = _it;
 		  }
@@ -1027,8 +1118,8 @@ Lsystem::set( const std::string&   _rules , std::string * pycode,
 		case 'I': // python comments before rules
 		  _it2 = _it;
 			if (has_keyword_pattern(_it,begcode,endpycode,"InLeftContext") || has_keyword_pattern(_it,begcode,endpycode,"InRightContext")){
-                code.append(beg, _it2);
-                emitContextQuery(code, readContextQuery(_it2, _it, endpycode, filename, lineno));
+                processPython(beg, _it2);
+                processItem(readContextQuery(_it2, _it, endpycode, filename, lineno));
                 lineno += std::count(_it2, _it, '\n');
                 beg = _it;
 			}
@@ -1048,19 +1139,19 @@ Lsystem::set( const std::string&   _rules , std::string * pycode,
           _it2 = _it;
 		  if(matchDirective(_it,begcode,endpycode,Directive::Endlsystem)){
             if (!rule.empty()) {
-                PROCESS_RULE(rule,code,addedcode,mode,group,currentConsider)
+                processRule();
             }
             processFileDirective(Directive::Endlsystem);
 		  }
 		  else if(matchDirective(_it,begcode,endpycode,Directive::Endgroup)){
             if (!rule.empty()) {
-                PROCESS_RULE(rule,code,addedcode,mode,group,currentConsider)
+                processRule();
             }
             processFileDirective(Directive::Endgroup);
 		  }
 		  else {
 			if(!rule.empty()){
-              PROCESS_RULE(rule,code,addedcode,mode,group,currentConsider)
+              processRule();
 			}
 			beg = _it;
 			toendline(_it,endpycode);
@@ -1069,7 +1160,7 @@ Lsystem::set( const std::string&   _rules , std::string * pycode,
 		  break;
 		case 'd':
 		  if(!rule.empty()){
-              PROCESS_RULE(rule,code,addedcode,mode,group,currentConsider)
+              processRule();
 		  }
 		  _it2 = _it;
 		  if(mode == 0 && matchDirective(_it,begcode,endpycode,Directive::DerivationLength)){
@@ -1091,7 +1182,7 @@ Lsystem::set( const std::string&   _rules , std::string * pycode,
 		  break;
 		case 'h':
 		  if(!rule.empty()){
-            PROCESS_RULE(rule,code,addedcode,mode,group,currentConsider)
+            processRule();
 		  }
 		  _it2 = _it;
           if(matchDirective(_it,begcode,endpycode,Directive::Homomorphism)){
@@ -1105,7 +1196,7 @@ Lsystem::set( const std::string&   _rules , std::string * pycode,
 		  break;
 		case 'g':
 		  if(!rule.empty()){
-              PROCESS_RULE(rule,code,addedcode,mode,group,currentConsider)
+              processRule();
 		  }
 		  _it2 = _it;
 		  if(matchDirective(_it,begcode,endpycode,Directive::Group)){
@@ -1119,7 +1210,7 @@ Lsystem::set( const std::string&   _rules , std::string * pycode,
 		  break;
 		case 'p':
 		  if(!rule.empty()){
-            PROCESS_RULE(rule,code,addedcode,mode,group,currentConsider)
+            processRule();
 		  }
 		  _it2 = _it;
 		  if(matchDirective(_it,begcode,endpycode,Directive::Production)){
@@ -1133,7 +1224,7 @@ Lsystem::set( const std::string&   _rules , std::string * pycode,
 		  break;
 		case 'm':
 		  if(!rule.empty()){
-            PROCESS_RULE(rule,code,addedcode,mode,group,currentConsider)
+            processRule();
 		  }
 		  _it2 = _it;
 		  if((mode == 1||mode == 2) && matchDirective(_it,begcode,endpycode,Directive::MaximumDepth)){
@@ -1147,7 +1238,7 @@ Lsystem::set( const std::string&   _rules , std::string * pycode,
 		  break;
 		case 'c':
 		  if(!rule.empty()){
-            PROCESS_RULE(rule,code,addedcode,mode,group,currentConsider)
+            processRule();
 		  }
 		  _it2 = _it;
 		  if(matchDirective(_it,begcode,endpycode,Directive::Consider)){
@@ -1161,7 +1252,7 @@ Lsystem::set( const std::string&   _rules , std::string * pycode,
 		  break;
 		case 'i':
 		  if(!rule.empty()){
-            PROCESS_RULE(rule,code,addedcode,mode,group,currentConsider)
+            processRule();
 		  }
 		  _it2 = _it;
 		  if(matchDirective(_it,begcode,endpycode,Directive::Ignore)){
@@ -1178,11 +1269,11 @@ Lsystem::set( const std::string&   _rules , std::string * pycode,
 		  break;
 		case '#': // python comments before rules
 		  if(!rule.empty()){
-            PROCESS_RULE(rule,code,addedcode,mode,group,currentConsider)
+            processRule();
 		  }
 		  beg = _it;
 		  toendline(_it,endpycode);
-		  code += std::string(beg,_it);
+		  processPython(beg, _it);
 		  break;
 		case ' ':
 		case '\t':
@@ -1205,17 +1296,17 @@ Lsystem::set( const std::string&   _rules , std::string * pycode,
 				  rule +=  std::string(beg,_it); 
 			  }
 			  else { 
-				PROCESS_RULE(rule,code,addedcode,mode,group,currentConsider)
-				code += std::string(beg,_it);
+				processRule();
+				processPython(beg, _it);
 			  }
 			  lineno = newlineno;
 		  }
-		  else { code += *_it; ++lineno; ++_it; }
+		  else { processPython(_it, _it + 1); ++lineno; ++_it; }
           // std::cerr << lineno << ':' << std::distance<std::string::const_iterator>(rules.begin(),_it)  << std::endl;
           break;
 		default:
 		  if(!rule.empty()){
-            PROCESS_RULE(rule,code,addedcode,mode,group,currentConsider)
+            processRule();
 		  }
 		  beg = _it;
 		  toendline(_it,endpycode);
@@ -1224,17 +1315,23 @@ Lsystem::set( const std::string&   _rules , std::string * pycode,
 		}
 	  break;
 	case 3:
-	  if(_it != endpycode)code += std::string(_it,endpycode);
+	  if(_it != endpycode)processPython(_it, endpycode);
 	  _it = endpycode;
 	default:
 	  break;
 	}
   }
   if(!rule.empty()){
-    PROCESS_RULE(rule,code,addedcode,mode,group,currentConsider)
+    processRule();
   }
   if (mode == -1)
-   code.append(beg,_it);
+   processPython(beg, _it);
+  std::string code;
+  for (const auto& item : file) {
+      if (const auto* python = std::get_if<FilePython>(&item.element))
+          code.append(python->begin, python->end);
+      else code += item.translation;
+  }
   if (!addedcode.empty())
 	code+='\n'+addedcode;
   if(pycode) *pycode = code;
@@ -1461,35 +1558,11 @@ const RuleBodySyntax* matchRuleBodyConstruct(SourceIterator& it, SourceIterator 
     return nullptr;
 }
 
-struct ParsedParametricModule {
-    size_t id;
-    std::string variable;
-    std::vector<std::string> arguments;
-};
-
-using ParsedParametricModules = std::vector<ParsedParametricModule>;
-
 struct ParsedRuleProduction {
     RuleBodyKind kind;
     ParsedParametricModules modules;
     size_t sourceNewlines;
 };
-
-ParsedParametricModules readParametricArguments(const ParsedModules& modules)
-{
-    ParsedParametricModules result;
-    result.reserve(modules.size());
-    for (const auto& module : modules) {
-        if (module.first == ModuleClass::GetModule->getId())
-            result.push_back({module.first, module.second, {}});
-        else
-            result.push_back({module.first, {}, LpyParsing::parse_arguments(module.second)});
-    }
-    return result;
-}
-
-std::string emitParametricProduction(const ParsedParametricModules& modules, size_t sourceNewlines,
-                                     size_t* productionId = nullptr);
 
 } // namespace
 
