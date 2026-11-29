@@ -1,4 +1,4 @@
-// Generated from doc/user/rule_header.lark by test/check_rule_header_grammar.py.
+// Generated from doc/user/rule_header.lark by test/check_lpy_grammars.py.
     {{"<", ">"}, {&RuleHeader::leftContext, &RuleHeader::predecessor, &RuleHeader::rightContext}},
     {{"<"}, {&RuleHeader::leftContext, &RuleHeader::predecessor}},
     {{">"}, {&RuleHeader::predecessor, &RuleHeader::rightContext}},
