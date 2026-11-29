@@ -473,6 +473,7 @@ void LsysContext::init_options()
 
 void 
 LsysContext::clear(){
+  __remapSourceError = {};
   __direction = eForward;
   __cyclic = false;
   __group = 0;

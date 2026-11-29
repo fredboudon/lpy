@@ -72,7 +72,11 @@ LPY_API void LsysError(const std::string& error,const std::string& filename, int
             errorCallback(stream.str());
         else
         {
-            PyErr_SetString(PyExc_ValueError, stream.str().c_str());
+            boost::python::object exception(boost::python::handle<>(
+                PyObject_CallFunction(PyExc_ValueError, "s", stream.str().c_str())));
+            exception.attr("filename") = filename.empty() ? "<string>" : filename;
+            exception.attr("lineno") = lineno;
+            PyErr_SetObject(PyExc_ValueError, exception.ptr());
             boost::python::throw_error_already_set();
         }
     }

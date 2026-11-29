@@ -34,6 +34,7 @@
 #include <plantgl/tool/util_string.h>
 #include <plantgl/python/extract_list.h>
 #include <QtCore/QFileInfo>
+#include <frameobject.h>
 #include <initializer_list>
 #include <variant>
 #include <map>
@@ -748,11 +749,133 @@ size_t LsysContext::initialiseFrom(const std::string& _lcode)
 
 namespace {
 
-std::string expandPastedSources(const std::string& source, const std::string& filename)
+struct SourceLocation {
+    std::string filename;
+    int line;
+};
+
+struct ExpandedSource {
+    std::string text;
+    std::vector<SourceLocation> origins;
+    bool hasIncludes = false;
+
+    void append(SourceIterator begin, SourceIterator end, const std::string& filename, int line)
+    {
+        bool startsLine = text.empty() || text.back() == '\n';
+        for (auto it = begin; it != end; ++it) {
+            if (startsLine) origins.push_back({filename, line});
+            startsLine = *it == '\n';
+            if (startsLine) ++line;
+        }
+        text.append(begin, end);
+    }
+
+    const SourceLocation* origin(int line) const
+    {
+        if (line >= 1 && static_cast<size_t>(line) <= origins.size())
+            return &origins[line - 1];
+        return nullptr;
+    }
+};
+
+void remapIncludedSourceError(const ExpandedSource& source, const std::string& filename,
+                              const std::string& compiledFilename, bool parserError)
 {
-    std::string expanded;
+    if (!PyErr_Occurred() || source.origins.empty()) return;
+
+    PyObject* type;
+    PyObject* value;
+    PyObject* trace;
+    PyErr_Fetch(&type, &value, &trace);
+    PyErr_NormalizeException(&type, &value, &trace);
+
+    const auto belongsToSource = [&](const std::string& reported) {
+        return reported == compiledFilename ||
+               (parserError && (reported == filename || reported == "<string>" ||
+                                reported == QFileInfo(filename.c_str()).fileName().toStdString()));
+    };
+
+    try {
+        object exception(handle<>(borrowed(value)));
+        const bool syntaxError = PyErr_GivenExceptionMatches(type, PyExc_SyntaxError);
+        if (syntaxError || (PyErr_GivenExceptionMatches(type, PyExc_ValueError) &&
+                            PyObject_HasAttrString(value, "filename") &&
+                            PyObject_HasAttrString(value, "lineno"))) {
+            const object errorFile = exception.attr("filename");
+            const object errorLine = exception.attr("lineno");
+            if (!errorFile.is_none() && !errorLine.is_none()) {
+                const std::string reported = extract<std::string>(errorFile);
+                const int line = extract<int>(errorLine);
+                const auto* original = belongsToSource(reported) ? source.origin(line) : nullptr;
+                if (original) {
+                    exception.attr("filename") = original->filename;
+                    exception.attr("lineno") = original->line;
+                    if (syntaxError && PyObject_HasAttrString(value, "end_lineno")) {
+                        const object endLine = exception.attr("end_lineno");
+                        if (!endLine.is_none()) {
+                            const auto* end = source.origin(extract<int>(endLine));
+                            if (end && end->filename == original->filename)
+                                exception.attr("end_lineno") = end->line;
+                        }
+                    }
+                    if (!syntaxError) {
+                        const tuple args = extract<tuple>(exception.attr("args"));
+                        const std::string text = extract<std::string>(args[0]);
+                        const auto prefix = reported + ':' + std::to_string(line) + ':';
+                        if (text.compare(0, prefix.size(), prefix) == 0)
+                            exception.attr("args") = boost::python::make_tuple(
+                                original->filename + ':' + std::to_string(original->line) + ':' +
+                                text.substr(prefix.size()));
+                    }
+                }
+            }
+        }
+
+        if (trace) {
+            std::vector<object> frames;
+            object current(handle<>(borrowed(trace)));
+            for (; !current.is_none(); current = current.attr("tb_next"))
+                frames.push_back(current);
+            object remapped;
+            const object tracebackType = boost::python::import("types").attr("TracebackType");
+            for (auto i = frames.rbegin(); i != frames.rend(); ++i) {
+                object frame = i->attr("tb_frame");
+                const object code = frame.attr("f_code");
+                int line = extract<int>(i->attr("tb_lineno"));
+                int instruction = extract<int>(i->attr("tb_lasti"));
+                const std::string reported = extract<std::string>(code.attr("co_filename"));
+                const auto* original = belongsToSource(reported) ? source.origin(line) : nullptr;
+                if (original && (original->filename != reported || original->line != line)) {
+                    const std::string name = extract<std::string>(code.attr("co_name"));
+                    handle<> location(reinterpret_cast<PyObject*>(PyCode_NewEmpty(
+                        original->filename.c_str(), name.c_str(), original->line)));
+                    const object globals = frame.attr("f_globals");
+                    frame = object(handle<>(reinterpret_cast<PyObject*>(
+                        PyFrame_New(PyThreadState_Get(), reinterpret_cast<PyCodeObject*>(location.get()), globals.ptr(), nullptr))));
+                    line = original->line;
+                    instruction = -1;
+                }
+                remapped = tracebackType(remapped, frame, instruction, line);
+            }
+            Py_DECREF(trace);
+            trace = incref(remapped.ptr());
+        }
+    }
+    catch (const error_already_set&) {
+        // A diagnostic must not replace the original failure.
+        PyErr_Clear();
+    }
+
+    PyErr_Restore(type, value, trace);
+}
+
+ExpandedSource expandPastedSources(const std::string& source, const std::string& filename)
+{
+    ExpandedSource expanded;
+    const std::string sourceName = filename.empty() ? "<string>" : filename;
     auto copied = source.cbegin();
     auto it = copied;
+    int copiedLine = 1;
     int lineno = 1;
     while (it != source.cend()) {
         const auto start = it;
@@ -769,7 +892,8 @@ std::string expandPastedSources(const std::string& source, const std::string& fi
 
         const auto directive = readFileDirective(kind, start, it, source.cend(), filename, lineno);
         const auto& import = std::get<ImportDirective>(directive.payload);
-        expanded.append(copied, start);
+        expanded.hasIncludes = true;
+        expanded.append(copied, start, sourceName, copiedLine);
         if (import.moduleName.empty())
             LsysSyntaxError("invalid file to paste", filename, directive.nextLine);
         else {
@@ -778,16 +902,21 @@ std::string expandPastedSources(const std::string& source, const std::string& fi
                 const object findPath = boost::python::import("openalea.lpy").attr("determine_lpymodule_path");
                 path = boost::python::call<std::string>(findPath.ptr(), path);
             }
-            std::ifstream file(path.c_str());
+            const std::string includedPath = QFileInfo(path.c_str()).absoluteFilePath().toStdString();
+            std::ifstream file(includedPath.c_str());
+            if (!file)
+                LsysSyntaxError("Cannot read included file '" + includedPath + "'.", sourceName, lineno);
             std::ostringstream contents;
             contents << file.rdbuf();
-            expanded += contents.str();
+            const auto included = contents.str();
+            expanded.append(included.cbegin(), included.cend(), includedPath, 1);
         }
 
         it = copied = directive.end;
-        lineno = directive.nextLine;
+        lineno = copiedLine = directive.nextLine;
     }
-    expanded.append(copied, source.cend());
+    if (expanded.hasIncludes) expanded.append(copied, source.cend(), sourceName, copiedLine);
+    else expanded.text = source;
     return expanded;
 }
 
@@ -853,16 +982,16 @@ void Lsystem::prepareModel(const std::string& _rules, std::string* pycode,
     reference_existing_object::apply<Lsystem*>::type converter;
     __context->setObject("__lsystem__", object(handle<>(converter(&owner))));
   int lineno = 1;
-  const std::string _nrules = expandPastedSources(_rules, filename);
-
+  auto expanded = expandPastedSources(_rules, sourceFilename);
+  const auto compiledFilename = expanded.hasIncludes
+      ? (sourceFilename.empty() ? "<string>" : sourceFilename) + " [LPy expanded]"
+      : sourceFilename;
 #ifndef _WIN32
-  std::string _rules_ = _nrules;
-  for(std::string::iterator _itEr = _rules_.begin(); _itEr != _rules_.end(); ++_itEr)
-  	if (*_itEr == WindowSpecificEndline) _rules_.erase(_itEr);
-  const std::string& rules = _rules_;
-#else
-  const std::string& rules = _nrules;
+  expanded.text.erase(std::remove(expanded.text.begin(), expanded.text.end(), WindowSpecificEndline),
+                      expanded.text.end());
 #endif
+  const auto& rules = expanded.text;
+  try {
 
   ContextMaintainer m(__context.get());
 
@@ -897,7 +1026,7 @@ void Lsystem::prepareModel(const std::string& _rules, std::string* pycode,
   else if (_it != _it2) { _it = _it2; ++lineno; }
   
   //  context initialisation
-  size_t initpos = __context->__initialiseFrom(rules, sourceFilename);
+  size_t initpos = __context->__initialiseFrom(rules, compiledFilename);
   if (len(parameters) > 0){
 	  __context->updateNamespace(parameters);
   }
@@ -1402,7 +1531,7 @@ void Lsystem::prepareModel(const std::string& _rules, std::string* pycode,
 	code+='\n'+addedcode;
   if(pycode) *pycode = code;
   // printf("%s",code.c_str());
-  __context->compileSource(code, sourceFilename);
+  __context->compileSource(code, compiledFilename);
   __importPyFunctions();
   if (__context->hasObject(LsysContext::AxiomVariable)){
       if (!axiom_is_function){
@@ -1468,6 +1597,18 @@ void Lsystem::prepareModel(const std::string& _rules, std::string* pycode,
   if (__context->axiomDecompositionEnabled())
     __axiom = __decompose(__axiom);
 
+  }
+  catch (const error_already_set&) {
+      if (expanded.hasIncludes) remapIncludedSourceError(expanded, sourceFilename, compiledFilename, true);
+      throw;
+  }
+  if (expanded.hasIncludes) {
+      ExpandedSource sourceMap;
+      sourceMap.origins = std::move(expanded.origins);
+      __context->__remapSourceError = [sourceMap = std::move(sourceMap), sourceFilename, compiledFilename] {
+          remapIncludedSourceError(sourceMap, sourceFilename, compiledFilename, false);
+      };
+  }
 }
 
 /*---------------------------------------------------------------------------*/

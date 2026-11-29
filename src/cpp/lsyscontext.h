@@ -40,6 +40,7 @@
 #include <QtCore/QReadWriteLock>
 #include <QtCore/QMap>
 #include <QtCore/QThreadStorage>
+#include <functional>
 
 LPY_BEGIN_NAMESPACE
 
@@ -330,6 +331,7 @@ protected:
 
 protected:
   boost::python::dict __locals;
+  std::function<void()> __remapSourceError;
 
   boost::python::object controlMethod(const std::string&, AxialTree&);
   boost::python::object controlMethod(const std::string&, AxialTree&, const PGL::ScenePtr&);

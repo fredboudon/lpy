@@ -1498,7 +1498,14 @@ Lsystem::derive(  const AxialTree& wstring,
   enableEarlyReturn(false);
   if ( (__rules.empty() || wstring.empty()) && __context->return_if_no_matching )return wstring;
   ContextMaintainer c(__context.get());
-  AxialTree res = __derive(starting_iter,nb_iter,wstring,previouslyinterpreted);
+  AxialTree res;
+  try {
+      res = __derive(starting_iter,nb_iter,wstring,previouslyinterpreted);
+  }
+  catch (const error_already_set&) {
+      if (__context->__remapSourceError) __context->__remapSourceError();
+      throw;
+  }
   enableEarlyReturn(false);
   return res;
   RELEASE_RESSOURCE
@@ -1744,7 +1751,13 @@ void Lsystem::stepInterpretation(AxialTree& wstring)
 AxialTree 
 Lsystem::interpret(AxialTree& wstring){
   ACQUIRE_RESSOURCE
-  return __homomorphism(wstring);
+  try {
+      return __homomorphism(wstring);
+  }
+  catch (const error_already_set&) {
+      if (__context->__remapSourceError) __context->__remapSourceError();
+      throw;
+  }
   RELEASE_RESSOURCE
 }
 
