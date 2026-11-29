@@ -42,7 +42,12 @@ CASES = [
     pytest.param(Case(
         "lsystem_directives", "start", "moduleBoundary = 7",
         "{fragment}\nAxiom: A(moduleBoundary)\n",
-        "A(7)", "module"), id="directive-prefix-in-python-identifier",
+        "A(7)", None), id="directive-prefix-in-python-identifier",
+    ),
+    pytest.param(Case(
+        "lsystem_directives", "start", "module Boundary(value)",
+        "{fragment}\nAxiom: Boundary(7)\n",
+        "Boundary(7)", "module"), id="directive-module-keyword",
     ),
     pytest.param(Case(
         "module_declaration", "start",
@@ -111,10 +116,18 @@ CASES = [
     pytest.param(Case(
         "rule_body", "start", ("InRightContext()",),
         "Axiom: A B\nproduction:\nA:\n    if {0}:\n        produce C\n",
-        "C B", None,
+        "C B", ("right_context",),
         tokens=(("InRightContext", "(", ")"),),
         warning="No parameter dictionary",
     ), id="body-missing-context-pattern",
+    ),
+    pytest.param(Case(
+        "rule_body", "start", ("InLeftContext()",),
+        "Axiom: A B\nproduction:\nB:\n    if {0}:\n        produce C\n",
+        "A C", ("left_context",),
+        tokens=(("InLeftContext", "(", ")"),),
+        warning="No parameter dictionary",
+    ), id="body-empty-left-context-query",
     ),
 ]
 

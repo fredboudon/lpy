@@ -21,12 +21,20 @@ def cpp_name(name):
 
 def generate_keyword_table(grammar, production, macro):
     lines = []
-    literals = {terminal.name: terminal.pattern.value for terminal in grammar.terminals}
+    patterns = {terminal.name: terminal.pattern for terminal in grammar.terminals}
     for rule in grammar.rules:
         if rule.origin.name == production:
             keyword, payload = rule.expansion
+            pattern = patterns[keyword.name]
+            literal = pattern.value
+            if pattern.type != "str":
+                # C++ applies this boundary separately when scanning the keyword.
+                match = re.fullmatch(r"(%?[A-Za-z]+(?:\\? [A-Za-z]+)*)\(\?!\[A-Za-z0-9\]\)", literal)
+                if not match:
+                    raise ValueError(f"Unsupported keyword pattern: {literal!r}")
+                literal = match[1].replace(r"\ ", " ")
             lines.append(
-                f"{macro}({cpp_name(rule.alias)}, {json.dumps(literals[keyword.name])}, "
+                f"{macro}({cpp_name(rule.alias)}, {json.dumps(literal)}, "
                 f"{cpp_name(payload.name)})"
             )
     return lines
