@@ -35,6 +35,8 @@
 #include <plantgl/python/extract_list.h>
 #include <QtCore/QFileInfo>
 #include <frameobject.h>
+#include <cstdio>
+#include <cstdlib>
 #include <initializer_list>
 #include <variant>
 #include <map>
@@ -55,6 +57,44 @@ LPY_USING_NAMESPACE
 #endif
 
 /*---------------------------------------------------------------------------*/
+
+namespace {
+
+// Diagnostic stream for the grammar checker. Only grammar symbols and actions
+// are emitted, so embedded Python and module names need no escaping.
+const char* parserTracePath()
+{
+    return std::getenv("LPY_PARSER_TRACE");
+}
+
+void traceParser(const char* path, const char* grammar, int lineno,
+                 const std::vector<std::string>& tokens, const std::vector<std::string>& actions)
+{
+    if (!path || !*path) return;
+    std::string record = std::string(grammar) + '\t' + std::to_string(lineno) + '\t';
+    for (const auto& token : tokens) record += token + ' ';
+    record += '\t';
+    for (const auto& action : actions) record += action + ' ';
+    record += '\n';
+    if (auto* file = std::fopen(path, "ab")) {
+        std::fwrite(record.data(), 1, record.size(), file);
+        std::fclose(file);
+    }
+}
+
+void traceBodyModules(const char* keyword, int lineno, bool wrapped, bool closed, bool hasModules)
+{
+    const auto path = parserTracePath();
+    if (!path || !*path) return;
+    std::vector<std::string> tokens{keyword};
+    if (wrapped) tokens.emplace_back("(");
+    if (hasModules) tokens.emplace_back("MODULE_STRING");
+    if (closed) tokens.emplace_back(")");
+    traceParser(path, "construct", lineno, tokens,
+                {std::string(keyword) == "-->" ? "arrow" : keyword});
+}
+
+} // namespace
 
 const std::string LpyParsing::InitialisationBeginTag("###### INITIALISATION ######");
 const std::string LpyParsing::VersionTag("# -*- lpy version: %f -*-");
@@ -554,9 +594,20 @@ static ParsedContextQuery readContextQuery(SourceIterator keyword, SourceIterato
     const auto patternBegin = it + 1;
     auto close = readPythonFragment(patternBegin, end, ",)", lineno, true);
     auto parameters = close;
+    const auto path = parserTracePath();
+    std::vector<std::string> tokens;
+    if (path && *path) {
+        tokens.emplace_back(keyword, std::find_if(keyword, it, [](char c) { return c == ' ' || c == '\t'; }));
+        tokens.emplace_back("(");
+        if (patternBegin != close) tokens.emplace_back("PATTERN");
+    }
     while (close != end && *close == ',') {
         parameters = close;
         close = readPythonFragment(close + 1, end, ",)", lineno);
+        if (!tokens.empty()) {
+            tokens.emplace_back(",");
+            if (parameters + 1 != close) tokens.emplace_back("PYTHON_EXPRESSION");
+        }
     }
     if (close == end) {
         LsysSyntaxError("Cannot find closing bracket of InContext", filename, lineno);
@@ -566,6 +617,11 @@ static ParsedContextQuery readContextQuery(SourceIterator keyword, SourceIterato
     if (parameters == close)
         LsysWarning("No parameter dictionary found in arguments.", filename, lineno);
 
+    if (!tokens.empty()) {
+        tokens.emplace_back(")");
+        traceParser(path, "construct", lineno, tokens,
+                    {tokens.front() == "InLeftContext" ? "left_context" : "right_context"});
+    }
     it = close + 1;
     return {std::string(keyword, patternBegin),
             PatternString(std::string(patternBegin, parameters), lineno),
@@ -708,6 +764,8 @@ FileInlineModules readFileInlineModules(Directive kind, SourceIterator& it, Sour
     FileInlineModules result{kind, {}, {}, 0, it != end, lineDelimited};
     if (result.hasPayload) {
         auto modules = LpyParsing::parselstring(it, end, lineDelimited ? '\n' : ')', lineno, true);
+        traceBodyModules(directiveSyntax(kind).keyword, lineno, !lineDelimited, !lineDelimited && it != end,
+                         !modules.empty());
         result.sourceNewlines = std::count(payload, it, '\n');
         if (kind == Directive::Makestring) result.modules = std::move(modules);
         else result.production = readParametricArguments(modules);
@@ -1827,6 +1885,8 @@ std::shared_ptr<const ParsedRuleBody> readRuleBody(const std::string& source, in
             }
             const auto payload = it;
             auto modules = LpyParsing::parselstring(it, end, delimiter, sourceLine, true);
+            traceBodyModules(syntax->keyword.c_str(), sourceLine, delimiter == ')',
+                             delimiter == ')' && it != end, !modules.empty());
             const size_t sourceNewlines = std::count(payload, it, '\n');
             if (syntax->kind == RuleBodyKind::Makestring)
                 body->parts.emplace_back(ParsedRuleMakestring{std::move(modules), sourceNewlines});
@@ -2029,7 +2089,8 @@ constexpr ModuleSyntax moduleStringSyntax[2][3][3] = {
 };
 
 std::pair<size_t, std::string>
-parseAModule(SourceIterator& it, SourceIterator end, ModuleStringMode mode, int lineno)
+parseAModule(SourceIterator& it, SourceIterator end, ModuleStringMode mode, int lineno,
+             std::vector<std::string>* tokens = nullptr, std::vector<std::string>* actions = nullptr)
 {
     size_t nameSize = 0;
     const ModuleClassPtr module = ModuleClassTable::get().parse(it, end, nameSize);
@@ -2051,6 +2112,12 @@ parseAModule(SourceIterator& it, SourceIterator end, ModuleStringMode mode, int 
     const auto syntax = moduleStringSyntax[static_cast<size_t>(mode)]
                                          [static_cast<size_t>(token)]
                                          [static_cast<size_t>(lookahead)];
+    if (tokens) {
+        constexpr const char* kinds[] = {"MODULE", "GET_MODULE", "SURFACE"};
+        constexpr const char* names[] = {"bare", "with_arguments", "variable", "capture", "surface"};
+        tokens->emplace_back(kinds[static_cast<size_t>(token)]);
+        actions->emplace_back(names[static_cast<size_t>(syntax)]);
+    }
     const size_t moduleId = module->getId();
     std::string args;
     switch (syntax) {
@@ -2059,9 +2126,11 @@ parseAModule(SourceIterator& it, SourceIterator end, ModuleStringMode mode, int 
     case ModuleSyntax::Variable: {
         const auto variable = it;
         while (it != end && (*it == '_' || isalnum(static_cast<unsigned char>(*it)))) ++it;
+        if (tokens && it != variable) tokens->emplace_back("VARIABLE");
         return {moduleId, std::string(variable, it)};
     }
     case ModuleSyntax::Capture: {
+        if (tokens) tokens->emplace_back("CAPTURED_MODULE");
         const auto captured = parseAModule(it, end, mode, lineno);
         const ModuleClassPtr capturedClass = ModuleClassTable::get().find(captured.first);
         if (!capturedClass) return {moduleId, args};
@@ -2070,6 +2139,7 @@ parseAModule(SourceIterator& it, SourceIterator end, ModuleStringMode mode, int 
         return {moduleId, captured.second + "," + capturedClass->name};
     }
     case ModuleSyntax::Surface:
+        if (tokens) tokens->emplace_back("SURFACE_LABEL");
         args = std::string("'") + *it + "',";
         ++it;
         if (it == end || *it != '(') return {moduleId, args};
@@ -2078,6 +2148,7 @@ parseAModule(SourceIterator& it, SourceIterator end, ModuleStringMode mode, int 
         break;
     }
 
+    if (tokens) tokens->emplace_back("ARGUMENTS");
     const auto argsBegin = ++it;
     auto lastArg = argsBegin;
     auto argsEnd = readPythonFragment(argsBegin, end, ",)", lineno);
@@ -2117,6 +2188,9 @@ LpyParsing::parselstring( std::string::const_iterator& beg,
 					  bool production)
 {
   const auto mode = production ? ModuleStringMode::Production : ModuleStringMode::Pattern;
+  const auto path = parserTracePath();
+  const bool tracing = path && *path;
+  std::vector<std::string> tokens, actions;
   std::vector<std::pair<size_t,std::string> > result;
   std::string::const_iterator _it = beg;
   while(_it != endpos && (*_it == ' ' || *_it == '\t'))_it++;
@@ -2145,9 +2219,12 @@ LpyParsing::parselstring( std::string::const_iterator& beg,
 	}
 #endif
 	else {		
-		result.push_back(parseAModule(_it,endpos,mode,lineno));
+		result.push_back(parseAModule(_it, endpos, mode, lineno,
+                                      tracing ? &tokens : nullptr, tracing ? &actions : nullptr));
 	}
   } // end while
+  if (tracing)
+      traceParser(path, production ? "production_string" : "pattern_string", lineno, tokens, actions);
   beg = _it;
   return result;
 }

@@ -172,6 +172,37 @@ def parse_tokens(lark, grammar, tokens):
     return parser.feed_eof()
 
 
+def test_cpp_parser_trace(tmp_path, monkeypatch):
+    trace = tmp_path / "parser.tokens"
+    monkeypatch.setenv("LPY_PARSER_TRACE", str(trace))
+    lsystem = Lsystem()
+    lsystem.setCode("""
+module Boundary(value)
+Axiom: Boundary(3) A
+production:
+Boundary(x) A:
+    label = "produce"
+    if InRightContext(B, {}):
+        nproduce (C(x))
+    produce D
+""")
+
+    records = [
+        (start, tokens.split(), actions.split())
+        for start, _, tokens, actions in
+        (line.split("\t") for line in trace.read_text().splitlines())
+    ]
+    assert ("production_string", ["MODULE", "ARGUMENTS", "MODULE"],
+            ["with_arguments", "bare"]) in records
+    assert ("pattern_string", ["MODULE", "ARGUMENTS", "MODULE"],
+            ["with_arguments", "bare"]) in records
+    assert [record[1:] for record in records if record[0] == "construct"] == [
+        (["InRightContext", "(", "PATTERN", ",", "PYTHON_EXPRESSION", ")"], ["right_context"]),
+        (["nproduce", "(", "MODULE_STRING", ")"], ["nproduce"]),
+        (["produce", "MODULE_STRING"], ["produce"]),
+    ]
+
+
 @pytest.mark.parametrize("case", CASES)
 def test_lark_grammar(case):
     lark = pytest.importorskip("lark")

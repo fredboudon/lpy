@@ -159,6 +159,25 @@ Add ``--write`` to regenerate the table.
 
     python test/check_lpy_grammars.py --grammar module_string
 
+Comparing scanner tokens on repository examples
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+With Lark and a current LPy build available to the same Python interpreter,
+run the comparison from the repository root.
+
+.. code-block:: console
+
+    python test/compare_lpy_example_tokens.py
+
+The checker loads the tracked examples in ``doc``, ``models`` and ``share``
+in separate processes using a temporary copy of the repository files.
+You can also pass individual repository-relative ``.lpy`` paths. The checker
+sets ``LPY_PARSER_TRACE`` to a temporary file for each process. LPy appends
+the module-string and rule-body tokens and their C++ actions to that file.
+The checker replays those tokens in Lark and reports different actions
+or rejected streams. It compares traces collected before a load failure
+and reports those failures separately.
+
 .. _FileSyntax_LSystem_Specific_Declaration:
 
 L-System specific declaration
