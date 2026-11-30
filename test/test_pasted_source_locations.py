@@ -1,4 +1,5 @@
 import traceback
+from pathlib import Path
 from uuid import uuid4
 
 import pytest
@@ -27,7 +28,7 @@ def test_pasted_syntax_errors_report_original_file_and_line(included_source, inv
     with pytest.raises(SyntaxError) as error:
         lsystem.setCode(f"# parent\nAxiom: F\n{directive}\n")
 
-    assert (error.value.filename, error.value.lineno) == (str(included), 2)
+    assert (Path(error.value.filename), error.value.lineno) == (included, 2)
 
 
 def test_pasted_runtime_error_during_loading_reports_original_location(included_source):
@@ -39,7 +40,7 @@ def test_pasted_runtime_error_during_loading_reports_original_location(included_
         lsystem.setCode(f"# parent\nAxiom: F\n{directive}\n")
 
     frame = traceback.extract_tb(error.value.__traceback__)[-1]
-    assert (frame.filename, frame.lineno) == (str(included), 2)
+    assert (Path(frame.filename), frame.lineno) == (included, 2)
 
 
 def test_pasted_rule_error_reports_original_location_during_derivation(included_source):
@@ -52,7 +53,7 @@ def test_pasted_rule_error_reports_original_location_during_derivation(included_
         lsystem.iterate()
 
     frame = traceback.extract_tb(error.value.__traceback__)[-1]
-    assert (frame.filename, frame.lineno) == (str(included), 2)
+    assert (Path(frame.filename), frame.lineno) == (included, 2)
 
 
 def test_parent_error_after_pasted_lines_keeps_parent_location(included_source):
@@ -75,5 +76,5 @@ def test_pasted_invalid_group_reports_original_location(included_source):
     with pytest.raises(ValueError) as error:
         lsystem.setCode(f"Axiom: F\nproduction:\n{directive}\n")
 
-    assert (error.value.filename, error.value.lineno) == (str(included), 2)
-    assert str(error.value).startswith(f"{included}:2:")
+    assert (Path(error.value.filename), error.value.lineno) == (included, 2)
+    assert str(error.value).startswith(f"{error.value.filename}:2:")
