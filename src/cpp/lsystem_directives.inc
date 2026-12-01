@@ -1,4 +1,4 @@
-// Generated from doc/user/lsystem_directives.lark by test/check_directive_grammar.py.
+// Generated from doc/user/lsystem_directives.lark by test/check_lpy_grammars.py.
 LPY_DIRECTIVE(Axiom, "Axiom", ColonPayload)
 LPY_DIRECTIVE(LowercaseAxiom, "axiom", ColonPayload)
 LPY_DIRECTIVE(DerivationLength, "derivation length", ValueAfterColon)

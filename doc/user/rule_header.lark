@@ -27,8 +27,7 @@ MODULE_TEXT: /(?:(?!-->|-static->)[^ \t\r\n()<>:'"#])+/
 arguments: "(" fragment* ")"
 ?fragment: PYTHON_TEXT | STRING | arguments
          | "[" fragment* "]" | "{" fragment* "}"
-PYTHON_TEXT: /[^()\[\]{}'"#\r\n]+/
 
-STRING: /'''(?:\\[^\r\n]|(?!''')[^\\\r\n])*'''|"""(?:\\[^\r\n]|(?!""")[^\\\r\n])*"""|'(?:\\[^\r\n]|[^'\\\r\n])*'|"(?:\\[^\r\n]|[^"\\\r\n])*"/
 BODY: /[^\r\n]+/
-%ignore /[ \t]+/
+%import .lpy_lexical (HORIZONTAL_WS, PYTHON_TEXT, STRING)
+%ignore HORIZONTAL_WS

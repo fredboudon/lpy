@@ -47,3 +47,21 @@ A:
 ''')
 
     assert_axial_tree(lsystem, lsystem.iterate(), "C(2)")
+
+
+def test_context_queries_accept_nested_dictionary_arguments():
+    lsystem = Lsystem()
+    lsystem.setCode("""
+def options():
+    return {'left': [1, 2], 'right': '),'}
+def has_right_context():
+    return InRightContext(C(c), {'left': [1, 2], 'right': '),'})
+
+Axiom: A(2) B C(4)
+production:
+B:
+    if InLeftContext(A(a), {'left': options(), 'right': 0}) and has_right_context():
+        produce D
+""")
+
+    assert_axial_tree(lsystem, lsystem.iterate(), "A(2) D C(4)")

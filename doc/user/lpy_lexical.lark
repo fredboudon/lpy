@@ -1,0 +1,4 @@
+// Shared tokens for line-oriented grammars. Each grammar chooses what to ignore.
+HORIZONTAL_WS: /[ \t]+/
+PYTHON_TEXT: /[^()\[\]{}'"#\r\n]+/
+STRING: /'''(?:\\[^\r\n]|(?!''')[^\\\r\n])*'''|"""(?:\\[^\r\n]|(?!""")[^\\\r\n])*"""|'(?:\\[^\r\n]|[^'\\\r\n])*'|"(?:\\[^\r\n]|[^"\\\r\n])*"/

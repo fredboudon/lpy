@@ -473,6 +473,7 @@ void LsysContext::init_options()
 
 void 
 LsysContext::clear(){
+  __remapSourceError = {};
   __direction = eForward;
   __cyclic = false;
   __group = 0;
@@ -721,6 +722,12 @@ LsysContext::compile(const std::string& code) {
   Compilation::compile(code,globals(),locals().ptr());
 }
 
+void LsysContext::compileSource(const std::string& code, const std::string& filename)
+{
+    ContextMaintainer current(this);
+    Compilation::compile(code, globals(), locals().ptr(), "", filename);
+}
+
 object 
 LsysContext::compile(const std::string& name, const std::string& code) {
   if(!code.empty()){
@@ -911,12 +918,13 @@ bool LsysContext::__initialise()
 }
 
 
-size_t LsysContext::__initialiseFrom(const std::string& lcode)
+size_t LsysContext::__initialiseFrom(const std::string& lcode, const std::string& filename)
 {
 	ContextMaintainer c(this);
 	size_t pos = lcode.find(LpyParsing::InitialisationBeginTag);
 	if (pos != std::string::npos) {
-		compile(std::string(lcode.begin()+pos,lcode.end()));
+		compileSource(std::string(std::count(lcode.begin(), lcode.begin() + pos, '\n'), '\n') +
+                      lcode.substr(pos), filename);
 		__initialise();
 		return pos;
 	}

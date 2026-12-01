@@ -125,7 +125,7 @@ public:
   void plot( AxialTree& workstring, bool checkLastComputedScene =  false);
 
   inline void turtle_interpretation( AxialTree& workstring)
-  { turtle_interpretation(workstring,__context.envturtle); }
+  { turtle_interpretation(workstring,__context->envturtle); }
   void turtle_interpretation( AxialTree& workstring, PGL::Turtle& t );
   PGL(ScenePtr) sceneInterpretation( AxialTree& workstring );
 
@@ -159,7 +159,7 @@ public:
 
   /** Animation */
   inline AxialTree animate()
-  { return animate(__context.get_animation_timestep(),0,__max_derivation); }
+  { return animate(__context->get_animation_timestep(),0,__max_derivation); }
   inline AxialTree animate(double dt)
   { return animate(dt,0,__max_derivation); }
   inline AxialTree animate(double dt, size_t order)
@@ -188,23 +188,24 @@ public:
   inline void setInterpretationMaxDepth(size_t v) { __interpretation_max_depth = v; }
 
   /** context */
-  inline LsysContext * context() { return &__context; } 
-  inline const LsysContext * context() const { return &__context; } 
-  inline void setCyclic(bool enabled) { __context.setCyclic(enabled); }
+  inline LsysContext * context() { return __context.get(); }
+  inline const LsysContext * context() const { return __context.get(); }
+  std::shared_ptr<LsysContext> contextHandle() { return __context; }
+  inline void setCyclic(bool enabled) { __context->setCyclic(enabled); }
   /** make current or disable the context of self */
-  inline void makeCurrent() { return __context.makeCurrent(); }
-  inline bool isCurrent() const { return __context.isCurrent(); }
-  inline void done() { return __context.done(); }
+  inline void makeCurrent() { return __context->makeCurrent(); }
+  inline bool isCurrent() const { return __context->isCurrent(); }
+  inline void done() { return __context->done(); }
 
   /** direction of iteration */
-  inline eDirection getDirection() const { return __context.getDirection(); }
+  inline eDirection getDirection() const { return __context->getDirection(); }
 
   /** early return */
   void enableEarlyReturn(bool val) ;
   bool isEarlyReturnEnabled() ;
 
   /* last computation result */
-  size_t getLastIterationNb() { return __context.getIterationNb(); }
+  size_t getLastIterationNb() { return __context->getIterationNb(); }
   PGL(ScenePtr) getLastComputedScene() { return __lastcomputedscene; }
 
    /** test if self is actually iterating */
@@ -353,6 +354,8 @@ protected:
   LsysRule& __addInterpretationRule( const std::string& rule, size_t group,  int lineno = -1, const ConsiderFilterPtr filter = ConsiderFilterPtr() );
 
  void __clear();
+ void prepareModel(const std::string& source, std::string* pycode,
+                   const boost::python::dict& parameters, Lsystem& owner);
  void __importPyFunctions();
 
  Lsystem(const Lsystem& lsys);
@@ -433,7 +436,7 @@ AxialTree __gRecursiveInterpretationString(AxialTree& workingstring,
   size_t __decomposition_max_depth;
   size_t __interpretation_max_depth;
   size_t __currentGroup;
-  LocalContext __context;
+  std::shared_ptr<LocalContext> __context;
   PGL(ScenePtr) __lastcomputedscene;
   
   RuleGroup& __group(size_t group) ;

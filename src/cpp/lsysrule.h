@@ -44,6 +44,7 @@ class PglMutex;
 
 LPY_BEGIN_NAMESPACE
 
+struct ParsedRuleBody;
 
 class LPY_API LsysRule {
 
@@ -191,6 +192,7 @@ protected:
 	std::vector<std::string> __formalparameters;
 	size_t __nbParams;
 	std::string __definition;
+	std::shared_ptr<const ParsedRuleBody> __parsedBody;
 	boost::python::object __function;
 	bool __hasquery;
 	bool __isStatic;

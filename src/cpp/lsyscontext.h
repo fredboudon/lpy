@@ -40,6 +40,7 @@
 #include <QtCore/QReadWriteLock>
 #include <QtCore/QMap>
 #include <QtCore/QThreadStorage>
+#include <functional>
 
 LPY_BEGIN_NAMESPACE
 
@@ -127,6 +128,7 @@ public:
 
   /** compilation of code into the python namespace */
   void compile(const std::string&)  ;
+  void compileSource(const std::string& code, const std::string& filename);
 
   boost::python::object  evaluate(const std::string&)  ;
   boost::python::object  try_evaluate(const std::string&)  ;
@@ -329,13 +331,14 @@ protected:
 
 protected:
   boost::python::dict __locals;
+  std::function<void()> __remapSourceError;
 
   boost::python::object controlMethod(const std::string&, AxialTree&);
   boost::python::object controlMethod(const std::string&, AxialTree&, const PGL::ScenePtr&);
 
   /// initialise context using python function in namespace.
   bool __initialise();
-  size_t __initialiseFrom(const std::string& lcode);
+  size_t __initialiseFrom(const std::string& lcode, const std::string& filename = "");
 
   void namespaceInitialisation();
 

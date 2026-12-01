@@ -139,7 +139,7 @@ __max_derivation(1),
 __decomposition_max_depth(1),
 __interpretation_max_depth(1),
 __currentGroup(0),
-__context(),
+__context(std::make_shared<LocalContext>()),
 __newrules(false)
 #ifdef MULTI_THREADED_LSYSTEM
 ,__ressource(new LsysRessource())
@@ -155,7 +155,7 @@ Lsystem::Lsystem(const std::string& filename):
 __max_derivation(1),
 __decomposition_max_depth(1),
 __interpretation_max_depth(1),
-__context(),
+__context(std::make_shared<LocalContext>()),
 __newrules(false)
 #ifdef MULTI_THREADED_LSYSTEM
 ,__ressource(new LsysRessource())
@@ -171,7 +171,7 @@ Lsystem::Lsystem(const std::string& filename,
 __max_derivation(1),
 __decomposition_max_depth(1),
 __interpretation_max_depth(1),
-__context(),
+__context(std::make_shared<LocalContext>()),
 __newrules(false)
 #ifdef MULTI_THREADED_LSYSTEM
 ,__ressource(new LsysRessource())
@@ -187,7 +187,7 @@ __rules(lsys.__rules),
 __max_derivation(lsys.__max_derivation),
 __decomposition_max_depth(lsys.__decomposition_max_depth),
 __interpretation_max_depth(lsys.__interpretation_max_depth),
-__context(lsys.__context),
+__context(std::make_shared<LocalContext>(*lsys.__context)),
 __newrules(lsys.__newrules)
 #ifdef MULTI_THREADED_LSYSTEM
 ,__ressource(new LsysRessource())
@@ -203,7 +203,7 @@ Lsystem& Lsystem::operator=(const Lsystem& lsys)
     __max_derivation =lsys.__max_derivation;
     __decomposition_max_depth = lsys.__decomposition_max_depth;
     __interpretation_max_depth = lsys.__interpretation_max_depth;
-    __context = lsys.__context;
+    *__context = *lsys.__context;
     return *this;
 }
 
@@ -225,11 +225,11 @@ const Lsystem::RuleGroup& Lsystem::__group(size_t group) const
 Lsystem::~Lsystem()
 {
  DecTracker(Lsystem)
- clear();
+ if (__context) clear();
 #ifdef MULTI_THREADED_LSYSTEM
  delete __ressource;
 #endif
- if(isCurrent())done();
+ if(__context && isCurrent())done();
  PRINT_RESSOURCE("delete")
 }
 
@@ -246,11 +246,11 @@ Lsystem::__clear(){
   __max_derivation = 1;
   __decomposition_max_depth = 1;
   __interpretation_max_depth = 1;
-  __context.clear();
+  __context->clear();
   reference_existing_object::apply<Lsystem*>::type converter;
   PyObject* obj = converter( this );
   object real_obj = object( handle<>( obj ) );
-  __context.setObject("__lsystem__",real_obj);
+  __context->setObject("__lsystem__",real_obj);
 
 }
 
@@ -263,11 +263,11 @@ Lsystem::str() const {
   // s << "Lsystem:\n";
   s << "Axiom: " << __axiom.str() << '\n';
 
-  if(!__context.__modules.empty()){
+  if(!__context->__modules.empty()){
 	s << "module ";
-	for(ModuleClassList::const_iterator it = __context.__modules.begin();
-		it != __context.__modules.end(); ++it){
-		if(it != __context.__modules.begin()) s << ',';
+	for(ModuleClassList::const_iterator it = __context->__modules.begin();
+		it != __context->__modules.end(); ++it){
+		if(it != __context->__modules.begin()) s << ',';
 		s << (*it)->name; 
 	}
 	s << '\n';
@@ -370,7 +370,7 @@ Lsystem::isCompiled(){
 void 
 Lsystem::compile(){
   ACQUIRE_RESSOURCE
-  ContextMaintainer m(&__context);
+  ContextMaintainer m(__context.get());
   RuleSet::iterator i;
   for (RuleGroupList::iterator g = __rules.begin();
       g != __rules.end(); ++g)
@@ -387,7 +387,7 @@ Lsystem::compile(){
 
 void 
 Lsystem::__importPyFunctions(){
-  ContextMaintainer m(&__context);
+  ContextMaintainer m(__context.get());
   RuleSet::iterator i;
   for (RuleGroupList::iterator g = __rules.begin(); g != __rules.end(); ++g)
   {
@@ -438,17 +438,17 @@ Lsystem::read(const std::string& filename,
 
 void Lsystem::setFilename( const std::string& filename )
 {
-    __context.setObject("__file__",boost::python::object(filename));
+    __context->setObject("__file__",boost::python::object(filename));
     std::string name =  QFileInfo(filename.c_str()).baseName().toStdString();
-    __context.setObject("__name__",boost::python::object(name));
+    __context->setObject("__name__",boost::python::object(name));
 	// std::string path =  QFileInfo(filename.c_str()).absoluteDir().path().toStdString();
-    // __context.setObject("__path__",boost::python::object(path));
+    // __context->setObject("__path__",boost::python::object(path));
 }
 
 std::string Lsystem::getFilename( ) const
 {
-    if(__context.hasObject("__file__"))
-        return extract<std::string>(__context.getObject("__file__"));
+    if(__context->hasObject("__file__"))
+        return extract<std::string>(__context->getObject("__file__"));
     else return std::string();
 }
 
@@ -514,7 +514,7 @@ Lsystem::__addRule( const std::string& rule, int type, size_t group, int lineno,
 void 
 Lsystem::addProductionRule( const std::string& code, size_t group, const ConsiderFilterPtr filter ){
   // ACQUIRE_RESSOURCE
-  ContextMaintainer m(&__context);
+  ContextMaintainer m(__context.get());
   LsysRule& r = __addProductionRule(code,group,-1,filter);
   r.compile();
   // RELEASE_RESSOURCE
@@ -523,7 +523,7 @@ Lsystem::addProductionRule( const std::string& code, size_t group, const Conside
 void 
 Lsystem::addDecompositionRule( const std::string& code, size_t group, const ConsiderFilterPtr filter ){
   // ACQUIRE_RESSOURCE
-  ContextMaintainer m(&__context);
+  ContextMaintainer m(__context.get());
   LsysRule& r = __addDecompositionRule(code,group,-1,filter);
   r.compile();
   // RELEASE_RESSOURCE
@@ -532,7 +532,7 @@ Lsystem::addDecompositionRule( const std::string& code, size_t group, const Cons
 void 
 Lsystem::addInterpretationRule( const std::string& code, size_t group, const ConsiderFilterPtr filter ){
   // ACQUIRE_RESSOURCE
-  ContextMaintainer m(&__context);
+  ContextMaintainer m(__context.get());
   LsysRule& r = __addInterpretationRule(code,group,-1,filter);
   r.compile();
   // RELEASE_RESSOURCE
@@ -560,7 +560,7 @@ Lsystem::addRule(  const LsysRule& rule, int type, size_t groupid){
 
 void Lsystem::addRule( const std::string& rule, int type, size_t group, const ConsiderFilterPtr filter ){
 	__newrules = true;
-    ContextMaintainer m(&__context);
+    ContextMaintainer m(__context.get());
     LsysRule& r = __addRule(rule,type,group,-1,filter);
 	r.compile();
 }
@@ -684,12 +684,12 @@ AxialTree Lsystem::__debugStep(AxialTree& workingstring,
 						  eDirection direction,
 						  Debugger& debugger){
   std::shared_ptr<const AxialTree> cyclicCache;
-  ContextMaintainer c(&__context);
+  ContextMaintainer c(__context.get());
   matching = false;
   if( workingstring.empty()) return workingstring;
   AxialTree targetstring;
   targetstring.reserve(workingstring.size());
-  if ( query )__turtle_interpretation(workingstring,__context.envturtle);
+  if ( query )__turtle_interpretation(workingstring,__context->envturtle);
   debugger.begin(workingstring,direction);
   if ( direction == eForward){
       AxialTree::const_iterator _it = workingstring.begin();
@@ -784,21 +784,21 @@ Lsystem::__step(AxialTree& workingstring,
 				bool& matching,
                 eDirection direction){
   std::shared_ptr<const AxialTree> cyclicCache;
-  if (__context.multicoreProcessing()) { return __parallelStep(workingstring, ruleset, query, matching, direction);  }
-  ContextMaintainer c(&__context);
+  if (__context->multicoreProcessing()) { return __parallelStep(workingstring, ruleset, query, matching, direction);  }
+  ContextMaintainer c(__context.get());
   matching = false;
   if( workingstring.empty()) return workingstring;
   AxialTree targetstring;
   targetstring.reserve(workingstring.size());
-  if ( query )__turtle_interpretation(workingstring,__context.envturtle);
+  if ( query )__turtle_interpretation(workingstring,__context->envturtle);
   if ( direction == eForward){
       AxialTree::const_iterator _it = workingstring.begin();
       AxialTree::const_iterator _it3 = _it;
       AxialTree::const_iterator _endit = workingstring.end();
       AxialTree::IteratorMap * itermap = NULL;
       AxialTree::IteratorMap _itermap;
-      if (__context.brackectMappingOptimLevel() >= 1) { itermap = &_itermap; }
-      if (__context.brackectMappingOptimLevel() == 2) { endBracket(_it, _endit, itermap); }
+      if (__context->brackectMappingOptimLevel() >= 1) { itermap = &_itermap; }
+      if (__context->brackectMappingOptimLevel() == 2) { endBracket(_it, _endit, itermap); }
 
       while ( _it != _endit ) {
           if ( _it->isCut() )
@@ -829,8 +829,8 @@ Lsystem::__step(AxialTree& workingstring,
       AxialTree::const_iterator _end = workingstring.end();
       AxialTree::IteratorMap * itermap = NULL;
       AxialTree::IteratorMap _itermap;
-      if (__context.brackectMappingOptimLevel() >= 1) { itermap = &_itermap; }
-      if (__context.brackectMappingOptimLevel() == 2) { endBracket(_beg, _end, itermap); }
+      if (__context->brackectMappingOptimLevel() >= 1) { itermap = &_itermap; }
+      if (__context->brackectMappingOptimLevel() == 2) { endBracket(_beg, _end, itermap); }
 
       while ( _it !=  _end) {
           bool match = false;
@@ -958,7 +958,7 @@ AxialTree Lsystem::partial_derivation(AxialTree& workingstring,
                                size_t size)
 {
   eDirection ndir = getDirection();
-  size_t group = __context.getGroup();
+  size_t group = __context->getGroup();
   bool productionHasQuery;
   bool decompositionHasQuery;
   RulePtrMap production = __getRules(eProduction,group,ndir,&productionHasQuery);
@@ -987,7 +987,7 @@ Lsystem::__parallelStep(AxialTree& workingstring,
                         bool query,
                         bool& matching,
                         eDirection direction){
-  ContextMaintainer c(&__context);
+  ContextMaintainer c(__context.get());
   matching = false;
   if( workingstring.empty()) return workingstring;
 
@@ -995,7 +995,7 @@ Lsystem::__parallelStep(AxialTree& workingstring,
 
   // process cut symbol
 
-  if ( query ) __turtle_interpretation(workingstring,__context.envturtle);
+  if ( query ) __turtle_interpretation(workingstring,__context->envturtle);
   
   int maxnbthread = QThreadPool::globalInstance()->maxThreadCount()-1;
   size_t lstringsize = workingstring.size();
@@ -1040,11 +1040,11 @@ Lsystem::__stepWithMatching(AxialTree& workingstring,
                 StringMatching& matching)
 {
   std::shared_ptr<const AxialTree> cyclicCache;
-  ContextMaintainer c(&__context);
+  ContextMaintainer c(__context.get());
   if( workingstring.empty()) return workingstring;
   AxialTree targetstring;
   targetstring.reserve(workingstring.size());
-  if ( query )LPY::turtle_interpretation(workingstring,__context.turtle);
+  if ( query )LPY::turtle_interpretation(workingstring,__context->turtle);
   AxialTree::const_iterator _it = workingstring.begin();
   AxialTree::const_iterator _it3 = _it;
   AxialTree::const_iterator _endit = workingstring.end();
@@ -1084,7 +1084,7 @@ Lsystem::__recursiveSteps(AxialTree& workingstring,
                           size_t maxdepth, bool& matching)
 {
   std::shared_ptr<const AxialTree> cyclicCache;
-  ContextMaintainer c(&__context);
+  ContextMaintainer c(__context.get());
   matching = false;
   if( workingstring.empty()) return workingstring;
   AxialTree::const_iterator _it = workingstring.begin();
@@ -1129,7 +1129,7 @@ AxialTree Lsystem::__gRecursiveInterpretationString(AxialTree& workingstring,
 										 bool withid)
 {
   std::shared_ptr<const AxialTree> cyclicCache;
-  ContextMaintainer c(&__context);
+  ContextMaintainer c(__context.get());
   if( workingstring.empty()) return workingstring;
   AxialTree::iterator _itn = workingstring.begin();
 
@@ -1210,7 +1210,7 @@ void Lsystem::__gRecursiveInterpretation(AxialTree& workingstring,
 										 bool withid)
 {
   std::shared_ptr<const AxialTree> cyclicCache;
-  ContextMaintainer c(&__context);
+  ContextMaintainer c(__context.get());
   if( workingstring.empty()) return ;
   AxialTree::iterator _itn = workingstring.begin();
 
@@ -1332,7 +1332,7 @@ Lsystem::__recursiveInterpretation(AxialTree& workingstring,
 {
 
 
-	TurtleInterpreter i (t, pyturtle,__context);
+	TurtleInterpreter i (t, pyturtle,*__context);
 	__gRecursiveInterpretation<TurtleInterpreter>(workingstring,ruleset,i,maxdepth);
 }
 
@@ -1345,7 +1345,7 @@ Lsystem::__recursiveInterpretationString(AxialTree& workingstring,
 {
 
 
-	TurtleInterpreter i (t, pyturtle,__context);
+	TurtleInterpreter i (t, pyturtle,*__context);
 	return __gRecursiveInterpretationString<TurtleInterpreter>(workingstring,ruleset,i,maxdepth);
 }
 
@@ -1414,7 +1414,7 @@ Lsystem::__recursiveStepInterpretation(AxialTree& workingstring,
 
 
 
-	TurtleStepInterpreter i(t,pyturtle,__context);
+	TurtleStepInterpreter i(t,pyturtle,*__context);
 	__gRecursiveInterpretation<TurtleStepInterpreter>(workingstring,ruleset,i,maxdepth);
 }
 
@@ -1426,7 +1426,7 @@ Lsystem::__recursiveInterpretation(AxialTree& workingstring,
                                 Turtle& t,
                                 size_t maxdepth, bool withid)
 { 
-  ContextMaintainer c(&__context);
+  ContextMaintainer c(__context.get());
   if( workingstring.empty()) return ;
   AxialTree::iterator _itn = workingstring.begin();
   AxialTree::const_iterator _it = workingstring.begin();
@@ -1496,9 +1496,16 @@ Lsystem::derive(  const AxialTree& wstring,
                   bool previouslyinterpreted ){
   ACQUIRE_RESSOURCE
   enableEarlyReturn(false);
-  if ( (__rules.empty() || wstring.empty()) && __context.return_if_no_matching )return wstring;
-  ContextMaintainer c(&__context);
-  AxialTree res = __derive(starting_iter,nb_iter,wstring,previouslyinterpreted);
+  if ( (__rules.empty() || wstring.empty()) && __context->return_if_no_matching )return wstring;
+  ContextMaintainer c(__context.get());
+  AxialTree res;
+  try {
+      res = __derive(starting_iter,nb_iter,wstring,previouslyinterpreted);
+  }
+  catch (const error_already_set&) {
+      if (__context->__remapSourceError) __context->__remapSourceError();
+      throw;
+  }
   enableEarlyReturn(false);
   return res;
   RELEASE_RESSOURCE
@@ -1512,22 +1519,22 @@ Lsystem::__derive( size_t starting_iter ,
                     size_t nb_iter , 
                     const AxialTree& wstring, 
                     bool previouslyinterpreted){
-  __context.frameDisplay(true);
+  __context->frameDisplay(true);
   AxialTree workstring = wstring;
   if(starting_iter == 0) {
-	__context.setIterationNb(1);
+	__context->setIterationNb(1);
     __apply_pre_process(workstring,false);
   }
-  if ( (__rules.empty() || workstring.empty()) && __context.return_if_no_matching ){
+  if ( (__rules.empty() || workstring.empty()) && __context->return_if_no_matching ){
 	  if(starting_iter+nb_iter == __max_derivation) {
-		__context.setIterationNb(__max_derivation);
+		__context->setIterationNb(__max_derivation);
         __apply_post_process(workstring,false);
 	  }
 	  return workstring;
   }
   if (!workstring.empty() && nb_iter > 0){
 	bool matching = true;
-	bool no_match_no_return = !__context.return_if_no_matching;
+	bool no_match_no_return = !__context->return_if_no_matching;
 	if(!__rules.empty()||no_match_no_return){
       eDirection ndir;
       RulePtrMap production;
@@ -1537,11 +1544,11 @@ Lsystem::__derive( size_t starting_iter ,
 	  size_t i = 0;
       if(isEarlyReturnEnabled()) return workstring;
 	  for(; (matching||no_match_no_return) && i < nb_iter; ++i){
-		  if (__context.isSelectionAlwaysRequired() || __context.isSelectionRequested()){
+		  if (__context->isSelectionAlwaysRequired() || __context->isSelectionRequested()){
 			  std::vector<uint_t> sel;
-			  if (__context.isSelectionRequested()){
-				  sel.push_back(waitSelection(__context.getSelectionMessage()));
-				  __context.selectionAquired();
+			  if (__context->isSelectionRequested()){
+				  sel.push_back(waitSelection(__context->getSelectionMessage()));
+				  __context->selectionAquired();
 			  }
 			  else sel = getSelection();
 			  if (!sel.empty()) {
@@ -1559,11 +1566,11 @@ Lsystem::__derive( size_t starting_iter ,
 			  }
 		  }
 		  __lastcomputedscene = ScenePtr();
-		  __context.frameDisplay(i == (nb_iter -1));
-		  __context.setIterationNb(starting_iter+i+1);
+		  __context->frameDisplay(i == (nb_iter -1));
+		  __context->setIterationNb(starting_iter+i+1);
           __apply_pre_process(workstring,true);
 		  eDirection dir = getDirection();
-		  size_t group = __context.getGroup();
+		  size_t group = __context->getGroup();
 		  if (group > __rules.size()) LsysWarning("Group not valid.");
 		  if (i == 0 || dir != ndir || group != __currentGroup || __newrules){
 			  ndir = dir;
@@ -1592,16 +1599,16 @@ Lsystem::__derive( size_t starting_iter ,
 			  }*/
 		  }
 		  // Call endeach function
-		  if(__context.hasEndEachFunction())
+		  if(__context->hasEndEachFunction())
 			__lastcomputedscene = __apply_post_process(workstring);
 		  if(isEarlyReturnEnabled())  break;
-		  if( (i+1) <  nb_iter && __context.isSelectionRequested()) {
+		  if( (i+1) <  nb_iter && __context->isSelectionRequested()) {
 			 __plot(workstring,true);
 		  }
 	  }
 	  if(starting_iter+i == __max_derivation) {
 		  // Call end function
-		  if(__context.hasEndFunction())
+		  if(__context->hasEndFunction())
 			__lastcomputedscene = __apply_post_process(workstring,false);
 	  }
 	}
@@ -1614,7 +1621,7 @@ Lsystem::decompose( const AxialTree& workstring  )
 {
   ACQUIRE_RESSOURCE
   enableEarlyReturn(false);
-  ContextMaintainer c(&__context);
+  ContextMaintainer c(__context.get());
   AxialTree res = __decompose(workstring);
   enableEarlyReturn(false);
   return res;
@@ -1629,7 +1636,7 @@ Lsystem::__decompose( const AxialTree& wstring){
     if(!__rules.empty()){
 
       eDirection dir = getDirection();
-      size_t group = __context.getGroup();
+      size_t group = __context->getGroup();
 
       if (group > __rules.size()) LsysWarning("Group not valid.");
 
@@ -1650,13 +1657,13 @@ Lsystem::__apply_pre_process(AxialTree& workstring, bool starteach)
 {
 	// Call endeach function
 	object result;
-	switch (starteach?__context.getStartEachNbArgs():__context.getStartNbArgs()){
+	switch (starteach?__context->getStartEachNbArgs():__context->getStartNbArgs()){
 		default:
 		case 0:
-			result = starteach ? __context.startEach() : __context.start();
+			result = starteach ? __context->startEach() : __context->start();
 			break;
 		case 1:
-			result = starteach ? __context.startEach(workstring) : __context.start(workstring);
+			result = starteach ? __context->startEach(workstring) : __context->start(workstring);
 			break;
 	}
 	// Check result of starteach function
@@ -1670,21 +1677,21 @@ Lsystem::__apply_post_process(AxialTree& workstring, bool endeach)
 	// Call endeach function
 	object result;
 	ScenePtr rep;
-	switch (endeach?__context.getEndEachNbArgs():__context.getEndNbArgs()){
+	switch (endeach?__context->getEndEachNbArgs():__context->getEndNbArgs()){
 		default:
 		case 0:
-			result = endeach ? __context.endEach() : __context.end();
+			result = endeach ? __context->endEach() : __context->end();
 				break;
 		case 1:
-			result = endeach ? __context.endEach(workstring) : __context.end(workstring);
+			result = endeach ? __context->endEach(workstring) : __context->end(workstring);
 				break;
 		case 2:
 				// if a frame should be displayed, representation is computed
-				if(__context.isFrameDisplayed()) {
-					__turtle_interpretation(workstring,__context.turtle,__context.pyturtle());
-					rep = __context.turtle.getScene();
+				if(__context->isFrameDisplayed()) {
+					__turtle_interpretation(workstring,__context->turtle,__context->pyturtle());
+					rep = __context->turtle.getScene();
 				}
-				result = endeach ? __context.endEach(workstring,rep) : __context.end(workstring,rep);
+				result = endeach ? __context->endEach(workstring,rep) : __context->end(workstring,rep);
 				break;
 	}
 	// Check result of endeach function
@@ -1725,8 +1732,8 @@ Lsystem::turtle_interpretation( AxialTree& workstring, PGL::Turtle& t )
 ScenePtr Lsystem::sceneInterpretation( AxialTree& workstring )
 {
   ACQUIRE_RESSOURCE
-  __turtle_interpretation(workstring,__context.turtle,__context.pyturtle());
-  return __context.turtle.getScene();
+  __turtle_interpretation(workstring,__context->turtle,__context->pyturtle());
+  return __context->turtle.getScene();
   RELEASE_RESSOURCE
 }
 
@@ -1736,7 +1743,7 @@ void Lsystem::stepInterpretation(AxialTree& wstring)
   if ( wstring.empty() )return;
   bool homHasQuery = false;
   RulePtrMap interpretation = __getRules(eInterpretation,__currentGroup,eForward,&homHasQuery);
-  __recursiveStepInterpretation(wstring,interpretation,__context.turtle,__context.pyturtle(),__interpretation_max_depth);
+  __recursiveStepInterpretation(wstring,interpretation,__context->turtle,__context->pyturtle(),__interpretation_max_depth);
   RELEASE_RESSOURCE
 }
 
@@ -1744,7 +1751,13 @@ void Lsystem::stepInterpretation(AxialTree& wstring)
 AxialTree 
 Lsystem::interpret(AxialTree& wstring){
   ACQUIRE_RESSOURCE
-  return __homomorphism(wstring);
+  try {
+      return __homomorphism(wstring);
+  }
+  catch (const error_already_set&) {
+      if (__context->__remapSourceError) __context->__remapSourceError();
+      throw;
+  }
   RELEASE_RESSOURCE
 }
 
@@ -1766,8 +1779,8 @@ Lsystem::__homomorphism(AxialTree& wstring){
 }
 */
 AxialTree Lsystem::__homomorphism(AxialTree& wstring){
-    PGL::Turtle& t = __context.turtle;
-    boost::python::object pyturtle = __context.pyturtle();
+    PGL::Turtle& t = __context->turtle;
+    boost::python::object pyturtle = __context->pyturtle();
     if (pyturtle == boost::python::object()) pyturtle = boost::python::object(boost::cref(t));
     if ( wstring.empty() )return wstring;
     bool homHasQuery = false;
@@ -1778,7 +1791,7 @@ AxialTree Lsystem::__homomorphism(AxialTree& wstring){
     else {
         t.start();
         t.setNoId();
-        AxialTree resultstring = __context.startInterpretation(pyturtle, wstring);
+        AxialTree resultstring = __context->startInterpretation(pyturtle, wstring);
         for(AxialTree::iterator _itl = resultstring.begin(); _itl != resultstring.end(); ++_itl)
             _itl->interpret(t);  
 
@@ -1787,7 +1800,7 @@ AxialTree Lsystem::__homomorphism(AxialTree& wstring){
         resultstring += wstring;
 
         t.setNoId();
-        AxialTree finalizeturtle = __context.endInterpretation(pyturtle, wstring);
+        AxialTree finalizeturtle = __context->endInterpretation(pyturtle, wstring);
         resultstring += finalizeturtle;
         for(AxialTree::iterator _itl = finalizeturtle.begin(); _itl != finalizeturtle.end(); ++_itl)
             _itl->interpret(t); 
@@ -1808,7 +1821,7 @@ Lsystem::__turtle_interpretation(AxialTree& wstring, PGL::Turtle& t, boost::pyth
     else {
         t.start();
         t.setNoId();
-        AxialTree initturtle = __context.startInterpretation(pyturtle, wstring);
+        AxialTree initturtle = __context->startInterpretation(pyturtle, wstring);
         for(AxialTree::iterator _itl = initturtle.begin(); _itl != initturtle.end(); ++_itl)
             _itl->interpret(t);  
 
@@ -1816,7 +1829,7 @@ Lsystem::__turtle_interpretation(AxialTree& wstring, PGL::Turtle& t, boost::pyth
   		LPY::turtle_do_interpretation(wstring,t);
 
         t.setNoId();
-        AxialTree finalizeturtle = __context.endInterpretation(pyturtle, wstring);
+        AxialTree finalizeturtle = __context->endInterpretation(pyturtle, wstring);
         for(AxialTree::iterator _itl = finalizeturtle.begin(); _itl != finalizeturtle.end(); ++_itl)
             _itl->interpret(t);  
     }
@@ -1829,11 +1842,11 @@ Lsystem::__plot( AxialTree& workstring, bool checkLastComputedScene){
 		result = __lastcomputedscene;
 	}
 	if (is_null_ptr(result)) {
-		__turtle_interpretation(workstring,__context.turtle,__context.pyturtle());
-		result = __context.turtle.getScene();
+		__turtle_interpretation(workstring,__context->turtle,__context->pyturtle());
+		result = __context->turtle.getScene();
 	}
     LPY::plot(result);
-	__context.postDraw();
+	__context->postDraw();
 }
 
 // #include <plantgl/gui/viewer/pglapplication.h>
@@ -1841,26 +1854,26 @@ Lsystem::__plot( AxialTree& workstring, bool checkLastComputedScene){
 AxialTree
 Lsystem::animate(const AxialTree& workstring,double dt,size_t beg,size_t nb_iter){
     ACQUIRE_RESSOURCE
-    ContextMaintainer c(&__context);
+    ContextMaintainer c(__context.get());
     enableEarlyReturn(false);
     AxialTree tree = workstring;
-    __context.set_animation_timestep(dt);
-	__context.setAnimationEnabled(true);
+    __context->set_animation_timestep(dt);
+	__context->setAnimationEnabled(true);
     Sequencer timer(dt);
     timer.touch();
     __plot(tree);
     if (nb_iter > 0 && !isEarlyReturnEnabled()){
 	  for (size_t i = beg; i < beg+nb_iter; i++){
 	    tree = __derive(i,1,tree,true);
-		if(__context.isFrameDisplayed()) {
+		if(__context->isFrameDisplayed()) {
 			timer.touch();
 			__plot(tree,true);
 		}
-        timer.setTimeStep(__context.get_animation_timestep());
+        timer.setTimeStep(__context->get_animation_timestep());
         if(isEarlyReturnEnabled()) break;
 	  }
 	}
-	__context.setAnimationEnabled(false);
+	__context->setAnimationEnabled(false);
     enableEarlyReturn(false);
     return tree;
     RELEASE_RESSOURCE
@@ -1884,22 +1897,22 @@ Lsystem::record(const std::string& prefix,
     ACQUIRE_RESSOURCE
     enableEarlyReturn(false);
     AxialTree tree = workstring;
-    ContextMaintainer c(&__context);
-	__context.setAnimationEnabled(true);
+    ContextMaintainer c(__context.get());
+	__context->setAnimationEnabled(true);
     __plot(tree);
 	int fill = (int)ceil(log10((float)beg+nb_iter+1));
 	LPY::saveImage(prefix+conv_number(beg,fill)+"."+suffix,suffix);
     if (nb_iter > 0){
 	  for (size_t i = beg+1; i <= beg+nb_iter; i++){
 		tree = __derive(i-1,1,tree,true);
-		if(__context.isFrameDisplayed()) {
+		if(__context->isFrameDisplayed()) {
 			__plot(tree,true);
 		}
 		LPY::saveImage(prefix+conv_number(i,fill)+"."+suffix,suffix);
         if(isEarlyReturnEnabled()) break;
 	  }
 	}
-	__context.setAnimationEnabled(false);
+	__context->setAnimationEnabled(false);
     enableEarlyReturn(false);
     RELEASE_RESSOURCE
 }
@@ -1907,12 +1920,12 @@ Lsystem::record(const std::string& prefix,
 
 void Lsystem::enableEarlyReturn(bool val) 
 { 
-	__context.enableEarlyReturn(val);
+	__context->enableEarlyReturn(val);
 }
 
 bool Lsystem::isEarlyReturnEnabled() 
 { 
-	return __context.isEarlyReturnEnabled();
+	return __context->isEarlyReturnEnabled();
 }
 
 

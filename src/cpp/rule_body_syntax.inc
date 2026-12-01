@@ -1,4 +1,4 @@
-// Generated from doc/user/rule_body.lark by test/check_rule_body_grammar.py.
+// Generated from doc/user/rule_body.lark by test/check_lpy_grammars.py.
 LPY_RULE_BODY(Arrow, "-->", InlineModules)
 LPY_RULE_BODY(Produce, "produce", ModuleString)
 LPY_RULE_BODY(Nproduce, "nproduce", ModuleString)

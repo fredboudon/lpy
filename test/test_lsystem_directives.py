@@ -131,3 +131,114 @@ A(value) --> A(value + 1)
 
     assert lsystem.derivationLength == 2
     assert_axial_tree(lsystem, lsystem.iterate(), "A(6)")
+
+
+@pytest.mark.parametrize("source, expected", [("Axiom: A(2)", "A(2)"), ("Axiom:", "")])
+def test_axiom_at_end_of_file_without_newline(source, expected):
+    lsystem = Lsystem()
+    lsystem.setCode(source)
+
+    assert_axial_tree(lsystem, lsystem.axiom, expected)
+
+
+def test_undeclare_stops_at_newline():
+    lsystem = Lsystem()
+    lsystem.setCode("""
+module RemovedFirst, RemovedSecond
+undeclare RemovedFirst, RemovedSecond
+Axiom: A
+""")
+
+    assert_axial_tree(lsystem, lsystem.axiom, "A")
+    assert {"RemovedFirst", "RemovedSecond"}.isdisjoint(
+        module.name for module in lsystem.context().declaredModules()
+    )
+
+
+def test_initialization_declarations_and_import_are_applied_in_order(tmp_path):
+    imported = tmp_path / "file_order_import.lpy"
+    imported.write_text("""
+module FileOrderImported(value)
+imported_scale = 6
+production:
+FileOrderImported(value) --> FileOrderImported(value + 1)
+""")
+
+    lsystem = Lsystem()
+    lsystem.setCode(f"""
+module FileOrderFirst : scale = record_scale('before import', initial_scale)
+lpyimport {imported.with_suffix("")}
+module FileOrderChild(value) : base = FileOrderImported, scale = record_scale('after import', imported_scale)
+events.append('top-level Python')
+Axiom:
+    events.append('axiom')
+    nproduce FileOrderImported(1) FileOrderChild(2)
+production:
+FileOrderChild(value) --> FileOrderChild(value + imported_scale)
+###### INITIALISATION ######
+events = []
+initial_scale = 2
+
+def record_scale(phase, value):
+    events.append((phase, value))
+    return value
+
+def __initialiseContext__(context):
+    events.append('initialization')
+    context.options.setSelection('Module declaration', 'Mandatory')
+""", parameters={"initial_scale": 4})
+
+    assert lsystem.context()["events"] == [
+        "initialization",
+        ("before import", 4),
+        ("after import", 6),
+        "top-level Python",
+        "axiom",
+    ]
+    assert_axial_tree(lsystem, lsystem.axiom, "FileOrderImported(1) FileOrderChild(2)")
+    assert_axial_tree(lsystem, lsystem.iterate(), "FileOrderImported(2) FileOrderChild(8)")
+
+
+def test_pasted_initialization_runs_before_file_directives(tmp_path):
+    axiom = tmp_path / "file_order_axiom.lpy"
+    axiom.write_text("Axiom: FileOrderInitialModule(3)\n")
+    initialisation = tmp_path / "file_order_initialization.lpy"
+    initialisation.write_text("""
+###### INITIALISATION ######
+def __initialiseContext__(context):
+    context.declare("FileOrderInitialModule(value)")
+    context.options.setSelection('Module declaration', 'Mandatory')
+""")
+
+    lsystem = Lsystem()
+    lsystem.setCode(f"%pastefile {axiom}\n%pastefile {initialisation}\n")
+
+    assert_axial_tree(lsystem, lsystem.axiom, "FileOrderInitialModule(3)")
+
+
+def test_file_items_keep_python_rule_and_declaration_order():
+    lsystem = Lsystem()
+    generated = lsystem.setCode("""
+events = ['first Python block']
+module OrderedHead, Tail, BeforeSplit(value)
+Axiom: OrderedHeadTail(2)
+production:
+OrderedHeadTail(value) --> BeforeSplit(value)
+endlsystem
+events.append('between sections')
+module OrderedHeadTail(value)
+production:
+BeforeSplit(value) --> OrderedHeadTail(value + 1)
+endlsystem
+events.append('last Python block')
+""", debug=True)
+
+    assert lsystem.context()["events"] == [
+        "first Python block", "between sections", "last Python block",
+    ]
+    assert generated.index("first Python block") < generated.index("def ")
+    assert generated.index("between sections") < generated.index("OrderedHeadTail = ")
+    assert generated.index("OrderedHeadTail = ") < generated.index("last Python block")
+    assert_axial_tree(lsystem, lsystem.axiom, "OrderedHead Tail(2)")
+    assert_axial_tree(lsystem, lsystem.iterate(1), "BeforeSplit(2)")
+    assert_axial_tree(lsystem, lsystem.iterate(2), "OrderedHeadTail(3)")

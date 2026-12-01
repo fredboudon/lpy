@@ -1,4 +1,4 @@
-// Generated from doc/user/module_declaration.lark.
+// Generated from doc/user/module_declaration.lark by test/check_lpy_grammars.py.
 constexpr char ModuleListSeparator = ',';
 constexpr char ModuleAttributesMarker = ':';
 constexpr char ModuleAssignment = '=';

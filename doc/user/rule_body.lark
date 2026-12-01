@@ -10,6 +10,7 @@ construct: "-->" inline_modules               -> arrow
 
 inline_modules: MODULE_STRING?
 module_string: MODULE_STRING? | "(" MODULE_STRING? ")"
-context_query: "(" PATTERN ("," PYTHON_EXPRESSION)? ")"
+// An empty query is accepted by LPy with a warning about the missing dictionary.
+context_query: "(" (PATTERN ("," PYTHON_EXPRESSION)?)? ")"
 
 %declare MODULE_STRING PATTERN PYTHON_EXPRESSION

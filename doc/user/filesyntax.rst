@@ -88,12 +88,14 @@ With Lark installed, run the check from the repository root.
 
 .. code-block:: console
 
-    python test/check_rule_header_grammar.py
+    python test/check_lpy_grammars.py --grammar rule_header
 
 The C++ parser uses a production table generated from the context rules
 above. It uses LPy's fragment reader and keeps the table in the source tree
 so building LPy requires no Lark installation. After changing the context
 rules, run the same command with ``--write`` to regenerate the table.
+
+Omit the grammar selector to check all five tables in a single run.
 
 The check scans candidate rule lines in tracked LPy files without executing
 the models. It reports context forms, terminators and rejected candidates
@@ -114,7 +116,7 @@ check the table with the following command or add ``--write`` to regenerate it.
 
 .. code-block:: console
 
-    python test/check_rule_body_grammar.py
+    python test/check_lpy_grammars.py --grammar rule_body
 
 Module declarations
 ===================
@@ -133,7 +135,7 @@ with ``--write`` to regenerate the table.
 
 .. code-block:: console
 
-    python test/check_module_declaration_grammar.py
+    python test/check_lpy_grammars.py --grammar module_declaration
 
 Module strings
 ==============
@@ -155,7 +157,26 @@ Add ``--write`` to regenerate the table.
 
 .. code-block:: console
 
-    python test/check_module_string_grammar.py
+    python test/check_lpy_grammars.py --grammar module_string
+
+Comparing scanner tokens on repository examples
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+With Lark and a current LPy build available to the same Python interpreter,
+run the comparison from the repository root.
+
+.. code-block:: console
+
+    python test/compare_lpy_example_tokens.py
+
+The checker loads the tracked examples in ``doc``, ``models`` and ``share``
+in separate processes using a temporary copy of the repository files.
+You can also pass individual repository-relative ``.lpy`` paths. The checker
+sets ``LPY_PARSER_TRACE`` to a temporary file for each process. LPy appends
+the module-string and rule-body tokens and their C++ actions to that file.
+The checker replays those tokens in Lark and reports different actions
+or rejected streams. It compares traces collected before a load failure
+and reports those failures separately.
 
 .. _FileSyntax_LSystem_Specific_Declaration:
 
@@ -175,8 +196,8 @@ changes with the following commands.
 
 .. code-block:: console
 
-    python test/check_directive_grammar.py
-    python test/check_directive_grammar.py --write
+    python test/check_lpy_grammars.py --grammar lsystem_directives
+    python test/check_lpy_grammars.py --grammar lsystem_directives --write
 
 +----------------------------+---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------+
 |**module name**             |*Declaration of module name.*                                                                                                                                                                            |

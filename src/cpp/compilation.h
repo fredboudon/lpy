@@ -55,7 +55,8 @@ public:
 	static inline void setCythonAvailable(bool available) { cythonAvailable = available; }
 	static inline bool isCythonAvailable() { return cythonAvailable; }
 
-	static void compile(const std::string& code, PyObject * globals, PyObject * locals, const std::string& fname ="");
+	static void compile(const std::string& code, PyObject * globals, PyObject * locals, const std::string& fname ="",
+                        const std::string& sourceFilename = "");
 
 protected:
 	static eCompiler Compiler;
@@ -66,7 +67,7 @@ protected:
 
 	// Compile the code using local and global dict
 	static void py_string_compile(const std::string& code, 
-						  PyObject * globals, PyObject * locals);
+						  PyObject * globals, PyObject * locals, const std::string& sourceFilename);
 
 	// Compile the code as a module (in a file) using local and global dict
 	static void py_file_compile(const std::string& code, const std::string& fname, 

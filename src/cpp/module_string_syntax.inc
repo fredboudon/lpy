@@ -1,4 +1,4 @@
-// Generated from doc/user/module_string.lark by test/check_module_string_grammar.py.
+// Generated from doc/user/module_string.lark by test/check_lpy_grammars.py.
     { // Production
         {ModuleSyntax::Bare, ModuleSyntax::WithArguments, ModuleSyntax::Bare},
         {ModuleSyntax::Bare, ModuleSyntax::WithArguments, ModuleSyntax::Variable},
