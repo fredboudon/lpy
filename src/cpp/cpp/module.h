@@ -24,7 +24,10 @@ public:
         : Base({std::move(name), kind}) {}
 };
 
-using ParamModule = core::AbstractParamModule<double, Module>;
+template<class Parameter>
+using BasicParamModule = core::AbstractParamModule<Parameter, Module>;
+
+using ParamModule = BasicParamModule<double>;
 
 } // namespace cpp
 LPY_END_NAMESPACE

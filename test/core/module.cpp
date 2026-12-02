@@ -2,6 +2,9 @@
 #include "cpp/module.h"
 
 #include <cassert>
+#include <cstdint>
+#include <string>
+#include <variant>
 
 int main()
 {
@@ -28,4 +31,20 @@ int main()
     copy.delAt(0);
     copy.setAt(0, 2.0);
     assert(copy == original);
+
+    using Argument = std::variant<std::int64_t, double, std::string>;
+    using MixedModule = LPY(cpp::BasicParamModule)<Argument>;
+    constexpr std::int64_t largeInteger = 9007199254740993;
+    MixedModule mixed("Segment");
+    mixed.append(largeInteger);
+    mixed.append(1.5);
+    mixed.append(std::string("stem"));
+    auto mixedCopy = mixed;
+    assert(mixedCopy == mixed);
+    mixedCopy.setAt(2, std::string("leaf"));
+    assert(mixedCopy != mixed);
+    assert(std::get<std::int64_t>(mixed.getParameterList()[0]) == largeInteger);
+    assert(std::get<double>(mixed.getParameterList()[1]) == 1.5);
+    assert(std::get<std::string>(mixed.getParameterList()[2]) == "stem");
+    assert(std::get<std::string>(mixedCopy.getParameterList()[2]) == "leaf");
 }
