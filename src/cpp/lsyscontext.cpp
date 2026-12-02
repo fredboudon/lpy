@@ -204,12 +204,12 @@ void LsysContext::currentEvent()
 
 void LsysContext::doneEvent()
 {
+	for(AliasSet::const_iterator it = __aliases.begin(); it != __aliases.end(); ++it)
+	    { ModuleClassTable::get().remove(it->first); }
 	for(ModuleClassList::const_iterator it = __modules.begin(); it != __modules.end(); ++it)
 		(*it)->desactivate();
 	for(ModuleVTableList::const_iterator it = __modulesvtables.begin(); it != __modulesvtables.end(); ++it)
 		(*it)->desactivate();
-	for(AliasSet::const_iterator it = __aliases.begin(); it != __aliases.end(); ++it)
-	    { ModuleClassTable::get().remove(it->first); }
 }
 
 void LsysContext::pushedEvent(LsysContext * newEvent)

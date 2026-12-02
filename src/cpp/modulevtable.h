@@ -1,6 +1,8 @@
 #ifndef __module_vtable_h__
 #define __module_vtable_h__
 
+#include "core/moduleclass.h"
+
 #include "error.h"
 #include <plantgl/tool/util_hashmap.h>
 #include <plantgl/tool/util_hashset.h>
@@ -55,7 +57,9 @@ typedef std::vector<ModuleClassPtr> ModuleClassList;
 
 
 /// Module Virtual Table
-class LPY_API ModuleVTable : public TOOLS(RefCountObject) {
+class LPY_API ModuleVTable : public TOOLS(RefCountObject),
+                               private core::ModuleClassAttributes<ModuleClass, ModuleClass*> {
+    using Attributes = core::ModuleClassAttributes<ModuleClass, ModuleClass*>;
 public:
 	typedef pgl_hash_map_string<ModulePropertyPtr> PropertyMap;
 	friend class ModuleClass;
@@ -67,29 +71,17 @@ public:
 	void setProperty(ModulePropertyPtr prop);
 	bool removeProperty(const std::string& name);
 
-	int scale;
+	using Attributes::scale;
 
 	inline ModuleClassPtr getModuleClass() const { return __owner; }
 	inline void setModuleClass(ModuleClassPtr mclass) { __owner = mclass; }
 
-	inline ModuleClassList getBases() const { 
-		ModuleClassList bases;
-		for(ModuleClassDirectPtrList::const_iterator it = __modulebases.begin(); it != __modulebases.end(); ++it)
-			bases.push_back(*it);
-		return bases; 
-	}
+    ModuleClassList getBases() const { return {bases().begin(), bases().end()}; }
+    using Attributes::hasBaseClasses;
+    using Attributes::getAllBaseIds;
 
-	inline bool hasBaseClasses() const { return !__modulebases.empty(); }
-
-	void setBase(ModuleClassPtr mclass) ;
-	void setBases(const ModuleClassList& mclasses) ;
-
-	inline std::vector<size_t> getAllBaseIds() const {
-		std::vector<size_t> basesid;
-		for(pgl_hash_set<size_t>::const_iterator it = __modulebasescache.begin(); it != __modulebasescache.end(); ++it)
-			basesid.push_back(*it);
-		return basesid; 
-	}
+    void setBase(ModuleClassPtr mclass);
+    void setBases(const ModuleClassList& mclasses);
 
 	bool issubclass(const ModuleClassPtr& mclass) const;
 
@@ -97,14 +89,8 @@ public:
 	void desactivate(); 
 
 protected:
-	void updateInheritedParameters() ;
-
 	PropertyMap __propertymap;
 	ModuleClass * __owner;
-	typedef ModuleClass * ModuleClassDirectPtr;
-	typedef std::vector<ModuleClassDirectPtr> ModuleClassDirectPtrList;
-	ModuleClassDirectPtrList __modulebases;
-	pgl_hash_set<size_t> __modulebasescache;
 
 };
 

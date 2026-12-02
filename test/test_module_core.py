@@ -1,4 +1,4 @@
-from openalea.lpy import Lsystem, Module, ParamModule
+from openalea.lpy import Lsystem, Module, ModuleClass, ModuleClassTable, ParamModule
 
 
 def test_module_keeps_registered_identity_and_bracket_kind():
@@ -27,3 +27,29 @@ def test_python_arguments_keep_identity_through_module_copy_and_derivation():
     )
     result = system.derive(1)
     assert result[0].name == "B" and result[0][0] is payload
+
+
+def test_module_registry_resolves_aliases_and_inherits_metadata():
+    system = Lsystem()
+    system.setCode(
+        "module SharedBase(weight): scale = 3\n"
+        "module SharedBranch(length): base = SharedBase\n"
+        "module SharedBranchTip=SharedBranch\n"
+        "Axiom: SharedBranchTip(2,7)SharedBase(1)\n"
+    )
+    context = system.context()
+    context.makeCurrent()
+    try:
+        table = ModuleClassTable.get()
+        branch = table.find("SharedBranch")
+        base = ModuleClass.get("SharedBase")
+        assert branch.name == "SharedBranch"
+        assert table.find(branch.id).id == table.find("SharedBranchTip").id
+        assert branch.issubclass(base) and branch.scale == 3
+        assert branch.parameterNames == ["length", "weight"]
+        assert branch.getParameterPosition("weight") == 1
+        assert [(module.name, module.args) for module in system.axiom] == [
+            ("SharedBranch", [2, 7]), ("SharedBase", [1]),
+        ]
+    finally:
+        context.done()

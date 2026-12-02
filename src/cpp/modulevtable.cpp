@@ -18,11 +18,11 @@ BaseModuleProperty::~BaseModuleProperty() { DecTracker(ModuleProperty) }
 /*---------------------------------------------------------------------------*/
 
 ModuleVTable::ModuleVTable(ModuleClassPtr owner, ModuleClassPtr base) : 
-__owner(owner.get()), __modulebases(is_null_ptr(base)?0:1,base.get()), scale(ModuleClass::DEFAULT_SCALE)  
+Attributes(ModuleClass::DEFAULT_SCALE), __owner(owner.get())
 { 
 	LsysContext::current()->__modulesvtables.push_back(ModuleVTablePtr(this));
 	IncTracker(ModuleVTable)
-	if(!__modulebases.empty()) updateInheritedParameters();
+	if (base) setBase(base);
 }
 
 ModuleVTable::~ModuleVTable() { DecTracker(ModuleVTable) }
@@ -57,54 +57,27 @@ void ModuleVTable::desactivate()
 	if(__owner)__owner->__vtable = ModuleVTablePtr();
 }
 
-void ModuleVTable::setBase(ModuleClassPtr mclass) 
-{ 
-	__modulebases.clear();
-	__modulebases.push_back(mclass.get()); 
-	updateInheritedParameters();
-}
-
-
-void ModuleVTable::setBases(const ModuleClassList& mclass) 
-{ 
-	__modulebases.clear();
-	for(ModuleClassList::const_iterator it = mclass.begin(); it != mclass.end(); ++it)
-		__modulebases.push_back(it->get());			
-	updateInheritedParameters();
-}
-
-bool ModuleVTable::issubclass(const ModuleClassPtr& mclass) const
-{  return __modulebasescache.find(mclass->getId()) != __modulebasescache.end(); }
-
-void ModuleVTable::updateInheritedParameters()
+void ModuleVTable::setBase(ModuleClassPtr base)
 {
-	if(!__modulebases.empty()){
-		std::vector<ModuleClass *> bases = __modulebases;
-		__modulebasescache.clear();
-		while(!bases.empty()){
-			ModuleClass * base = bases[0];
-			if (base == __owner){
-				__modulebasescache.clear();
-				__modulebases.clear();
-				LsysError("Cyclic inheritance");
-			}
-			bases.erase(bases.begin());
-			__modulebasescache.insert(base->getId());
-			if (base != NULL){
-				ModuleVTable * basevtable = base->__vtable;
-				if( basevtable ) {
-					if(scale == ModuleClass::DEFAULT_SCALE) scale = basevtable->scale;
-					bases.insert(bases.begin(),basevtable->__modulebases.begin(),basevtable->__modulebases.end());
-				}
-			}
-		}
-		std::vector<std::string> params =  __owner->getParameterNames();
-		for(std::vector<ModuleClass *>::const_iterator it = __modulebases.begin(); it != __modulebases.end(); ++it){
-			std::vector<std::string> iparams =  (*it)->getParameterNames();
-			params.insert(params.end(),iparams.begin(),iparams.end());
-		}
-		__owner->setParameterNames(params);
-	}
+    setBases({base});
+}
+
+void ModuleVTable::setBases(const ModuleClassList& bases)
+{
+    std::vector<ModuleClass*> rawBases;
+    rawBases.reserve(bases.size());
+    for (const auto& base : bases) rawBases.push_back(base.get());
+    try {
+        Attributes::setBases(*__owner, std::move(rawBases), ModuleClass::DEFAULT_SCALE);
+    }
+    catch (const std::invalid_argument& error) {
+        LsysError(error.what());
+    }
+}
+
+bool ModuleVTable::issubclass(const ModuleClassPtr& type) const
+{
+    return hasBase(type.get());
 }
 
 /*---------------------------------------------------------------------------*/

@@ -107,7 +107,7 @@ void export_ModuleClass(){
 
 	class_<ModuleClass,ModuleClassPtr,boost::noncopyable>
 	("ModuleClass", no_init)
-	.add_property("name",make_getter(&ModuleClass::name))
+	.add_property("name",make_getter(static_cast<std::string ModuleClass::*>(&ModuleClass::name)))
 	.add_property("id",&ModuleClass::getId)	
 	.add_property("aliases",&py_modaliases)
 	.add_property("documentation",&ModuleClass::getDocumentation)
