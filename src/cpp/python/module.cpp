@@ -44,23 +44,23 @@ using namespace boost::python;
 LPY_USING_NAMESPACE
 
 Module::Module() : 
-	__mclass(ModuleClass::None)
+	Base(ModuleClass::None)
 { IncTracker(Module) }
 
 Module::Module(const std::string& c) : 
-	__mclass(ModuleClassTable::get().getClass(c))
+	Base(ModuleClassTable::get().getClass(c))
 { IncTracker(Module) }
 
 Module::Module(const Module& m) :
-	__mclass(m.__mclass)
+	Base(m)
 { IncTracker(Module) }
 
 Module::Module(size_t classid):
-    __mclass(ModuleClassTable::get().find(classid))
+    Base(ModuleClassTable::get().find(classid))
 { IncTracker(Module) }
 
 Module::Module(const ModuleClassPtr m):
-    __mclass(m)
+    Base(m)
 { IncTracker(Module) }
 
 Module::~Module()
