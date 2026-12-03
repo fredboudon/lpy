@@ -144,46 +144,30 @@ public:
       return boost::python::extract<std::string>(res.join(argstr));
     }
 
-    inline std::vector<std::string> getParameterNames() const
-    { return getClass()->getParameterNames(); }
-
-	inline size_t getNamedParameterNb() const
-    { return getClass()->getNamedParameterNb(); }
-
-    inline size_t getParameterPosition(const std::string& pname) const
-    {
-        int firstnamedparameter = std::max<int>(0,size() - getNamedParameterNb());
-        return firstnamedparameter + getClass()->getParameterPosition(pname);
+    ParameterType getParameter(const std::string& name) const {
+        return getAt(getValidParameterPosition(name));
     }
 
-    inline bool hasParameter(const std::string& pname) const
-    { return getClass()->hasParameter(pname); }
+    void setParameter(const std::string& name, const ParameterType& value) {
+        setAt(getValidParameterPosition(name), value);
+    }
 
-    inline ParameterType getParameter(const std::string& pname) const
-	{ return getAt(getValidParameterPosition(pname)); }
-
-    inline void setParameter(const std::string& pname, const ParameterType& value)
-	{ return setAt(getValidParameterPosition(pname),value); }
-
-	void getNamedParameters(boost::python::dict& parameters, size_t fromIndex = 0) const
-	{
-        int firstnamedparameter = std::max<int>(0,size() - getNamedParameterNb());
-		const ParameterNameDict& pnames = getClass()->getParameterNameDict();
-		for(ParameterNameDict::const_iterator itp = pnames.begin(); itp != pnames.end(); ++itp){
-			if(itp->second >= fromIndex) {
-				parameters[boost::python::object(itp->first)] = getAt(firstnamedparameter+itp->second);
-			}
-		}
-	}
+    void getNamedParameters(boost::python::dict& parameters, size_t fromIndex = 0) const {
+        this->forEachNamedParameter([&](const std::string& name, const ParameterType& value) {
+            parameters[boost::python::object(name)] = value;
+        }, fromIndex);
+    }
 
 protected:
-     inline size_t getValidParameterPosition(const std::string& pname) const
-	 {
-		size_t pos = getParameterPosition(pname);
-		if (pos == ModuleClass::NOPOS) LsysError("Invalid parameter name '"+pname+"' for module '"+name()+"'.");
-		if (pos >= size()) LsysError("Inexisting value for parameter '"+pname+" '("+TOOLS(number)(pos)+") for module '"+name()+"'.");
-		return pos;
-	 }
+    size_t getValidParameterPosition(const std::string& name) const {
+        try {
+            return Storage::getValidParameterPosition(name);
+        }
+        catch (const std::logic_error& error) {
+            LsysError(error.what());
+            throw;
+        }
+    }
 
 	 inline size_t getValidIndex(int i) const {
 		size_t s = size();

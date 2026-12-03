@@ -1,3 +1,5 @@
+import pytest
+
 from openalea.lpy import Lsystem, Module, ModuleClass, ModuleClassTable, ParamModule
 
 
@@ -51,5 +53,19 @@ def test_module_registry_resolves_aliases_and_inherits_metadata():
         assert [(module.name, module.args) for module in system.axiom] == [
             ("SharedBranch", [2, 7]), ("SharedBase", [1]),
         ]
+
+        module = ParamModule(system.axiom[0])
+        module.prepend("prefix")
+        assert module.getParameterPosition("weight") == 2
+        assert module.getParameterPosition("unknown") == branch.getParameterPosition("unknown")
+        assert module.getParameter("length") == 2
+        module.setParameter("weight", 8)
+        parameters = {}
+        module.getNamedParameters(parameters, fromIndex=1)
+        assert parameters == {"weight": 8}
+        with pytest.raises(ValueError, match="Invalid parameter name"):
+            module.getParameter("unknown")
+        with pytest.raises(ValueError, match="Inexisting value for parameter"):
+            ParamModule("SharedBranch", 2).getParameter("weight")
     finally:
         context.done()

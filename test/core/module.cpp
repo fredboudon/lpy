@@ -49,4 +49,25 @@ int main()
     assert(std::get<double>(mixed.getParameterList()[1]) == 1.5);
     assert(std::get<std::string>(mixed.getParameterList()[2]) == "stem");
     assert(std::get<std::string>(mixedCopy.getParameterList()[2]) == "leaf");
+
+    original.getClass()->setParameterNames({"length", "weight"});
+    assert(original.getParameterPosition("length") == 0);
+    try {
+        original.getParameter("weight");
+        assert(false);
+    } catch (const std::out_of_range&) {}
+
+    original.append(4.0);
+    original.prepend(99.0);
+    assert(original.hasParameter("weight"));
+    assert(original.getParameterPosition("length") == 1);
+    assert(original.getParameterPosition("unknown") == LPY(core::ModuleClass)::NOPOS);
+    original.setParameter("weight", 5.0);
+    assert(original.getParameter("weight") == 5.0);
+    std::size_t visited = 0;
+    original.forEachNamedParameter([&](const std::string& name, double value) {
+        assert(name == "weight" && value == 5.0);
+        ++visited;
+    }, 1);
+    assert(visited == 1);
 }

@@ -107,12 +107,45 @@ public:
         args.insert(args.begin(), value);
     }
 
+    std::vector<std::string> getParameterNames() const { return getClass()->getParameterNames(); }
+    std::size_t getNamedParameterNb() const { return getClass()->getNamedParameterNb(); }
+    bool hasParameter(const std::string& name) const { return getClass()->hasParameter(name); }
+    std::size_t getParameterPosition(const std::string& name) const {
+        const auto position = getClass()->getParameterPosition(name);
+        return position == ModuleClass::NOPOS ? position : firstNamedParameter() + position;
+    }
+    Parameter getParameter(const std::string& name) const {
+        return getAt(getValidParameterPosition(name));
+    }
+    void setParameter(const std::string& name, const Parameter& value) {
+        setAt(getValidParameterPosition(name), value);
+    }
+
+    // fromIndex is relative to the declared names, after any unnamed arguments.
+    template<class Visitor>
+    void forEachNamedParameter(Visitor&& visit, std::size_t fromIndex = 0) const {
+        const auto first = firstNamedParameter();
+        for (const auto& [name, position] : getClass()->getParameterNameDict()) {
+            if (position >= fromIndex) visit(name, getAt(first + position));
+        }
+    }
+
     bool operator==(const AbstractParamModule& other) const {
         return this->sameName(other) && (arguments_ == other.arguments_ || *arguments_ == *other.arguments_);
     }
     bool operator!=(const AbstractParamModule& other) const { return !(*this == other); }
 
 protected:
+    std::size_t getValidParameterPosition(const std::string& parameterName) const {
+        const auto position = getParameterPosition(parameterName);
+        if (position == ModuleClass::NOPOS)
+            throw std::invalid_argument("Invalid parameter name '" + parameterName + "' for module '" + name() + "'.");
+        if (position >= size())
+            throw std::out_of_range("Inexisting value for parameter '" + parameterName + " '(" +
+                                    std::to_string(position) + ") for module '" + name() + "'.");
+        return position;
+    }
+
     ParameterList& __args() {
         if (arguments_.use_count() != 1) arguments_ = std::make_shared<ParameterList>(*arguments_);
         return *arguments_;
@@ -121,6 +154,11 @@ protected:
     const ParameterList& __constargs() const { return *arguments_; }
 
 private:
+    std::size_t firstNamedParameter() const {
+        const auto count = getNamedParameterNb();
+        return size() > count ? size() - count : 0;
+    }
+
     std::shared_ptr<ParameterList> arguments_ = std::make_shared<ParameterList>();
 };
 
