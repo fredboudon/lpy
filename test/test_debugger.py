@@ -58,23 +58,39 @@ def test_derivation_debugger_can_propagate_or_skip_a_failed_body(direction, igno
     errors = []
 
     class ErrorDebugger(LpyDebugger):
-        def begin(self, source, direction):
-            pass
-
         def error_match(self, begin, end, destination, rule, args, trace):
             errors.append((begin, end, trace[1].args))
             return ignore_error
 
     system = Lsystem()
     system.set(f"{direction}()\nAxiom: A\nproduction:\nA: raise RuntimeError('failed body')\nA --> B\n")
-    debugger = ErrorDebugger()
-    system.setDebugger(debugger)
+    system.setDebugger(ErrorDebugger())
     if ignore_error:
         assert str(system.derive(1)) == "B"
     else:
         with pytest.raises(RuntimeError, match="failed body"):
             system.derive(1)
     assert errors == [(0, 1, ("failed body",))]
+
+
+def test_sequence_breakpoint_can_be_set_before_derivation():
+    matched = []
+
+    class BreakpointDebugger(LpyDebugger):
+        def total_match(self, begin, end, destination, length, rule, args):
+            matched.append((begin, end))
+
+    system = Lsystem()
+    system.set("Axiom: AA\nproduction:\nA --> B\n")
+    debugger = BreakpointDebugger()
+    debugger.alwaysStop = False
+    debugger.insertLstringBreakPointAt(1)
+    assert debugger.hasLstringBreakPointAt(1)
+    system.setDebugger(debugger)
+    assert str(system.derive(1)) == "BB"
+    assert matched == [(1, 2)]
+    debugger.removeLstringBreakPointAt(1)
+    assert not debugger.hasLstringBreakPointAt(1)
 
 
 if __name__ == '__main__':

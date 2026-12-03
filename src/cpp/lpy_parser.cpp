@@ -1056,7 +1056,7 @@ Lsystem::set( const std::string&   _rules , std::string * pycode,
   if (__context.hasObject(LsysContext::AxiomVariable)){
       if (!axiom_is_function){
           try
-          { axiom_ = AxialTree(extract<boost::python::list>(__context.getObject(LsysContext::AxiomVariable))); }
+          { Base::setAxiom(AxialTree(extract<boost::python::list>(__context.getObject(LsysContext::AxiomVariable)))); }
           catch(error_already_set const &)
           { 
 		      PyErr_Clear();
@@ -1066,7 +1066,7 @@ Lsystem::set( const std::string&   _rules , std::string * pycode,
       else {
           // Execute function axiom
            __context.func(LsysContext::AxiomVariable);
-           axiom_ =  __context.get_nproduction();
+           Base::setAxiom(__context.get_nproduction());
            __context.reset_nproduction();
       }
   }
@@ -1115,7 +1115,7 @@ Lsystem::set( const std::string&   _rules , std::string * pycode,
   __context.check_init_functions();
 
   if (__context.axiomDecompositionEnabled())
-    axiom_ = __decompose(axiom_);
+    Base::setAxiom(__decompose(getAxiom()));
 
   RELEASE_RESSOURCE
 }

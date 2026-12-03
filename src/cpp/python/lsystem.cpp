@@ -33,7 +33,6 @@
 #include "../plot.h"
 #include "../tracker.h"
 #include <QtCore/QThread>
-#include <QtCore/QFileInfo>
 #include <QtCore/QDir>
 #include <plantgl/tool/sequencer.h>
 #include "../debug_tool.h"
@@ -157,14 +156,14 @@ Lsystem::str() const {
   // s << "Lsystem:\n";
   s << "Axiom: " << axiom_.str() << '\n';
 
-  if(!__context.__modules.empty()){
-	s << "module ";
-	for(ModuleClassList::const_iterator it = __context.__modules.begin();
-		it != __context.__modules.end(); ++it){
-		if(it != __context.__modules.begin()) s << ',';
-		s << (*it)->name;
-	}
-	s << '\n';
+  const auto modules = __context.declaredModules();
+  if (!modules.empty()) {
+    s << "module ";
+    for (auto it = modules.begin(); it != modules.end(); ++it) {
+        if (it != modules.begin()) s << ',';
+        s << (*it)->name;
+    }
+    s << '\n';
   }
 
   s << "derivation length: " << derivationLength_ << '\n';
@@ -330,27 +329,16 @@ Lsystem::read(const std::string& filename,
   }
 }
 
-void Lsystem::setFilename( const std::string& filename )
+void Lsystem::setFilename(const std::string& filename)
 {
-    __context.setObject("__file__",boost::python::object(filename));
-    std::string name =  QFileInfo(filename.c_str()).baseName().toStdString();
-    __context.setObject("__name__",boost::python::object(name));
-	// std::string path =  QFileInfo(filename.c_str()).absoluteDir().path().toStdString();
-    // __context.setObject("__path__",boost::python::object(path));
+    __context.setObject("__file__", boost::python::object(filename));
+    __context.setObject("__name__", boost::python::object(sourceModuleName(filename)));
 }
 
-std::string Lsystem::getFilename( ) const
+std::string Lsystem::getFilename() const
 {
-    if(__context.hasObject("__file__"))
-        return extract<std::string>(__context.getObject("__file__"));
-    else return std::string();
-}
-
-std::string Lsystem::getShortFilename( ) const
-{
-    std::string filename = getFilename();
-    if (filename.empty())return filename;
-    else return QFileInfo(filename.c_str()).fileName().toStdString();
+    if (!__context.hasObject("__file__")) return {};
+    return extract<std::string>(__context.getObject("__file__"));
 }
 
 LsysRule& Lsystem::__addProductionRule(const std::string& code, size_t group, int lineno, const ConsiderFilterPtr filter)
@@ -434,48 +422,22 @@ void Lsystem::addRule(const std::string& rule, int type, size_t group, const Con
     __addRule(rule, type, group, -1, filter).compile();
 }
 
-bool Lsystem::empty() const { return Base::empty(); }
-size_t Lsystem::nbGroups() const { return Base::nbGroups(); }
-size_t Lsystem::nbTotalRules() const { return Base::nbTotalRules(); }
-size_t Lsystem::nbProductionRules(size_t group) const { return nbRules(eProduction, group); }
-size_t Lsystem::nbDecompositionRules(size_t group) const { return nbRules(eDecomposition, group); }
-size_t Lsystem::nbInterpretationRules(size_t group) const { return nbRules(eInterpretation, group); }
-
 void Lsystem::addSubLsystem(const std::string& lfile)
 {
 	addSubLsystem(Lsystem(lfile));
 }
 
-void Lsystem::addSubLsystem(const Lsystem& sublsystem)
+void Lsystem::addSubLsystem(const Lsystem& subsystem)
 {
-	printf("Add info from sublsystem '%s'\n",sublsystem.getFilename().c_str());
-	context()->importContext(*sublsystem.context());
-	size_t groupid = 0;
-	for(std::vector<RuleGroup>::const_iterator itg = sublsystem.rules_.begin(); itg != sublsystem.rules_.end(); ++itg, ++groupid)
-	{
-		RuleGroup& rg = __group(groupid);
-		rg.production.insert(rg.production.end(), itg->production.begin(),itg->production.end());
-		rg.decomposition.insert(rg.decomposition.end(),itg->decomposition.begin(),itg->decomposition.end());
-		rg.interpretation.insert(rg.interpretation.end(), itg->interpretation.begin(),itg->interpretation.end());
-
-
-
-	}
-
-    ++ruleRevision_;
+    printf("Add info from sublsystem '%s'\n", subsystem.getFilename().c_str());
+    if (this != &subsystem) context()->importContext(*subsystem.context());
+    appendRules(subsystem);
 }
 
-void
-Lsystem::setAxiom( const AxialTree& axiom ){
-  ACQUIRE_RESSOURCE
-  axiom_ = axiom;
-  RELEASE_RESSOURCE
-}
-
-
-const AxialTree&
-Lsystem::getAxiom( ) const {
-  return axiom_;
+void Lsystem::setAxiom(const AxialTree& axiom)
+{
+    ACQUIRE_RESSOURCE
+    Base::setAxiom(axiom);
 }
 
 pgl_hash_map_string<std::string> Lsystem::get_rule_fonction_table() const
@@ -499,7 +461,10 @@ RulePtrMap Lsystem::__getRules(eRuleType type, size_t group, eDirection directio
 AxialTree Lsystem::stepProduction(AxialTree& source, const RulePtrMap& rules, bool query, bool& matched,
                                   eDirection direction)
 {
-    if (hasDebugger()) return __debugStep(source, rules, query, matched, direction, *__debugger);
+    if (auto debugger = getDebugger()) {
+        const auto owner = debuggerOwner_;
+        return __debugStep(source, rules, query, matched, direction, *debugger);
+    }
     return __step(source, rules, query, matched, direction);
 }
 
@@ -510,33 +475,19 @@ AxialTree Lsystem::__debugStep(AxialTree& source, const RulePtrMap& rules, bool 
     matched = false;
     if (source.empty()) return source;
     if (query) __turtle_interpretation(source, __context.envturtle);
-    debugger.begin(source, direction);
-    const AxialTree& original = source;
-    const auto apply = [&](const LsysRule& rule, AxialTree& destination, const ArgList& arguments,
-                           AxialTree::const_iterator position, AxialTree::const_iterator next, eDirection dir) {
-        const auto first = dir == eForward ? position : next == original.end() ? original.begin() : std::next(next);
-        const auto last = dir == eForward ? next : std::next(position);
-        size_t length = 0;
-        bool applied = false;
+    const auto execute = [&](const LsysRule& rule, AxialTree& destination, const ArgList& arguments,
+                             AxialTree::const_iterator first, AxialTree::const_iterator last,
+                             size_t* length, eDirection dir) {
         try {
-            applied = rule.applyTo(destination, arguments, &length, dir);
+            return rule.applyTo(destination, arguments, length, dir) ? RuleAttempt::Applied : RuleAttempt::Declined;
         } catch (const error_already_set&) {
             if (!debugger.error_match(first, last, destination, &rule, arguments)) throw;
             PyErr_Clear();
-            if (dir == eForward) return false;
+            return dir == eForward ? RuleAttempt::IgnoredError : RuleAttempt::Declined;
         }
-        if (debugger.shouldStop(first, last, &rule)) {
-            if (applied) debugger.total_match(first, last, destination, length, &rule, arguments);
-            else debugger.partial_match(first, last, destination, &rule, arguments);
-        }
-        return applied;
     };
-    const auto identity = [&](AxialTree::const_iterator position, const AxialTree& destination) {
-        if (debugger.shouldStop(position)) debugger.identity(position, destination);
-    };
-    auto result = rewriteRange(source, rules, 0, source.size(), direction, true, 1, apply, identity);
+    auto result = debugRewrite(source, rules, direction, debugger, execute);
     matched = result.matched;
-    debugger.end(result.output);
     return std::move(result.output);
 }
 
@@ -629,160 +580,24 @@ AxialTree Lsystem::__recursiveSteps(AxialTree& source, const RulePtrMap& rules, 
 
 
 template<class Interpreter>
-AxialTree Lsystem::__gRecursiveInterpretationString(AxialTree& workingstring,
-										 const RulePtrMap& ruleset,
-										 Interpreter& interpreter,
-										 size_t maxdepth,
-										 bool withid)
+AxialTree Lsystem::__interpretWithRules(AxialTree& source, const RulePtrMap& rules, Interpreter& interpreter,
+                                       size_t depth, bool collect)
 {
-  ContextMaintainer c(&__context);
-  if( workingstring.empty()) return workingstring;
-  AxialTree::iterator _itn = workingstring.begin();
-
-  AxialTree::const_iterator _it = workingstring.begin();
-  AxialTree::const_iterator _it3 = _it;
-  AxialTree::const_iterator _endit = workingstring.end();
-  AxialTree targetstring;
-  targetstring.reserve(workingstring.size());
-
-  size_t dist = 0;
-  if (withid)  {
-      AxialTree initturtle = interpreter.init(workingstring);
-      for(AxialTree::iterator _itl = initturtle.begin(); _itl != initturtle.end(); ++_itl)
-            interpreter.interpret(_itl);
-      interpreter.start();
-      targetstring += initturtle;
-  }
-  while ( _it != _endit && !interpreter.earlyReturn() ) {
-      if ( _it->isCut() ){
-	      _it3 = _it;
-          _it = workingstring.endBracket(_it3);
-          dist = distance(_it3,_it);
-          _itn += dist;
-          if(withid)interpreter.incId(dist);
-      }
-      else{
-          AxialTree ltargetstring;
-          bool match = false;
-		      const RulePtrSet& mruleset = ruleset[_it->getClassId()];
-          for(RulePtrSet::const_iterator _it2 = mruleset.begin();
-              _it2 != mruleset.end(); _it2++){
-				          ArgList args;
-                  if((*_it2)->match(workingstring,_it,ltargetstring,_it3,args)){
-                      interpreter.parameters(args);
-                      match = (*_it2)->applyTo(ltargetstring,args);
-                      if (match) {
-                        dist = distance(_it,_it3);
-                        _it = _it3;
-                        _itn += dist;
-                        break;
-                      }
-                  }
-          }
-          if (match){
-              if(maxdepth > 1) targetstring += __gRecursiveInterpretationString<Interpreter>(ltargetstring,ruleset,interpreter,maxdepth-1,false);
-              else {
-                 for(AxialTree::iterator _itl = ltargetstring.begin();
-                    _itl != ltargetstring.end(); ++_itl){
-                    interpreter.interpret(_itl);
-                 }
-                 targetstring += ltargetstring;
-              }
-              if(withid)interpreter.incId(dist);
-          }
-          else {
-              interpreter.interpret(_itn);
-              if(withid) interpreter.incId();
-              targetstring.push_back(_itn);
-              ++_it; ++_itn;
-          }
-      }
-  }
-  if (withid)  {
-      AxialTree finishturtle = interpreter.finalize(workingstring);
-      for(AxialTree::iterator _itl = finishturtle.begin(); _itl != finishturtle.end(); ++_itl)
-            interpreter.interpret(_itl);
-      interpreter.stop();
-      targetstring += finishturtle;
-  }
-  return targetstring;
+    AxialTree output;
+    if (source.empty()) return output;
+    auto initial = interpreter.init(source);
+    for (auto& module : initial) interpreter.interpret(module);
+    if (collect) output += initial;
+    interpreter.start();
+    traverseInterpretation(source, rules, depth, interpreter, collect ? &output : nullptr);
+    auto final = interpreter.finalize(source);
+    for (auto& module : final) interpreter.interpret(module);
+    interpreter.stop();
+    if (collect) output += final;
+    return output;
 }
 
-template<class Interpreter>
-void Lsystem::__gRecursiveInterpretation(AxialTree& workingstring,
-										 const RulePtrMap& ruleset,
-										 Interpreter& interpreter,
-										 size_t maxdepth,
-										 bool withid)
-{
-  ContextMaintainer c(&__context);
-  if( workingstring.empty()) return ;
-  AxialTree::iterator _itn = workingstring.begin();
-
-  AxialTree::const_iterator _it = workingstring.begin();
-  AxialTree::const_iterator _it3 = _it;
-  AxialTree::const_iterator _endit = workingstring.end();
-  size_t dist = 0;
-  if (withid)  {
-      AxialTree initturtle = interpreter.init(workingstring);
-      for(AxialTree::iterator _itl = initturtle.begin(); _itl != initturtle.end(); ++_itl)
-            interpreter.interpret(_itl);
-      interpreter.start();
-  }
-  while ( _it != _endit && !interpreter.earlyReturn() ) {
-      if ( _it->isCut() ){
-	      _it3 = _it;
-          _it = workingstring.endBracket(_it3);
-          dist = distance(_it3,_it);
-          _itn += dist;
-          if(withid)interpreter.incId(dist);
-      }
-      else{
-          AxialTree ltargetstring;
-          bool match = false;
-		  const RulePtrSet& mruleset = ruleset[_it->getClassId()];
-          for(RulePtrSet::const_iterator _it2 = mruleset.begin();
-              _it2 != mruleset.end(); _it2++){
-				  ArgList args;
-                  if((*_it2)->match(workingstring,_it,ltargetstring,_it3,args)){
-                      interpreter.parameters(args);
-                      match = (*_it2)->applyTo(ltargetstring,args);
-					  if (match) {
-						dist = distance(_it,_it3);
-						_it = _it3;
-						_itn += dist;
-						break;
-					  }
-                  }
-          }
-          if (match){
-              if(maxdepth > 1) __gRecursiveInterpretation<Interpreter>(ltargetstring,ruleset,interpreter,maxdepth-1,false);
-              else {
-                 for(AxialTree::iterator _itl = ltargetstring.begin();
-					 _itl != ltargetstring.end(); ++_itl){
-					 interpreter.interpret(_itl);
-                 }
-              }
-              if(withid)interpreter.incId(dist);
-          }
-          else {
-			  interpreter.interpret(_itn);
-			  if(withid) interpreter.incId();
-			  ++_it; ++_itn;
-          }
-      }
-  }
-  if (withid)  {
-      AxialTree finishturtle = interpreter.finalize(workingstring);
-      for(AxialTree::iterator _itl = finishturtle.begin(); _itl != finishturtle.end(); ++_itl)
-            interpreter.interpret(_itl);
-      interpreter.stop();
-  }
-}
-
-
-
-	struct TurtleInterpreter {
+struct TurtleInterpreter {
 		TurtleInterpreter(Turtle& t, boost::python::object& pyt, LsysContext& c) : turtle(t), pyturtle(pyt), context(c)  {}
 		Turtle& turtle;
         boost::python::object pyturtle;
@@ -815,8 +630,8 @@ void Lsystem::__gRecursiveInterpretation(AxialTree& workingstring,
 			}
 		}
 
-		inline void interpret(AxialTree::iterator m){
-			  m->interpret(turtle);
+		inline void interpret(ParamModule& module){
+			  module.interpret(turtle);
 		}
 		inline void incId(size_t nb = 1){
               turtle.incId(nb);
@@ -828,33 +643,7 @@ void Lsystem::__gRecursiveInterpretation(AxialTree& workingstring,
         }
 	};
 
-void
-Lsystem::__recursiveInterpretation(AxialTree& workingstring,
-				                const RulePtrMap& ruleset,
-                                Turtle& t,
-                                boost::python::object& pyturtle,
-                                size_t maxdepth)
-{
-
-
-	TurtleInterpreter i (t, pyturtle,__context);
-	__gRecursiveInterpretation<TurtleInterpreter>(workingstring,ruleset,i,maxdepth);
-}
-
-AxialTree
-Lsystem::__recursiveInterpretationString(AxialTree& workingstring,
-				                const RulePtrMap& ruleset,
-                                Turtle& t,
-                                boost::python::object& pyturtle,
-                                size_t maxdepth)
-{
-
-
-	TurtleInterpreter i (t, pyturtle,__context);
-	return __gRecursiveInterpretationString<TurtleInterpreter>(workingstring,ruleset,i,maxdepth);
-}
-
-	struct TurtleStepInterpreter {
+struct TurtleStepInterpreter {
 		TurtleStepInterpreter(PglTurtle& t, boost::python::object& pyt, LsysContext& c) : turtle(t), pyturtle(pyt), context(c), timer(c.get_animation_timestep()) {}
 
 		PglTurtle& turtle;
@@ -890,13 +679,13 @@ Lsystem::__recursiveInterpretationString(AxialTree& workingstring,
 			else { turtle.reset(); }
 		}
 
-		inline void interpret(AxialTree::iterator m){
-			 m->interpret(turtle);
+		inline void interpret(ParamModule& module){
+			 module.interpret(turtle);
 			 timer.touch();
-			 if (m->getClass() && m->getClass()->isPredefined()){
+			 if (module.getClass() && module.getClass()->isPredefined()){
 				LPY::plot(turtle.partialView());
 			 }
-			 LPY::displayMessage(m->str());
+			 LPY::displayMessage(module.str());
 			 timer.setTimeStep(context.get_animation_timestep());
 		}
 
@@ -920,79 +709,9 @@ Lsystem::__recursiveStepInterpretation(AxialTree& workingstring,
 
 
 	TurtleStepInterpreter i(t,pyturtle,__context);
-	__gRecursiveInterpretation<TurtleStepInterpreter>(workingstring,ruleset,i,maxdepth);
+    __interpretWithRules(workingstring, ruleset, i, maxdepth, false);
 }
 
-
-/*
-void
-Lsystem::__recursiveInterpretation(AxialTree& workingstring,
-				                const RulePtrMap& ruleset,
-                                Turtle& t,
-                                size_t maxdepth, bool withid)
-{
-  ContextMaintainer c(&__context);
-  if( workingstring.empty()) return ;
-  AxialTree::iterator _itn = workingstring.begin();
-  AxialTree::const_iterator _it = workingstring.begin();
-  AxialTree::const_iterator _it3 = _it;
-  AxialTree::const_iterator _endit = workingstring.end();
-  size_t dist = 0;
-  if(withid){
-      t.start();
-      t.setId(0);
-  }
-  while ( _it != _endit ) {
-      if ( _it->isCut() ){
-	  _it3 = _it;
-          _it = workingstring.endBracket(_it3);
-          _itn += distance(_it3,_it);
-      }
-      else{
-          AxialTree ltargetstring;
-          bool match = false;
-		  const RulePtrSet& mruleset = ruleset[_it->getClassId()];
-          for(RulePtrSet::const_iterator _it2 = mruleset.begin();
-              _it2 != mruleset.end(); _it2++){
-				  ArgList args;
-                  if((*_it2)->match(workingstring,_it,ltargetstring,_it3,args)){
-                      match = (*_it2)->applyTo(ltargetstring,args);
-					  if (match) {
-						dist = distance(_it,_it3);
-						_it = _it3;
-						_itn += dist;
-						break;
-					  }
-                  }
-          }
-          if (match){
-              if(maxdepth > 1) __recursiveInterpretation(ltargetstring,ruleset,t,maxdepth-1,false);
-              else {
-                 for(AxialTree::iterator _itl = ltargetstring.begin();
-					 _itl != ltargetstring.end(); ++_itl){
-					 _itl->interpret(t);
-                 }
-              }
-              if(withid)t.incId(dist);
-          }
-          else {
-			  ParamModule& m = *_itn; // const_cast<ParamModule&>(*_it);
-			  m.interpret(t);
-			  ++_it; ++_itn;
-              if(withid)t.incId();
-          }
-      }
-  }
-  if(withid){
-      t.stop();
-      if (!t.emptyStack()){
-        printf("Turtle stack size : %i\n",t.getStack().size());
-	    LsysError("Ill-formed string in interpretation: unmatched brackets");
-      }
-  }
-}
-
-*/
 
 AxialTree
 Lsystem::derive(  const AxialTree& wstring,
@@ -1193,78 +912,39 @@ Lsystem::interpret(AxialTree& wstring){
   RELEASE_RESSOURCE
 }
 
-/*
-AxialTree
-Lsystem::__homomorphism(AxialTree& wstring){
-  if ( wstring.empty() || rules_.empty() ||
-       ( __group(0).interpretation.empty() &&
-        (__group(__currentGroup).interpretation.empty()||
-         rules_.size() < __currentGroup)))return wstring;
-  AxialTree workstring;
-  bool homHasQuery = false;
-  RulePtrMap interpretation = __getRules(eInterpretation,__currentGroup,eForward,&homHasQuery);
-  if (!interpretation.empty()){
-      bool decmatching;
-      workstring = __recursiveSteps(wstring,interpretation,interpretationDepth_, decmatching);
-  }
-  return workstring;
-}
-*/
-AxialTree Lsystem::__homomorphism(AxialTree& wstring){
-    PGL::Turtle& t = __context.turtle;
-    boost::python::object pyturtle = __context.pyturtle();
-    if (pyturtle == boost::python::object()) pyturtle = boost::python::object(boost::cref(t));
-    if ( wstring.empty() )return wstring;
-    bool homHasQuery = false;
-    RulePtrMap interpretation = __getRules(eInterpretation,__currentGroup,eForward,&homHasQuery);
-    if (!interpretation.empty()){
-       return __recursiveInterpretationString(wstring,interpretation,t,pyturtle,interpretationDepth_);
+AxialTree Lsystem::__homomorphism(AxialTree& source)
+{ return __interpretWithTurtle(source, __context.turtle, __context.pyturtle(), true); }
+
+void Lsystem::__turtle_interpretation(AxialTree& source, PGL::Turtle& turtle, boost::python::object pyturtle)
+{ __interpretWithTurtle(source, turtle, std::move(pyturtle), false); }
+
+AxialTree Lsystem::__interpretWithTurtle(AxialTree& source, PGL::Turtle& turtle, boost::python::object pyturtle,
+                                       bool collect)
+{
+    if (source.empty()) return {};
+    if (pyturtle == boost::python::object()) pyturtle = boost::python::object(boost::cref(turtle));
+    const auto rules = __getRules(eInterpretation, __currentGroup, eForward);
+    if (!rules.empty()) {
+        ContextMaintainer context(&__context);
+        TurtleInterpreter interpreter(turtle, pyturtle, __context);
+        return __interpretWithRules(source, rules, interpreter, interpretationDepth_, collect);
     }
-    else {
-        t.start();
-        t.setNoId();
-        AxialTree resultstring = __context.startInterpretation(pyturtle, wstring);
-        for(AxialTree::iterator _itl = resultstring.begin(); _itl != resultstring.end(); ++_itl)
-            _itl->interpret(t);
 
-        t.setId(0);
-          LPY::turtle_do_interpretation(wstring,t);
-        resultstring += wstring;
-
-        t.setNoId();
-        AxialTree finalizeturtle = __context.endInterpretation(pyturtle, wstring);
-        resultstring += finalizeturtle;
-        for(AxialTree::iterator _itl = finalizeturtle.begin(); _itl != finalizeturtle.end(); ++_itl)
-            _itl->interpret(t);
-
-        return resultstring;
+    // Direct turtle interpretation finishes the turtle before EndInterpretation.
+    turtle.start();
+    turtle.setNoId();
+    auto initial = __context.startInterpretation(pyturtle, source);
+    for (auto& module : initial) module.interpret(turtle);
+    turtle.setId(0);
+    LPY::turtle_do_interpretation(source, turtle);
+    turtle.setNoId();
+    auto final = __context.endInterpretation(pyturtle, source);
+    if (collect) {
+        initial += source;
+        initial += final;
     }
-}
-
-void
-Lsystem::__turtle_interpretation(AxialTree& wstring, PGL::Turtle& t, boost::python::object pyturtle){
-    if (pyturtle == boost::python::object()) pyturtle = boost::python::object(boost::cref(t));
-    if ( wstring.empty() )return;
-    bool homHasQuery = false;
-    RulePtrMap interpretation = __getRules(eInterpretation,__currentGroup,eForward,&homHasQuery);
-    if (!interpretation.empty()){
-      __recursiveInterpretation(wstring,interpretation,t,pyturtle,interpretationDepth_);
-    }
-    else {
-        t.start();
-        t.setNoId();
-        AxialTree initturtle = __context.startInterpretation(pyturtle, wstring);
-        for(AxialTree::iterator _itl = initturtle.begin(); _itl != initturtle.end(); ++_itl)
-            _itl->interpret(t);
-
-        t.setId(0);
-        LPY::turtle_do_interpretation(wstring,t);
-
-        t.setNoId();
-        AxialTree finalizeturtle = __context.endInterpretation(pyturtle, wstring);
-        for(AxialTree::iterator _itl = finalizeturtle.begin(); _itl != finalizeturtle.end(); ++_itl)
-            _itl->interpret(t);
-    }
+    for (auto& module : final) module.interpret(turtle);
+    return collect ? initial : AxialTree{};
 }
 
 void

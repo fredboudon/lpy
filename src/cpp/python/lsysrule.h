@@ -171,7 +171,7 @@ private:
     void __precall_function( size_t nbargs = 0 ) const;
     void __precall_function( size_t nbargs,  const ArgList& obj ) const;
     boost::python::object __call_function( size_t nbargs,  const ArgList& obj ) const;
-    AxialTree __postcall_function( boost::python::object, bool * isApplied = NULL ) const;
+    std::optional<AxialTree> __postcall_function(boost::python::object result) const;
 
     std::shared_ptr<PglMutex> mutex;
 

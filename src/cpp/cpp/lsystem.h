@@ -8,6 +8,8 @@ LPY_BEGIN_NAMESPACE
 namespace cpp {
 
 class Lsystem : public core::Lsystem<LsysRule> {
+    using Base = core::Lsystem<LsysRule>;
+
 public:
     void addRule(LsysRule rule, eRuleType type = eProduction, std::size_t group = 0) {
         rule.setGroupId(group);
@@ -15,16 +17,25 @@ public:
     }
     void addProductionRule(LsysRule rule, std::size_t group = 0) { addRule(std::move(rule), eProduction, group); }
     void addDecompositionRule(LsysRule rule, std::size_t group = 0) { addRule(std::move(rule), eDecomposition, group); }
+    void addInterpretationRule(LsysRule rule, std::size_t group = 0) { addRule(std::move(rule), eInterpretation, group); }
+    void addSubLsystem(const Lsystem& system) { appendRules(system); }
 
-    void setGroup(std::size_t group) { group_ = group; }
-    std::size_t getGroup() const { return group_; }
-    void setDirection(eDirection direction) { direction_ = direction; }
-    eDirection getDirection() const { return direction_; }
+    LsysContext& context() { return context_; }
+    const LsysContext& context() const { return context_; }
+    void setAxiom(const ModuleString& axiom) {
+        if (context_.axiomDecompositionEnabled()) {
+            core::ContextMaintainer<LsysContext> scope(&context_);
+            setDecomposedAxiom(axiom, getGroup());
+        } else Base::setAxiom(axiom);
+    }
+    void setGroup(std::size_t group) { context_.useGroup(group); }
+    std::size_t getGroup() const { return context_.getGroup(); }
+    void setDirection(eDirection direction) { context_.setDirection(direction); }
+    eDirection getDirection() const { return context_.getDirection(); }
 
     void clear() {
         clearDerivation();
-        group_ = 0;
-        direction_ = eForward;
+        context_.clear();
     }
 
     ModuleString derive() { return derive(getAxiom(), derivationLength()); }
@@ -32,27 +43,71 @@ public:
     ModuleString derive(const ModuleString& source, std::size_t iterations) {
         ModuleString result = source;
         if (result.empty() || empty()) return result;
-        deriveSteps(result, iterations, true, false,
-                    [this](ModuleString&, std::size_t) { return IterationControl{direction_, group_}; },
-                    [](ModuleString&, std::size_t) { return true; });
+        core::ContextMaintainer<LsysContext> scope(&context_);
+        context_.enableEarlyReturn(false);
+        deriveSteps(result, iterations, context_.return_if_no_matching, false,
+                    [this](ModuleString&, std::size_t index) {
+                        context_.setIterationNb(index + 1);
+                        return IterationControl{getDirection(), getGroup()};
+                    },
+                    [this](ModuleString&, std::size_t) { return !context_.isEarlyReturnEnabled(); });
+        context_.enableEarlyReturn(false);
         return result;
     }
 
-    ModuleString decompose(const ModuleString& source) const { return decomposeString(source, group_); }
-    ModuleString partial_derivation(const ModuleString& source, std::size_t offset, std::size_t length) const {
-        return partialRewrite(source, offset, length, {direction_, group_});
+    ModuleString decompose(const ModuleString& source) const {
+        core::ContextMaintainer<LsysContext> scope(&context_);
+        return decomposeString(source, getGroup());
     }
+    ModuleString partial_derivation(const ModuleString& source, std::size_t offset, std::size_t length) const {
+        core::ContextMaintainer<LsysContext> scope(&context_);
+        return partialRewrite(source, offset, length, {getDirection(), getGroup()});
+    }
+    ModuleString interpret(const ModuleString& source) const {
+        core::ContextMaintainer<LsysContext> scope(&context_);
+        const auto rules = selectRules(eInterpretation, getGroup(), eForward);
+        if (rules.empty()) return source;
+        ModuleString working = source;
+        ModuleString output;
+        struct Interpreter {
+            void interpret(MatchModule&) const {}
+            void parameters(MatchArguments&) const {}
+            void incId(std::size_t) const {}
+            bool earlyReturn() const { return false; }
+        } interpreter;
+        traverseInterpretation(working, rules, interpretationMaxDepth(), interpreter, &output, false);
+        return output;
+    }
+
+    void setDebugger(std::shared_ptr<Debugger> debugger) { debugger_ = std::move(debugger); }
+    std::shared_ptr<Debugger> getDebugger() const { return debugger_; }
+    bool hasDebugger() const { return bool(debugger_); }
+    void clearDebugger() { debugger_.reset(); }
 
 private:
     ModuleString stepProduction(ModuleString& source, const RuleMap& rules, bool, bool& matched,
                                 eDirection direction) override {
-        auto result = rewriteRange(source, rules, 0, source.size(), direction, true, 1);
+        if (auto debugger = debugger_) {
+            const auto execute = [&](const LsysRule& rule, ModuleString& output, const Arguments& captures,
+                                     Iterator first, Iterator last, std::size_t* length, eDirection dir) {
+                try {
+                    return rule.applyTo(output, captures, length, dir) ? RuleAttempt::Applied : RuleAttempt::Declined;
+                } catch (...) {
+                    if (!debugger->error_match(first, last, output, &rule, captures)) throw;
+                    return RuleAttempt::IgnoredError;
+                }
+            };
+            auto result = debugRewrite(source, rules, direction, *debugger, execute);
+            matched = result.matched;
+            return std::move(result.output);
+        }
+        auto result = rewriteRange(source, rules, 0, source.size(), direction, true, context_.brackectMappingOptimLevel());
         matched = result.matched;
         return std::move(result.output);
     }
 
-    std::size_t group_ = 0;
-    eDirection direction_ = eForward;
+    mutable LsysContext context_;
+    std::shared_ptr<Debugger> debugger_;
 };
 
 } // namespace cpp

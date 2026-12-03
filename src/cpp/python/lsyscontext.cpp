@@ -31,14 +31,10 @@
 #include "lsyscontext.h"
 #include "lsysrule.h"
 #include "matching.h"
-#include "lpy_parser.h"
-#include "compilation.h"
-#include "tracker.h"
+#include "../lpy_parser.h"
+#include "../compilation.h"
+#include "../tracker.h"
 #include <plantgl/version.h>
-#include <stack>
-#include <QtCore/QThread>
-#include <QtCore/QMutex>
-#include <QtCore/QMutexLocker>
 
 using namespace boost::python;
 LPY_USING_NAMESPACE
@@ -52,19 +48,14 @@ const std::string LsysContext::DecompositionMaxDepthVariable("__decomposition_ma
 const std::string LsysContext::HomomorphismMaxDepthVariable("__homomorphism_max_depth__");
 
 double LsysContext::DefaultAnimationTimeStep(0.05);
-const int LsysContext::DEFAULT_OPTIMIZATION_LEVEL(1);
+const int LsysContext::DEFAULT_OPTIMIZATION_LEVEL(LPY(core::LsysContext)::DEFAULT_OPTIMIZATION_LEVEL);
 
 /*---------------------------------------------------------------------------*/
 
 static GlobalContext * GLOBAL_LSYSCONTEXT = NULL;
 
 
-static std::vector<LsysContext *> LSYSCONTEXT_STACK;
-static LsysContext * DEFAULT_LSYSCONTEXT = NULL;
-// static LsysContext * CURRENT_LSYSCONTEXT = LsysContext::globalContext();
-static LsysContext * CURRENT_LSYSCONTEXT = NULL;
-static QMutex CURRENT_LSYSCONTEXT_MUTEX;
-
+static LsysContext* DEFAULT_LSYSCONTEXT = nullptr;
 
 size_t func_nb_args(boost::python::object function) {
     const char * attrname =
@@ -79,48 +70,24 @@ size_t func_nb_args(boost::python::object function) {
     }
     catch (...) { PyErr_Clear(); return 0; }
 }
-/*
-class ContextGarbageCollector
+void LsysContext::cleanContexts()
 {
-public:
-	ContextGarbageCollector() {}
-	~ContextGarbageCollector() { 
-		printf("context garbage collector\n");
-		if (GLOBAL_LSYSCONTEXT){
-			LsysContext::cleanContexts();
-		}
-	}
-protected:
-	static ContextGarbageCollector __INSTANCE;
-};
-*/
-
-void LsysContext::cleanContexts(){
-    // VERY STRANGE: Cannot delete global and default context.
-    QMutexLocker locker(&CURRENT_LSYSCONTEXT_MUTEX);
-	if (DEFAULT_LSYSCONTEXT){
-		// delete DEFAULT_LSYSCONTEXT;
-		DEFAULT_LSYSCONTEXT = NULL;
-	}
-	if (GLOBAL_LSYSCONTEXT)
-	{
-        if(!(LSYSCONTEXT_STACK.empty() && GLOBAL_LSYSCONTEXT->isCurrent()))
-            while(!GLOBAL_LSYSCONTEXT->isCurrent()) currentContext()->done();
-        assert(LSYSCONTEXT_STACK.empty() && GLOBAL_LSYSCONTEXT->isCurrent() && "LsysContext not all done!");
-
-        // delete GLOBAL_LSYSCONTEXT;
-        GLOBAL_LSYSCONTEXT = NULL;
-	}
+    DEFAULT_LSYSCONTEXT = nullptr;
+    if (GLOBAL_LSYSCONTEXT) {
+        unwindTo(*GLOBAL_LSYSCONTEXT);
+        GLOBAL_LSYSCONTEXT->detachContext();
+        GLOBAL_LSYSCONTEXT = nullptr;
+    }
 }
 
 LsysContext *
 LsysContext::globalContext()
-{ 
+{
     return GlobalContext::get();
 }
 
 void createDefaultContext()
-{ 
+{
     if(!DEFAULT_LSYSCONTEXT){
         DEFAULT_LSYSCONTEXT = new LocalContext();
 
@@ -131,7 +98,7 @@ void createDefaultContext()
 		if (!DEFAULT_LSYSCONTEXT->hasObject("__builtins__"))
 			DEFAULT_LSYSCONTEXT->setObjectToGlobal("__builtins__", object(handle<>(borrowed( PyModule_GetDict(PyImport_AddModule("__builtin__"))))));
 
-        
+
         // import lpy
         DEFAULT_LSYSCONTEXT->compileInGlobal("from openalea.lpy import *");
         */
@@ -141,113 +108,56 @@ void createDefaultContext()
 
 LsysContext *
 LsysContext::defaultContext()
-{ 
+{
     if(!DEFAULT_LSYSCONTEXT) createDefaultContext();
-    return DEFAULT_LSYSCONTEXT; 
+    return DEFAULT_LSYSCONTEXT;
 }
 
 
-LsysContext *
-LsysContext::current()
-{ 
-    QMutexLocker locker(&CURRENT_LSYSCONTEXT_MUTEX);
-    if(!CURRENT_LSYSCONTEXT) CURRENT_LSYSCONTEXT = globalContext(); // defaultContext();
-	return CURRENT_LSYSCONTEXT; 
+LsysContext* LsysContext::current()
+{
+    auto* active = activeContext();
+    if (!active) active = installDefaultContext(*globalContext());
+    if (auto* context = dynamic_cast<LsysContext*>(active)) return context;
+    LsysError("The active L-system context belongs to the C++ backend.");
+    return nullptr;
 }
 
-void 
-LsysContext::makeCurrent() 
-{ 
-  LsysContext * previous = currentContext();
-  QMutexLocker locker(&CURRENT_LSYSCONTEXT_MUTEX);
-  if (previous == this) {
-	  LsysWarning("Multiple activation of same context!");
-  }
-  LSYSCONTEXT_STACK.push_back(previous);
-  CURRENT_LSYSCONTEXT = this;
-  previous->pushedEvent(CURRENT_LSYSCONTEXT);
-  CURRENT_LSYSCONTEXT->currentEvent();
+void LsysContext::makeCurrent()
+{
+    if (!activeContext()) installDefaultContext(*globalContext());
+    if (isCurrent()) LsysWarning("Multiple activation of same context!");
+    enterContext();
 }
 
-void 
-LsysContext::done() 
-{ 
-  if(isCurrent() && !LSYSCONTEXT_STACK.empty()){
-    QMutexLocker locker(&CURRENT_LSYSCONTEXT_MUTEX);
-	CURRENT_LSYSCONTEXT = LSYSCONTEXT_STACK.back();
-	LSYSCONTEXT_STACK.pop_back();
-	doneEvent();
-	CURRENT_LSYSCONTEXT->restoreEvent(this);
-  }
-  else if (this != DEFAULT_LSYSCONTEXT){ LsysError("Not current context trying to be done."); }
+void LsysContext::done()
+{
+    if (!leaveContext() && this != DEFAULT_LSYSCONTEXT) LsysError("Not current context trying to be done.");
 }
 
-bool 
-LsysContext::isCurrent() const 
-{ 
-  if (!CURRENT_LSYSCONTEXT) { CURRENT_LSYSCONTEXT = GLOBAL_LSYSCONTEXT; }
-  return CURRENT_LSYSCONTEXT == this; 
-}
-
+bool LsysContext::isCurrent() const { return Base::isCurrent(); }
 
 void LsysContext::currentEvent()
 {
-	for(LsysOptions::iterator it = options.begin(); it != options.end(); ++it)
-		(*it)->activateSelection();
-	for (const auto& type : __modules) ModuleClassTable::get().activate(type);
-	for(ModuleVTableList::const_iterator it = __modulesvtables.begin(); it != __modulesvtables.end(); ++it)
-		(*it)->activate();
-	for(AliasSet::const_iterator it = __aliases.begin(); it != __aliases.end(); ++it)
-	    { ModuleClassTable::get().alias(it->first,it->second); }
+    for (auto option = options.begin(); option != options.end(); ++option) (*option)->activateSelection();
+    activateModules();
+    for (const auto& attributes : __modulesvtables) attributes->activate();
+    activateAliases();
 }
 
 void LsysContext::doneEvent()
 {
-	for(AliasSet::const_iterator it = __aliases.begin(); it != __aliases.end(); ++it)
-	    { ModuleClassTable::get().remove(it->first); }
-	for(ModuleClassList::const_iterator it = __modules.begin(); it != __modules.end(); ++it)
-		(*it)->desactivate();
-	for(ModuleVTableList::const_iterator it = __modulesvtables.begin(); it != __modulesvtables.end(); ++it)
-		(*it)->desactivate();
+    deactivateAliases();
+    deactivateModules();
+    for (const auto& attributes : __modulesvtables) attributes->desactivate();
 }
 
-void LsysContext::pushedEvent(LsysContext * newEvent)
-{
-	doneEvent();
-}
+void LsysContext::pushedEvent(LsysContext*) { doneEvent(); }
+void LsysContext::restoreEvent(LsysContext*) { currentEvent(); }
 
-void LsysContext::restoreEvent(LsysContext * previousEvent)
-{
-	currentEvent();
-}
-
-/*---------------------------------------------------------------------------*/
-
-LsysContext::LsysContext():
-__direction(eForward),
-__group(0),
-__selection_always_required(false),
-__selection_requested(false),
-__warn_with_sharp_module(true),
-__axiom_decomposition_enabled(false),
-return_if_no_matching(true),
-optimizationLevel(DEFAULT_OPTIMIZATION_LEVEL),
-__animation_step(DefaultAnimationTimeStep),
-__animation_enabled(false),
-__iteration_nb(0),
-__nbargs_of_endeach(0),
-__nbargs_of_end(0),
-__nbargs_of_starteach(0),
-__nbargs_of_start(0),
-__early_return(false),
-__early_return_mutex(),
-__paramproductions(),
-__multicore(false),
-__bracketmapping_optim_level(0)
+LsysContext::LsysContext() : LsysContext(boost::python::dict())
 {
     registerLstringMatcher();
-	IncTracker(LsysContext)
-	init_options();
 }
 
 boost::python::object&
@@ -256,113 +166,56 @@ LsysContext::pyturtle() {
     return _pyturtle;
 }
 
-LsysContext::LsysContext(const LsysContext& lsys):
-  __direction(lsys.__direction),
-  __group(lsys.__group),
-  // __nproduction(lsys.__nproduction),
-  __selection_always_required(lsys.__selection_always_required),
-  __selection_requested(false),
-  __warn_with_sharp_module(lsys.__warn_with_sharp_module),
-  __axiom_decomposition_enabled(lsys.__axiom_decomposition_enabled),
-  return_if_no_matching(lsys.return_if_no_matching),
-  optimizationLevel(lsys.optimizationLevel),
-  turtle_in_interpretation(false),
-  __animation_step(lsys.__animation_step),
-  __animation_enabled(lsys.__animation_enabled),
-  __iteration_nb(0),
-  __nbargs_of_endeach(0),
-  __nbargs_of_end(0),
-  __nbargs_of_starteach(0),
-  __nbargs_of_start(0),
-  __early_return(false),
-  __early_return_mutex(),
-  __paramproductions(),
-  __multicore(false),
-  __bracketmapping_optim_level(0)
+LsysContext::LsysContext(const LsysContext& other)
+    : Base(other), turtle_in_interpretation(false), __selection_always_required(other.__selection_always_required),
+      __selection_requested(false), __warn_with_sharp_module(other.__warn_with_sharp_module),
+      __animation_step(other.__animation_step), __animation_enabled(other.__animation_enabled),
+      __nbargs_of_starteach(0), __nbargs_of_start(0), __nbargs_of_endeach(0), __nbargs_of_end(0),
+      __multicore(false)
 {
-    // __nproduction.setLocalData(new AxialTree(*lsys.__nproduction.localData()));
-	IncTracker(LsysContext)
-	init_options();
+    IncTracker(LsysContext)
+    init_options();
 }
 
-LsysContext::LsysContext(const boost::python::dict& locals):
-__direction(eForward),
-__group(0),
-__selection_always_required(false),
-__selection_requested(false),
-__warn_with_sharp_module(true),
-__axiom_decomposition_enabled(false),
-return_if_no_matching(true),
-optimizationLevel(DEFAULT_OPTIMIZATION_LEVEL),
-turtle_in_interpretation(false),
-__animation_step(DefaultAnimationTimeStep),
-__animation_enabled(false),
-__iteration_nb(0),
-__nbargs_of_endeach(0),
-__nbargs_of_end(0),
-__nbargs_of_starteach(0),
-__nbargs_of_start(0),
-__early_return(false),
-__early_return_mutex(),
-__paramproductions(),
-__locals(locals),
-__multicore(false),
-__bracketmapping_optim_level(0)
+LsysContext::LsysContext(const boost::python::dict& locals)
+    : turtle_in_interpretation(false), __locals(locals), __selection_always_required(false),
+      __selection_requested(false), __warn_with_sharp_module(true), __animation_step(DefaultAnimationTimeStep),
+      __animation_enabled(false), __nbargs_of_starteach(0), __nbargs_of_start(0), __nbargs_of_endeach(0),
+      __nbargs_of_end(0), __multicore(false)
 {
-	IncTracker(LsysContext)
-	init_options();
-}
-LsysContext& 
-LsysContext::operator=(const LsysContext& lsys)
-{
-  __direction = lsys.__direction;
-  __group = lsys.__group;
-  // __nproduction.setLocalData(lsys.__nproduction.localData());
-  // __nproduction = lsys.__nproduction;
-  __selection_always_required = lsys.__selection_always_required;
-  __selection_requested = false;
-  __warn_with_sharp_module = lsys.__warn_with_sharp_module;
-  __axiom_decomposition_enabled = lsys.__axiom_decomposition_enabled;
-  return_if_no_matching = lsys.return_if_no_matching;
-  optimizationLevel = lsys.optimizationLevel;
-  turtle_in_interpretation = lsys.turtle_in_interpretation;
-  __animation_step =lsys.__animation_step;
-  __animation_enabled =lsys.__animation_enabled;
-  __nbargs_of_endeach =lsys.__nbargs_of_endeach;
-  __nbargs_of_end =lsys.__nbargs_of_end;
-  __nbargs_of_starteach =lsys.__nbargs_of_starteach;
-  __nbargs_of_start =lsys.__nbargs_of_start;
-  __early_return = false;
-  __paramproductions = lsys.__paramproductions;
-  __bracketmapping_optim_level = lsys.__bracketmapping_optim_level;
-  return *this;
+    IncTracker(LsysContext)
+    init_options();
 }
 
-void 
-LsysContext::importContext(const LsysContext& other)
+LsysContext& LsysContext::operator=(const LsysContext& other)
 {
-	// declareModules(other.declaredModules());
-    size_t nb = __modules.size();
-
-	__modules.insert(__modules.end(),other.__modules.begin(),other.__modules.end()); 
-	__modulesvtables.insert(__modulesvtables.end(),other.__modulesvtables.begin(),other.__modulesvtables.end()); 
-
-	bool iscurrent = isCurrent();
-	for(ModuleClassList::iterator it = __modules.begin()+nb; it != __modules.end(); ++it)
-	{
-		ModuleClassTable::get().activate(*it, iscurrent);
-	}
-
-	add_pproductions(other.get_pproductions());
-	updateFromContextNamespace(other);
-
+    Base::operator=(other);
+    __selection_always_required = other.__selection_always_required;
+    __selection_requested = false;
+    __warn_with_sharp_module = other.__warn_with_sharp_module;
+    turtle_in_interpretation = other.turtle_in_interpretation;
+    __animation_step = other.__animation_step;
+    __animation_enabled = other.__animation_enabled;
+    __nbargs_of_endeach = other.__nbargs_of_endeach;
+    __nbargs_of_end = other.__nbargs_of_end;
+    __nbargs_of_starteach = other.__nbargs_of_starteach;
+    __nbargs_of_start = other.__nbargs_of_start;
+    __paramproductions = other.__paramproductions;
+    return *this;
 }
 
+void LsysContext::importContext(const LsysContext& other)
+{
+    addModules(other.declaredModules());
+    __modulesvtables.insert(__modulesvtables.end(), other.__modulesvtables.begin(), other.__modulesvtables.end());
+    add_pproductions(other.get_pproductions());
+    updateFromContextNamespace(other);
+}
 
 LsysContext::~LsysContext()
 {
-	DecTracker(LsysContext)
-	// std::cerr << "context deleted" << std::endl;
+    detachContext();
+    DecTracker(LsysContext)
 }
 
 void LsysContext::init_options()
@@ -378,7 +231,7 @@ void LsysContext::init_options()
 	option = options.add("Warning with sharp module","Set whether a warning is made when sharp symbol is met when parsing (compatibility with cpfg).","Compilation");
 	option->addValue("Disabled",this,&LsysContext::setWarnWithSharpModule,false,"Disable Warning.");
 	option->addValue("Enabled",this,&LsysContext::setWarnWithSharpModule,true,"Enable Warning.");
-	option->setDefault(1);	
+	option->setDefault(1);
 	/** compiler option */
 	option = options.add("Compiler","Specify the compiler to use","Compilation");
 	option->addValue("Python",&Compilation::setCompiler,Compilation::ePythonStr,"Use python compiler.");
@@ -418,19 +271,19 @@ void LsysContext::init_options()
 	option = options.add("Early return when no matching","Set whether the L-systems end prematurely if no matching has occured in the last iteration.","Processing");
 	option->addValue("Disabled",this,&LsysContext::setReturnIfNoMatching,false,"Disable early return.");
 	option->addValue("Enabled",this,&LsysContext::setReturnIfNoMatching,true,"Enable early return.");
-	option->setDefault(0);	
+	option->setDefault(0);
 
     option = options.add("Axiom decomposition","Set whether the axiom is immediatly decomposed.","Processing");
     option->addValue("Disabled",this,&LsysContext::enableAxiomDecomposition,false,"Disable early return.");
     option->addValue("Enabled",this,&LsysContext::enableAxiomDecomposition,true,"Enable early return.");
-    option->setDefault(0);  
+    option->setDefault(0);
 
 #if (PGL_VERSION >= 0x020B00)
     /** warn if turtle has invalid value option */
     option = options.add("Warning with Turtle inconsistency","Set whether a warning/error is raised when an invalid value is found during turtle processing.","Processing");
     option->addValue<PglTurtle,bool>("Disabled",&turtle,&PglTurtle::setWarnOnError,false,"Disable warnings/errors.");
     option->addValue<PglTurtle,bool>("Enabled",&turtle,&PglTurtle::setWarnOnError,true,"Enable warnings/errors.");
-    option->setDefault(turtle.warnOnError());   
+    option->setDefault(turtle.warnOnError());
 #endif
 
 #if (PGL_VERSION >= 0x021701)
@@ -438,17 +291,17 @@ void LsysContext::init_options()
     option = options.add("Turtle Path Optimization","Set whether the Turtle use a cache with the path.","Processing");
     option->addValue<PglTurtle,bool>("Disabled",&turtle,&PglTurtle::enablePathInfoCache,false,"Disable Cache.");
     option->addValue<PglTurtle,bool>("Enabled",&turtle,&PglTurtle::enablePathInfoCache,true,"Enable Cache.");
-    option->setDefault(turtle.pathInfoCacheEnabled());   
+    option->setDefault(turtle.pathInfoCacheEnabled());
 #endif
 
     /** warn if turtle has invalid value option */
     option = options.add("Turtle in Interpretation rules","Set whether the Turtle is given in the interpretation rules.","Processing");
     option->addValue("Disabled",this,&LsysContext::setTurtleInIntepretation,false,"Disable.");
     option->addValue("Enabled",this,&LsysContext::setTurtleInIntepretation,true,"Enable.");
-    option->setDefault(1);   
+    option->setDefault(1);
 
 
-#ifdef MULTICORE_ENABLED    
+#ifdef MULTICORE_ENABLED
     option = options.add("Multicore parallel rewriting","Set whether the string rewriting should be made on multiple cores.","Processing");
     option->addValue("Disabled",this,&LsysContext::setMulticoreProcessing,false,"Disable multicore rewriting.");
     option->addValue("Enabled",this,&LsysContext::setMulticoreProcessing,true,"Enable multicore rewriting.");
@@ -468,34 +321,31 @@ void LsysContext::init_options()
 	option->setDefault(0);
 }
 
-void 
+void
 LsysContext::clear(){
-  __direction = eForward;
-  __group = 0;
+  resetDerivationState();
   __selection_always_required = false;
   __selection_requested = false;
-  __iteration_nb = 0;
   __animation_enabled = false;
   __nbargs_of_endeach = 0;
   __nbargs_of_end = 0;
   __nbargs_of_starteach = 0;
   __nbargs_of_start = 0;
-  __modules.clear();
+  clearDeclarations();
   __modulesvtables.clear();
-  __aliases.clear();
   __paramproductions.clear();
-  __early_return = false;
+  reset_nproduction();
   clearNamespace();
   pyturtle().attr("clear_parameters")();
 }
 
 bool
 LsysContext::empty( ) const {
-  return __modules.empty(); 
+  return moduleCount() == 0;
 }
 /*---------------------------------------------------------------------------*/
 
-void 
+void
 LsysContext::declare(const std::string& modules)
 {
 	LpyParsing::ModDeclarationList moduleclasses = LpyParsing::parse_moddeclist(modules);
@@ -506,7 +356,7 @@ LsysContext::declare(const std::string& modules)
 		ModuleClassPtr mod;
 		if(!it->alias){
 			mod = ModuleClassTable::get().declare(it->name);
-			__modules.push_back(mod);
+			addModule(mod);
 			if(!it->parameters.empty()){
 				std::vector<std::string> args = LpyParsing::parse_arguments(it->parameters);
 				for(std::vector<std::string>::const_iterator itarg = args.begin(); itarg != args.end(); ++itarg){
@@ -520,17 +370,9 @@ LsysContext::declare(const std::string& modules)
 	}
 }
 
-void LsysContext::declareModules(const ModuleClassList& other) { 
-	size_t nb = __modules.size();
-	__modules.insert(__modules.end(),other.begin(),other.end()); 
-	bool iscurrent = isCurrent();
-	for(ModuleClassList::iterator it = __modules.begin()+nb; it != __modules.end(); ++it)
-	{
-		ModuleClassTable::get().activate(*it, iscurrent);
-	}
-}
+void LsysContext::declareModules(const ModuleClassList& types) { addModules(types); }
 
-void 
+void
 LsysContext::undeclare(const std::string& modules)
 {
 	LpyParsing::ModNameList moduleclasses = LpyParsing::parse_modlist(modules);
@@ -543,37 +385,27 @@ LsysContext::undeclare(const std::string& modules)
 	}
 }
 
-void 
-LsysContext::undeclare(ModuleClassPtr module)
+void LsysContext::undeclare(ModuleClassPtr module)
 {
-	ModuleClassList::iterator it = std::find(__modules.begin(),__modules.end(),module);
-	if (it == __modules.end()) LsysError("Cannot undeclare module '"+module->name+"'. Not declared in this scope.");
-	else { 
-			__modules.erase(it); 
-			if (auto attributes = std::dynamic_pointer_cast<ModuleVTable>(module->contextAttributes())) {
-                const auto entry = std::find(__modulesvtables.begin(), __modulesvtables.end(), attributes);
-                if (entry != __modulesvtables.end()) __modulesvtables.erase(entry);
-            }
-			if (isCurrent())module->desactivate(); 
-		 }
+    if (!removeModule(module)) {
+        LsysError("Cannot undeclare module '" + module->name + "'. Not declared in this scope.");
+        return;
+    }
+    if (auto attributes = std::dynamic_pointer_cast<ModuleVTable>(module->contextAttributes())) {
+        const auto entry = std::find(__modulesvtables.begin(), __modulesvtables.end(), attributes);
+        if (entry != __modulesvtables.end()) __modulesvtables.erase(entry);
+    }
+    if (isCurrent()) module->desactivate();
 }
-
 
 bool LsysContext::isDeclared(const std::string& module)
-{
-	ModuleClassPtr mod = ModuleClassTable::get().getClass(module);
-	if(!mod) return false;
-	else return isDeclared(mod);
-}
+{ return Base::isDeclared(ModuleClassTable::get().getClass(module)); }
 
 bool LsysContext::isDeclared(ModuleClassPtr module)
-{
-	ModuleClassList::iterator it = std::find(__modules.begin(),__modules.end(),module);
-	return it != __modules.end();
-}
+{ return Base::isDeclared(module); }
 
 void LsysContext::declareAlias(const std::string& alias, ModuleClassPtr module)
-{ __aliases[alias] = module; }
+{ rememberAlias(alias, module, isCurrent() && ModuleClassTable::get().find(alias) == module); }
 
 void LsysContext::setModuleScale(const std::string& modules, int scale)
 {
@@ -591,9 +423,9 @@ void LsysContext::setModuleScale(const std::string& modules, int scale)
 
 /*---------------------------------------------------------------------------*/
 
-bool 
+bool
 LsysContext::hasObject(const std::string& name) const{
-  if (__locals.has_key(name)) return true;  
+  if (__locals.has_key(name)) return true;
   return PyDict_Contains(globals(),object(name).ptr());
 }
 
@@ -606,15 +438,15 @@ LsysContext::getObject(const std::string& name, const boost::python::object& def
   return defaultvalue;
 }
 
-void 
-LsysContext::setObject(const std::string& name, 
+void
+LsysContext::setObject(const std::string& name,
 					   const boost::python::object& o)
 {
   __locals[name] = o;
 }
 
-void 
-LsysContext::setObjectToGlobals(const std::string& name, 
+void
+LsysContext::setObjectToGlobals(const std::string& name,
 							   const boost::python::object& o)
 {
   PyObject * _globals = globals();
@@ -622,13 +454,13 @@ LsysContext::setObjectToGlobals(const std::string& name,
   PyDict_SetItemString(_globals,name.c_str(),o.ptr());
 }
 
-void 
+void
 LsysContext::delObject(const std::string& name) {
   if (__locals.has_key(name)) __locals[name].del();
   else PyDict_DelItemString(globals(),name.c_str());
 }
 
-bool 
+bool
 LsysContext::copyObject(const std::string& name, LsysContext * sourceContext)
 {
 	if (!sourceContext) return false;
@@ -640,7 +472,7 @@ LsysContext::copyObject(const std::string& name, LsysContext * sourceContext)
 }
 
 
-bool 
+bool
 LsysContext::copyObjectToGlobals(const std::string& name, LsysContext * sourceContext)
 {
 	if (!sourceContext) return false;
@@ -658,7 +490,7 @@ LsysContext::updateNamespace(const boost::python::dict& d){
   PyDict_Update(locals().ptr(),d.ptr());
 }
 
-void 
+void
 LsysContext::updateFromContextNamespace(const LsysContext& other)
 {
   PyDict_Update(locals().ptr(),other.locals().ptr());
@@ -678,7 +510,7 @@ LsysContext::clearNamespace() {
 	namespaceInitialisation();
 }
 
-void 
+void
 LsysContext::namespaceInitialisation()
 {
    if (!hasObject("__builtins__")){
@@ -703,20 +535,20 @@ LsysContext::namespaceInitialisation()
 }
 
 
-std::string 
+std::string
 LsysContext::str() const {
   std::stringstream s;
-  s << "<LsysContext instance at " << this << " with " << __modules.size() << " declared modules>";
+  s << "<LsysContext instance at " << this << " with " << moduleCount() << " declared modules>";
   return s.str();
 }
 
-void 
+void
 LsysContext::compile(const std::string& code) {
   ContextMaintainer c(this);
   Compilation::compile(code,globals(),locals().ptr());
 }
 
-object 
+object
 LsysContext::compile(const std::string& name, const std::string& code) {
   if(!code.empty()){
 	  Compilation::compile(code,globals(),locals().ptr());
@@ -724,12 +556,12 @@ LsysContext::compile(const std::string& name, const std::string& code) {
   }
   return object();
 }
-object 
+object
 LsysContext::evaluate(const std::string& code) {
   ContextMaintainer c(this);
   if(!code.empty()){
 	dict local_namespace;
-	handle<> result(allow_null( 
+	handle<> result(allow_null(
 	  PyRun_String(code.c_str(),Py_eval_input,globals(),local_namespace.ptr())));
 	return object(result);
   }
@@ -737,11 +569,11 @@ LsysContext::evaluate(const std::string& code) {
 }
 
 
-object 
+object
 LsysContext::try_evaluate(const std::string& code) {
   if(!code.empty()){
 	dict local_namespace;
-	handle<> result(allow_null( 
+	handle<> result(allow_null(
 	  PyRun_String(code.c_str(),Py_eval_input,globals(),local_namespace.ptr())));
 	if(result)return object(result);
 	else {
@@ -769,7 +601,7 @@ LsysContext::readReal(const std::string& code)  {
 }
 
 
-boost::python::object 
+boost::python::object
 LsysContext::start(){
   return func("Start");
 }
@@ -779,7 +611,7 @@ LsysContext::start(AxialTree& lstring)
 { return controlMethod("Start",lstring); }
 
 
-boost::python::object 
+boost::python::object
 LsysContext::end(){
   return func("End");
 }
@@ -793,12 +625,12 @@ LsysContext::end(AxialTree& lstring, const PGL::ScenePtr& scene)
 { return controlMethod("End",lstring,scene); }
 
 
-boost::python::object  
+boost::python::object
 LsysContext::startEach(){
   return func("StartEach");
 }
 
-boost::python::object  
+boost::python::object
 LsysContext::startEach(AxialTree& lstring){
   return controlMethod("StartEach", lstring);
 }
@@ -808,7 +640,7 @@ LsysContext::postDraw(){
   func("PostDraw");
 }
 
-boost::python::object 
+boost::python::object
 LsysContext::endEach(){
   return func("EndEach");
 }
@@ -828,14 +660,7 @@ LsysContext::startInterpretation(boost::python::object pyturtle, const AxialTree
           if (nbargs == 0) func("StartInterpretation");
           else if (nbargs == 1) getObject("StartInterpretation")(pyturtle);
           else getObject("StartInterpretation")(pyturtle, workingstring);
-          AxialTree nprod = LsysContext::currentContext()->get_nproduction(); 
-          if (nprod.empty())  {
-            return AxialTree();
-          }
-          else { 
-              LsysContext::currentContext()->reset_nproduction(); // to avoid deep copy
-              return nprod;
-          }
+          return currentContext()->finishProduction(std::nullopt).value_or(AxialTree{});
     }
     return AxialTree();
 }
@@ -848,12 +673,7 @@ LsysContext::endInterpretation(boost::python::object pyturtle, const AxialTree& 
           if (nbargs == 0) func("EndInterpretation");
           else if (nbargs == 1) getObject("EndInterpretation")(pyturtle);
           else getObject("EndInterpretation")(pyturtle, workingstring);
-          AxialTree nprod = LsysContext::currentContext()->get_nproduction(); 
-          if (nprod.empty())  return AxialTree();
-          else { 
-              LsysContext::currentContext()->reset_nproduction(); // to avoid deep copy
-              return nprod;
-          }
+          return currentContext()->finishProduction(std::nullopt).value_or(AxialTree{});
     }
     return AxialTree();
 }
@@ -880,7 +700,7 @@ LsysContext::controlMethod(const std::string& name, AxialTree& lstring, const PG
 	// reference_existing_object::apply<AxialTree*>::type converter;
 	// PyObject* obj = converter( &lstring );
 	// object real_obj = object( handle<>( obj ) );
-	return getObject(name)(lstring, scene); 
+	return getObject(name)(lstring, scene);
   }
   return object();
 }
@@ -918,44 +738,44 @@ size_t LsysContext::__initialiseFrom(const std::string& lcode)
 	return std::string::npos;
 }
 
-void 
+void
 LsysContext::setStart(object func){
   setObject("Start",func);
 }
 
-void 
+void
 LsysContext::setEnd(object func){
   setObject("End",func);
   check_init_functions();
 }
 
-void 
+void
 LsysContext::setStartEach(object func){
   setObject("StartEach",func);
 }
 
-void 
+void
 LsysContext::setEndEach(object func){
   setObject("EndEach",func);
   check_init_functions();
 }
 
-void 
+void
 LsysContext::setPostDraw(object func){
   setObject("PostDraw",func);
 }
 
-void 
+void
 LsysContext::setStartInterpretation(object func){
   setObject("StartInterpretation",func);
 }
 
-void 
+void
 LsysContext::setEndInterpretation(object func){
   setObject("EndInterpretation",func);
 }
 
-boost::python::object 
+boost::python::object
 LsysContext::func(const std::string& funcname){
   ContextMaintainer c(this);
   if (hasObject(funcname))return getObject(funcname)();
@@ -963,7 +783,7 @@ LsysContext::func(const std::string& funcname){
 }
 
 
-void 
+void
 LsysContext::check_init_functions()
 {
 	if (hasObject("StartEach")) {
@@ -990,75 +810,53 @@ LsysContext::check_init_functions()
 
 
 
-void LsysContext::nproduce(const AxialTree& prod)
-{  
+LsysContext::PendingProduction& LsysContext::productionBuffer()
+{
 #ifdef PRODUCTION_PER_THREAD
-    if (!__nproduction.hasLocalData()) __nproduction.setLocalData(new AxialTree(prod));
-    else __nproduction.localData()->append(prod); 
+    if (!pendingProduction_.hasLocalData()) pendingProduction_.setLocalData(new PendingProduction());
+    return *pendingProduction_.localData();
 #else
-    __nproduction.append(prod);
+    return pendingProduction_;
 #endif
 }
 
-void LsysContext::reset_nproduction() { 
+void LsysContext::nproduce(const AxialTree& production)
+{ productionBuffer().append(production); }
+
+void LsysContext::reset_nproduction()
+{ productionBuffer().reset(); }
+
+AxialTree LsysContext::get_nproduction()
+{
 #ifdef PRODUCTION_PER_THREAD
-    if (!__nproduction.hasLocalData())  __nproduction.setLocalData(new AxialTree());
-    else __nproduction.localData()->clear();
-#else
-    __nproduction.clear();
+    if (!pendingProduction_.hasLocalData()) return AxialTree{};
 #endif
+    return productionBuffer().get();
 }
 
-AxialTree LsysContext::get_nproduction() { 
-#ifdef PRODUCTION_PER_THREAD
-    if (!__nproduction.hasLocalData()) return AxialTree();
-    return *__nproduction.localData();
-#else
-    return __nproduction;
-#endif
-}
+void LsysContext::set_nproduction(const AxialTree& production)
+{ productionBuffer().set(production); }
 
-void LsysContext::set_nproduction(const AxialTree& prod) { 
-#ifdef PRODUCTION_PER_THREAD
-    if (!__nproduction.hasLocalData()) __nproduction.setLocalData(new AxialTree(prod));
-    else *__nproduction.localData() = prod; 
-#else
-     __nproduction = prod;
-#endif
-}
+std::optional<AxialTree> LsysContext::finishProduction(std::optional<AxialTree> explicitProduction)
+{ return productionBuffer().finish(std::move(explicitProduction)); }
 
 /*---------------------------------------------------------------------------*/
 
-
-size_t LsysContext::getIterationNb()
-{
-    QReadLocker ml(&__iteration_nb_lock);
-	return __iteration_nb;
-}
-
-void LsysContext::setIterationNb(size_t val)
-{
-    QWriteLocker ml(&__iteration_nb_lock);
-    __iteration_nb = val; 
-}
-
-/*---------------------------------------------------------------------------*/
-
-double 
+double
 LsysContext::get_animation_timestep()
 {
     QReadLocker ml(&__animation_step_mutex);
     return __animation_step;
 }
 
-void 
+void
 LsysContext::set_animation_timestep(double value)
 {
     QWriteLocker ml(&__animation_step_mutex);
     __animation_step = value;
 }
 
-bool 
+bool
 LsysContext::is_animation_timestep_to_default()
 {
     QReadLocker ml(&__animation_step_mutex);
@@ -1067,64 +865,50 @@ LsysContext::is_animation_timestep_to_default()
 
 /*---------------------------------------------------------------------------*/
 
-bool 
+bool
 LsysContext::isSelectionAlwaysRequired() const
 { return __selection_always_required; }
 
-void 
+void
 LsysContext::setSelectionAlwaysRequired(bool enabled)
-{ 
+{
 	if (__selection_always_required != enabled){
-		__selection_always_required = enabled; 
+		__selection_always_required = enabled;
 		options.setSelection("Selection Always Required",(size_t)enabled);
 	}
 }
 
 /*---------------------------------------------------------------------------*/
 
-void 
+void
 LsysContext::setWarnWithSharpModule(bool enabled)
-{ 
+{
     if (__warn_with_sharp_module != enabled){
-        __warn_with_sharp_module = enabled; 
+        __warn_with_sharp_module = enabled;
         options.setSelection("Warning with sharp module",(size_t)__warn_with_sharp_module);
     }
 }
 
 /*---------------------------------------------------------------------------*/
 
-void 
+void
 LsysContext::enableAxiomDecomposition(bool enabled)
-{ 
-    if (__axiom_decomposition_enabled != enabled){
-        __axiom_decomposition_enabled = enabled; 
-        options.setSelection("Axiom decomposition",(size_t)__axiom_decomposition_enabled);
+{
+    if (axiomDecompositionEnabled() != enabled){
+        setAxiomDecomposition(enabled);
+        options.setSelection("Axiom decomposition",(size_t)enabled);
     }
 }
 
 /*---------------------------------------------------------------------------*/
 
-void LsysContext::enableEarlyReturn(bool val) 
-{ 
-    QWriteLocker ml(&__early_return_mutex);
-    __early_return = val; 
-}
-
-bool LsysContext::isEarlyReturnEnabled() 
-{ 
-    QReadLocker ml(&__early_return_mutex);
-    return __early_return; 
-}
-
-/*---------------------------------------------------------------------------*/
-
 void LsysContext::registerLstringMatcher(const LstringMatcherPtr& lstringmatcher)
-{ 
+{
     // size_t threadid = (size_t)QThread::currentThread();
-    
+
     if(!__lstringmatcher.hasLocalData()) {
         LstringMatcher ** val = new LstringMatcher *(lstringmatcher.get());
-        __lstringmatcher.setLocalData(val); 
+        __lstringmatcher.setLocalData(val);
     }
     else {
         *__lstringmatcher.localData() = lstringmatcher.get();
@@ -1134,26 +918,26 @@ void LsysContext::registerLstringMatcher(const LstringMatcherPtr& lstringmatcher
 inline bool is_a_null_ptr(LstringMatcher * lm) { return lm == NULL;}
 
 bool LsysContext::pInLeftContext(size_t pid, boost::python::dict& res)
-{ 
+{
 	if (!__lstringmatcher.hasLocalData() || is_a_null_ptr(*(__lstringmatcher.localData()))) LsysError("Cannot call InLeftContext");
 	return (*__lstringmatcher.localData())->pInLeftContext(pid, res);
 }
 
 bool LsysContext::inLeftContext(const PatternString& pattern, boost::python::dict& res)
-{ 
+{
 	if (!__lstringmatcher.hasLocalData() || is_a_null_ptr(*(__lstringmatcher.localData()))) LsysError("Cannot call inLeftContext");
 	return (*__lstringmatcher.localData())->inLeftContext(pattern, res);
 }
 
 
 bool LsysContext::pInRightContext(size_t pid, boost::python::dict& res)
-{ 
+{
 	if (!__lstringmatcher.hasLocalData() || is_a_null_ptr(*(__lstringmatcher.localData()))) LsysError("Cannot call InRightContext");
 	return (*__lstringmatcher.localData())->pInRightContext(pid, res);
 }
 
 bool LsysContext::inRightContext(const PatternString& pattern, boost::python::dict& res)
-{ 
+{
 	if (!__lstringmatcher.hasLocalData() || is_a_null_ptr(*(__lstringmatcher.localData()))) LsysError("Cannot call inRightContext");
 	return (*__lstringmatcher.localData())->inRightContext(pattern, res);
 }
@@ -1164,38 +948,18 @@ bool LsysContext::inRightContext(const PatternString& pattern, boost::python::di
 LocalContext::LocalContext(const boost::python::dict& globals):
   LsysContext(globals),
   __globals(globals)
-{ 
+{
    namespaceInitialisation();
 }
 
 LocalContext::LocalContext(const boost::python::dict& locals, const boost::python::dict& globals):
   LsysContext(locals),
   __globals(globals)
-{ 
+{
    namespaceInitialisation();
 }
 
-LocalContext::~LocalContext()
-{
-	if(isCurrent()) done();
-	if (!LSYSCONTEXT_STACK.empty()){
-		std::vector<LsysContext *>::iterator it = LSYSCONTEXT_STACK.begin();
-		for(;it!=LSYSCONTEXT_STACK.end();++it){
-			if (*it == this){
-				if(it == LSYSCONTEXT_STACK.begin()){
-					LSYSCONTEXT_STACK.erase(it);
-					it = LSYSCONTEXT_STACK.begin();
-				}
-				else {
-					std::vector<LsysContext *>::iterator it2 = it+1;
-					LSYSCONTEXT_STACK.erase(it);
-					it = it2;
-				}
-			}
-		}
-	}
-}
-
+LocalContext::~LocalContext() { detachContext(); }
 
 void
 LocalContext::clearNamespace() {
@@ -1204,8 +968,8 @@ LocalContext::clearNamespace() {
 }
 
 
-PyObject * 
-LocalContext::globals() const 
+PyObject *
+LocalContext::globals() const
 { return __globals.ptr(); }
 
 /*---------------------------------------------------------------------------*/
@@ -1218,7 +982,7 @@ GlobalContext::GlobalContext():
 GlobalContext * GlobalContext::get()
 {
     if(!GLOBAL_LSYSCONTEXT)  GLOBAL_LSYSCONTEXT = new GlobalContext();
-    return GLOBAL_LSYSCONTEXT;    
+    return GLOBAL_LSYSCONTEXT;
 }
 
 void GlobalContext::cleanup()
@@ -1228,14 +992,12 @@ void GlobalContext::cleanup()
 
 GlobalContext::~GlobalContext()
 {
-	if(!(LSYSCONTEXT_STACK.empty() && isCurrent()))
-		while(!isCurrent()) currentContext()->done();
-	assert(LSYSCONTEXT_STACK.empty() && isCurrent() && "LsysContext not all done!");
+    unwindTo(*this);
+    detachContext();
 }
 
-
-PyObject * 
-GlobalContext::globals()  const 
+PyObject *
+GlobalContext::globals()  const
 { return __globals.ptr(); }
 
 
@@ -1246,7 +1008,7 @@ boost::python::object bprepr(boost::python::object obj)
     return boost::python::object(boost::python::handle<>(PyObject_Repr(obj.ptr())));
 }
 
-boost::python::object 
+boost::python::object
 GlobalContext::getFunctionRepr() {
 	if(__reprFunc == boost::python::object()){
 		__reprFunc =  boost::python::make_function(bprepr);
@@ -1259,5 +1021,3 @@ GlobalContext::clearNamespace() {
   __locals.clear();
 }
 /*---------------------------------------------------------------------------*/
-
-  

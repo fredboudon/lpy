@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #pragma once
 
-#include "matching.h"
+#include "lsyscontext.h"
 #include "../core/lsysrule.h"
 #include <functional>
 
@@ -63,7 +63,10 @@ private:
         const MatchArguments empty;
         const auto& captures = arguments ? *arguments : empty;
         if (captures.size() != nbParameters()) throw std::invalid_argument("Incorrect number of rule arguments");
-        return body_(captures);
+        auto* context = LsysContext::current();
+        if (!context) return body_(captures);
+        context->reset_nproduction();
+        return context->finishProduction(body_(captures));
     }
 
     Body body_;

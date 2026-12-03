@@ -112,6 +112,60 @@ void enforce_partial_bounds_and_forward_cut()
     assert((system.derive(branch, 1) == ModuleString{MatchModule("SysA"), MatchModule("["),
                                                    MatchModule("]"), MatchModule("SysC")}));
 }
+
+void share_metadata_and_interpretation()
+{
+    Lsystem system;
+    system.setFilename("examples/native.model.lcpp");
+    assert(system.getFilename() == "examples/native.model.lcpp");
+    assert(system.getShortFilename() == "native.model.lcpp");
+    system.setAxiom({numbered("SysInput", 3)});
+    system.addInterpretationRule(rename("SysInput", "SysIntermediate"));
+    system.addInterpretationRule(rename("SysIntermediate", "SysDrawing"));
+    assert(system.nbInterpretationRules(0) == 2 && system.interpretationRule(0, 0).predecessor().size() == 1);
+    assert(system.nbProductionRules(0) == 0 && system.nbDecompositionRules(1) == 0);
+    system.setInterpretationMaxDepth(2);
+    assert((system.interpret(system.getAxiom()) == ModuleString{numbered("SysDrawing", 3)}));
+    const ModuleString branch{MatchModule("["), numbered("SysInput", 3), MatchModule("%"), numbered("SysInput", 7),
+                              MatchModule("]")};
+    assert((system.interpret(branch) == ModuleString{MatchModule("["), numbered("SysDrawing", 3), MatchModule("]")}));
+}
+
+void debug_using_stable_positions()
+{
+    struct Probe : Lsystem::Debugger {
+        using Iterator = ModuleString::const_iterator;
+        std::vector<std::size_t> matched;
+        std::size_t failures = 0;
+        void total_match(Iterator first, Iterator last, const ModuleString&, std::size_t length,
+                         const LsysRule*, MatchArguments) override {
+            assert(sourcePosition(last) == sourcePosition(first) + 1 && length == 1);
+            matched.push_back(sourcePosition(first));
+        }
+        bool error_match(Iterator, Iterator, const ModuleString&, const LsysRule*, MatchArguments) override {
+            assert(std::current_exception());
+            ++failures;
+            return true;
+        }
+    };
+
+    Lsystem system;
+    system.setAxiom({numbered("DbgA", 1), numbered("DbgA", 2)});
+    system.addProductionRule(LsysRule({capture("DbgA", "value")}, [](const MatchArguments&) -> ModuleString {
+        throw std::runtime_error("rule declined through an exception");
+    }));
+    system.addProductionRule(rename("DbgA", "DbgB"));
+    auto debugger = std::make_shared<Probe>();
+    debugger->alwaysStop = false;
+    debugger->insertLstringBreakPointAt(1);
+    system.setDebugger(debugger);
+    for (const auto direction : {LPY(eForward), LPY(eBackward)}) {
+        system.setDirection(direction);
+        assert((system.derive(1) == ModuleString{numbered("DbgB", 1), numbered("DbgB", 2)}));
+    }
+    assert((debugger->matched == std::vector<std::size_t>{1, 1}));
+    assert(debugger->failures == 4);
+}
 } // namespace
 
 int main()
@@ -121,4 +175,6 @@ int main()
     prioritize_group_and_fall_back_after_decline();
     derive_with_new_contexts();
     enforce_partial_bounds_and_forward_cut();
+    share_metadata_and_interpretation();
+    debug_using_stable_positions();
 }

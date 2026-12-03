@@ -4,6 +4,7 @@
 #include "lsysrule.h"
 #include "rulemap.h"
 #include "axialtree_manip.h"
+#include "debugger.h"
 
 LPY_BEGIN_NAMESPACE
 namespace core {
@@ -22,11 +23,15 @@ public:
     using Arguments = typename Rule::Arguments;
     using RuleSet = std::vector<Rule>;
     using RuleMap = RulePtrMap<Rule>;
+    using Debugger = core::Debugger<Rule>;
 
     virtual ~Lsystem() = default;
 
     const String& getAxiom() const { return axiom_; }
     void setAxiom(const String& axiom) { axiom_ = axiom; }
+    virtual void setFilename(const std::string& path) { filename_ = path; }
+    virtual std::string getFilename() const { return filename_; }
+    std::string getShortFilename() const { return shortFilename(getFilename()); }
     std::size_t derivationLength() const { return derivationLength_; }
     void setDerivationLength(std::size_t length) { derivationLength_ = length; }
     std::size_t decompositionMaxDepth() const { return decompositionDepth_; }
@@ -38,6 +43,18 @@ public:
     std::size_t nbGroups() const { return rules_.size(); }
     std::size_t nbRules(eRuleType type, std::size_t group) const {
         return group < rules_.size() ? rules_[group].getGroup(type).size() : 0;
+    }
+    std::size_t nbProductionRules(std::size_t group) const { return nbRules(eProduction, group); }
+    std::size_t nbDecompositionRules(std::size_t group) const { return nbRules(eDecomposition, group); }
+    std::size_t nbInterpretationRules(std::size_t group) const { return nbRules(eInterpretation, group); }
+    const Rule& productionRule(std::size_t index, std::size_t group) const {
+        return rules_.at(group).production.at(index);
+    }
+    const Rule& decompositionRule(std::size_t index, std::size_t group) const {
+        return rules_.at(group).decomposition.at(index);
+    }
+    const Rule& interpretationRule(std::size_t index, std::size_t group) const {
+        return rules_.at(group).interpretation.at(index);
     }
     std::size_t nbTotalRules() const {
         std::size_t count = 0;
@@ -105,6 +122,20 @@ public:
 protected:
     Lsystem() = default;
 
+    static std::string shortFilename(const std::string& path) {
+#ifdef _WIN32
+        const auto separator = path.find_last_of("/\\");
+#else
+        const auto separator = path.find_last_of('/');
+#endif
+        return separator == std::string::npos ? path : path.substr(separator + 1);
+    }
+
+    static std::string sourceModuleName(const std::string& path) {
+        const auto name = shortFilename(path);
+        return name.substr(0, name.find('.'));
+    }
+
     struct RuleGroup {
         const RuleSet& getGroup(eRuleType type) const {
             switch (type) {
@@ -137,6 +168,7 @@ protected:
 
     void clearDerivation() {
         axiom_.clear();
+        filename_.clear();
         rules_.clear();
         derivationLength_ = decompositionDepth_ = interpretationDepth_ = 1;
         ++ruleRevision_;
@@ -145,6 +177,24 @@ protected:
     RuleGroup& ensureGroup(std::size_t group) {
         if (group >= rules_.size()) rules_.resize(group + 1);
         return rules_[group];
+    }
+
+    void appendRules(const Lsystem& system) {
+        const auto append = [&](const RuleGroupList& groups) {
+            for (std::size_t index = 0; index < groups.size(); ++index) {
+                auto& target = ensureGroup(index);
+                for (auto type : {eProduction, eDecomposition, eInterpretation}) {
+                    auto& rules = target.getGroup(type);
+                    const auto& imported = groups[index].getGroup(type);
+                    rules.insert(rules.end(), imported.begin(), imported.end());
+                }
+            }
+        };
+        if (&system == this) {
+            const auto snapshot = rules_;
+            append(snapshot);
+        } else append(system.rules_);
+        ++ruleRevision_;
     }
 
     template<class Value>
@@ -202,6 +252,78 @@ protected:
         return rules.empty() ? source : recursiveStep(source, rules, decompositionDepth_).output;
     }
 
+    void setDecomposedAxiom(const String& axiom, std::size_t group) {
+        axiom_ = decomposeString(axiom, group);
+    }
+
+    template<class Interpreter>
+    static void traverseInterpretation(String& source, const RuleMap& rules, std::size_t depth,
+                                       Interpreter& interpreter, String* output, bool withId = true) {
+        auto current = source.begin();
+        const auto end = static_cast<const String&>(source).end();
+        for (; current != end && !interpreter.earlyReturn();) {
+            if (current->isCut()) {
+                const auto skipped = std::distance(Iterator(current), endBracket(Iterator(current), end, false));
+                current += skipped;
+                if (withId) interpreter.incId(skipped);
+                continue;
+            }
+            String production;
+            Iterator next = current;
+            const auto apply = [&](const Rule& rule, String& destination, Arguments& arguments,
+                                   Iterator, Iterator, eDirection direction) {
+                interpreter.parameters(arguments);
+                return rule.applyTo(destination, arguments, nullptr, direction);
+            };
+            const Iterator position = current;
+            if (rewriteAt(source, rules, production, position, next, nullptr, eForward,
+                          [&](Iterator candidate) { return candidate > position && candidate <= end; }, apply)) {
+                if (depth > 1) traverseInterpretation(production, rules, depth - 1, interpreter, output, false);
+                else {
+                    for (auto& module : production) interpreter.interpret(module);
+                    if (output) Backend::insert_production(*output, production, eForward);
+                }
+                const auto consumed = std::distance(position, next);
+                current += consumed;
+                if (withId) interpreter.incId(consumed);
+            } else {
+                interpreter.interpret(*current);
+                if (withId) interpreter.incId(1);
+                if (output) Backend::insert_module(*output, *current, eForward);
+                ++current;
+            }
+        }
+    }
+
+    enum class RuleAttempt { Applied, Declined, IgnoredError };
+
+    template<class Execute>
+    static RewriteResult debugRewrite(const String& source, const RuleMap& rules, eDirection direction,
+                                      Debugger& debugger, Execute execute) {
+        if (source.empty()) return {source, false};
+        const typename Debugger::StepScope active(debugger, source);
+        debugger.begin(source, direction);
+        const auto apply = [&](const Rule& rule, String& destination, const Arguments& captures,
+                               Iterator position, Iterator next, eDirection dir) {
+            const auto first = dir == eForward ? position : next == source.end() ? source.begin() : std::next(next);
+            const auto last = dir == eForward ? next : std::next(position);
+            std::size_t length = 0;
+            const auto attempt = execute(rule, destination, captures, first, last, &length, dir);
+            if (attempt != RuleAttempt::IgnoredError && debugger.shouldStop(first, last, &rule)) {
+                if (attempt == RuleAttempt::Applied)
+                    debugger.total_match(first, last, destination, length, &rule, captures);
+                else debugger.partial_match(first, last, destination, &rule, captures);
+            }
+            return attempt == RuleAttempt::Applied;
+        };
+        const auto identity = [&](Iterator position, const String& destination) {
+            if (debugger.shouldStop(position)) debugger.identity(position, destination);
+        };
+        auto result = rewriteRange(source, rules, 0, source.size(), direction, true, 1, apply, identity);
+        debugger.end(result.output);
+        return result;
+    }
+
     String partialRewrite(const String& source, std::size_t offset, std::size_t length,
                           IterationControl state) const {
         const auto production = selectRules(eProduction, state.group, state.direction);
@@ -257,6 +379,8 @@ protected:
     std::size_t ruleRevision_ = 0;
 
 private:
+    std::string filename_;
+
     template<class Accept, class Apply>
     static bool rewriteAt(const String& source, const RuleMap& rules, String& destination, Iterator current,
                           Iterator& next, IteratorMap* map, eDirection direction, Accept accept, Apply apply) {

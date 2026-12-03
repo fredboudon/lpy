@@ -56,14 +56,6 @@ public:
   /** clear */
   void clear();
 
-  /** rules nb query */
-  bool empty() const;
-  size_t nbProductionRules( size_t group ) const;
-  size_t nbDecompositionRules( size_t group ) const ;
-  size_t nbInterpretationRules( size_t group ) const;
-  size_t nbTotalRules( ) const;
-  size_t nbGroups( ) const;
-
   /** print */
   std::string str() const ;
   inline const char * c_str() const { return str().c_str(); }
@@ -74,9 +66,8 @@ public:
   void compile();
 
   /** Filename */
-  void setFilename( const std::string& filename );
-  std::string getFilename( ) const ;
-  std::string getShortFilename( ) const ;
+  void setFilename(const std::string& filename) override;
+  std::string getFilename() const override;
 
   /** build from file/string */
   void read( const std::string& filename,
@@ -105,17 +96,8 @@ public:
   { addInterpretationRule( rule, group, ConsiderFilterPtr() ); }
   void addInterpretationRule( const std::string& rule, size_t group, const ConsiderFilterPtr filter);
 
-  /** get rules */
-  inline const LsysRule& productionRule( size_t i, size_t group) const
-  { return rules_[group].production[i]; }
-  inline const LsysRule& decompositionRule( size_t i, size_t group) const
-  { return rules_[group].decomposition[i]; }
-  inline const LsysRule& interpretationRule( size_t i, size_t group) const
-  { return rules_[group].interpretation[i]; }
-
-  /** Axiom */
-  void setAxiom( const AxialTree& axiom );
-  const AxialTree& getAxiom( ) const ;
+  /** Axiom setter with resource locking. */
+  void setAxiom(const AxialTree& axiom);
 
   /** Plot and interpret */
   void plot( AxialTree& workstring, bool checkLastComputedScene =  false);
@@ -200,115 +182,41 @@ public:
    void addSubLsystem(const std::string& lfile);
    void addSubLsystem(const Lsystem& sublsystem);
 
-   class LPY_API Debugger : public PGL_NAMESPACE_NAME::RefCountObject {
+   class LPY_API Debugger : public PGL_NAMESPACE_NAME::RefCountObject, public core::Debugger<LsysRule> {
+       using DebugBase = core::Debugger<LsysRule>;
+
    public:
-	   Debugger() : alwaysStop(true) { }
-	   virtual ~Debugger() ;
+       ~Debugger() override;
+       using DebugBase::insertLstringBreakPointAt;
+       using DebugBase::removeLstringBreakPointAt;
+       using DebugBase::hasLstringBreakPointAt;
 
-	   virtual void begin(const AxialTree& src, eDirection) { }
-	   virtual void end(const AxialTree& result) { }
-	   virtual void total_match( AxialTree::const_iterator match_beg,
-							     AxialTree::const_iterator match_end,
-							     const AxialTree& dest, size_t prodlength,
-							     const LsysRule *,
-							     const ArgList) { }
-
-	   virtual void partial_match(AxialTree::const_iterator match_beg,
-								  AxialTree::const_iterator match_end,
-								  const AxialTree& dest, const LsysRule *,
-								  const ArgList) { }
-
-	   virtual bool error_match(AxialTree::const_iterator match_beg,
-								AxialTree::const_iterator match_end,
-								const AxialTree& dest, const LsysRule *,
-								const ArgList) { return false; }
-
-	   virtual void identity(AxialTree::const_iterator match_pos,
-							 const AxialTree& dest) { }
-
-	   virtual bool shouldStop(AxialTree::const_iterator match_beg,
-							   AxialTree::const_iterator match_end,
-							   const LsysRule * rule) const
-	   { if (alwaysStop) return true;
-		 else return codeHasBreakPointAt(rule) ||
-			         lstringHasBreakPointAt(match_beg,match_end); }
-
-	   virtual bool shouldStop(AxialTree::const_iterator match) const
-	   { if (alwaysStop) return true;
-		 else return lstringHasBreakPointAt(match); }
-
-	   inline bool codeHasBreakPointAt(const LsysRule * rule) const {
-		   for(LineBreakSet::const_iterator it = linebreaks.begin(); it != linebreaks.end(); ++it){
-			   int l = *it - rule->lineno;
-			   if(l >= 0 && l < rule->getCodeLength()) return true;
-		   }
-		   return false;
-	   }
-
-	   inline bool lstringHasBreakPointAt(AxialTree::const_iterator match_beg,
-										  AxialTree::const_iterator match_end) const
-	   {
-		   for(LstringBreakSet::const_iterator it = lstringbreaks.begin(); it != lstringbreaks.end(); ++it){
-			   for(AxialTree::const_iterator it2 = match_beg; it2 !=  match_end; ++it2)
-				   if(*it == it2) return true;
-		   }
-		   return false;
-	   }
-
-	   inline bool lstringHasBreakPointAt(AxialTree::const_iterator match) const
-	   {
-		   for(LstringBreakSet::const_iterator it = lstringbreaks.begin(); it != lstringbreaks.end(); ++it){
-				   if(*it == match) return true;
-		   }
-		   return false;
-	   }
-
-	   inline void insertCodeBreakPointAt(uint32_t breakpoint)
-	   { linebreaks.push_back(breakpoint); }
-
-	   inline void removeCodeBreakPointAt(uint32_t breakpoint)
-	   {
-		   LineBreakSet::iterator it =  std::find(linebreaks.begin(),linebreaks.end(),breakpoint);
-		   if (it == linebreaks.end())LsysError("Cannot remove code break point.");
-		   else linebreaks.erase(it);
-	   }
-	   inline bool hasCodeBreakPointAt(uint32_t breakpoint) const
-	   {
-		   LineBreakSet::const_iterator it = std::find(linebreaks.begin(),linebreaks.end(),breakpoint);
-		   return it != linebreaks.end();
-	   }
-
-	   inline void insertLstringBreakPointAt(AxialTree::const_iterator breakpoint) { lstringbreaks.push_back(breakpoint); }
-	   inline void removeLstringBreakPointAt(AxialTree::const_iterator breakpoint) {
-		   LstringBreakSet::iterator it = std::find(lstringbreaks.begin(),lstringbreaks.end(),breakpoint);
-		   if (it == lstringbreaks.end())LsysError("Cannot remove lstring break point.");
-		   else lstringbreaks.erase(it);
-
-	   }
-	   inline bool hasLstringBreakPointAt(AxialTree::const_iterator breakpoint) const
-	   {
-		   LstringBreakSet::const_iterator it = std::find(lstringbreaks.begin(),lstringbreaks.end(),breakpoint);
-		   return it != lstringbreaks.end();
-	   }
-
-	   inline void clearBreakPoints()
-	   { clearCodeBreakPoints();clearLstringBreakPoints(); }
-	   inline void clearCodeBreakPoints() { linebreaks.clear(); }
-	   inline void clearLstringBreakPoints() { lstringbreaks.clear(); }
-
-
-	   bool alwaysStop;
-	   typedef std::vector<uint32_t> LineBreakSet;
-	   LineBreakSet linebreaks;
-	   typedef std::vector<AxialTree::const_iterator> LstringBreakSet;
-	   LstringBreakSet lstringbreaks;
+       bool codeHasBreakPointAt(const LsysRule* rule) const override {
+           return lineBreaksIn(rule->lineno, rule->getCodeLength());
+       }
+       void removeCodeBreakPointAt(uint32_t line) {
+           if (!DebugBase::removeCodeBreakPointAt(line)) LsysError("Cannot remove code break point.");
+       }
+       void insertLstringBreakPointAt(AxialTree::const_iterator position)
+       { DebugBase::insertLstringBreakPointAt(sourcePosition(position)); }
+       void removeLstringBreakPointAt(AxialTree::const_iterator position) {
+           if (!DebugBase::removeLstringBreakPointAt(sourcePosition(position))) LsysError("Cannot remove lstring break point.");
+       }
+       bool hasLstringBreakPointAt(AxialTree::const_iterator position) const
+       { return DebugBase::hasLstringBreakPointAt(sourcePosition(position)); }
+       using DebugBase::lstringHasBreakPointAt;
+       bool lstringHasBreakPointAt(AxialTree::const_iterator position) const
+       { return hasLstringBreakPointAt(position); }
    };
    typedef RCPtr<Debugger> DebuggerPtr;
 
-   inline void setDebugger(DebuggerPtr debugger) { __debugger = debugger; }
+   void setDebugger(DebuggerPtr debugger, boost::python::object owner = {}) {
+       __debugger = debugger;
+       debuggerOwner_ = std::move(owner);
+   }
    inline DebuggerPtr getDebugger() const { return __debugger; }
    inline bool hasDebugger() const { return is_valid_ptr(__debugger); }
-   inline void clearDebugger() { __debugger = DebuggerPtr(); }
+   void clearDebugger() { setDebugger(DebuggerPtr()); }
 
    pgl_hash_map_string<std::string> get_rule_fonction_table() const;
 
@@ -356,18 +264,6 @@ protected:
 				            const RulePtrMap& ruleset,
                             size_t maxdepth, bool& matching);
 
- void __recursiveInterpretation(AxialTree& workingstring,
-				                const RulePtrMap& ruleset,
-                                PGL::Turtle& turtle,
-                                boost::python::object& pyturtle,
-                                size_t maxdepth);
-
- AxialTree __recursiveInterpretationString(AxialTree& workingstring,
-				                const RulePtrMap& ruleset,
-                                PGL::Turtle& turtle,
-                                boost::python::object& pyturtle,
-                                size_t maxdepth);
-
  void __recursiveStepInterpretation(AxialTree& workingstring,
 				                const RulePtrMap& ruleset,
                                 PGL::PglTurtle& turtle,
@@ -375,18 +271,10 @@ protected:
                                 size_t maxdepth);
 
  template<class Interpreter>
- void __gRecursiveInterpretation(AxialTree& workingstring,
-				                const RulePtrMap& ruleset,
-                                Interpreter& interpreter,
-                                size_t maxdepth,
-								bool withid = true);
-
-template<class Interpreter>
-AxialTree __gRecursiveInterpretationString(AxialTree& workingstring,
-				                const RulePtrMap& ruleset,
-                                Interpreter& interpreter,
-                                size_t maxdepth,
-								bool withid = true);
+ AxialTree __interpretWithRules(AxialTree& source, const RulePtrMap& rules, Interpreter& interpreter,
+                               size_t depth, bool collect);
+ AxialTree __interpretWithTurtle(AxialTree& source, PGL::Turtle& turtle, boost::python::object pyturtle,
+                                bool collect);
 
  RulePtrMap __getRules(eRuleType type, size_t group, eDirection direction, bool * hasQuery = NULL);
 
@@ -401,6 +289,7 @@ AxialTree __gRecursiveInterpretationString(AxialTree& workingstring,
   const RuleGroup& __group(size_t group) const;
 
   DebuggerPtr __debugger;
+  boost::python::object debuggerOwner_;
   AxialTree stepProduction(AxialTree& source, const RulePtrMap& production, bool query, bool& matched,
                           eDirection direction) override;
 

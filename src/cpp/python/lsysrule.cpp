@@ -202,42 +202,12 @@ void LsysRule::__precall_function( size_t nbargs, const ArgList& args ) const
 }
 
 
-AxialTree LsysRule::__postcall_function( boost::python::object res, bool * isApplied ) const
+std::optional<AxialTree> LsysRule::__postcall_function(boost::python::object result) const
 {
-  if (res == object())
-  {
-      // no production. look for nproduction
-      AxialTree nprod = LsysContext::currentContext()->get_nproduction();
-	  if (nprod.empty()) {
-		  if(isApplied != NULL) *isApplied = false;
-		  return AxialTree();
-	  }
-      else {
-		  if(isApplied != NULL) *isApplied = true;
-          LsysContext::currentContext()->reset_nproduction(); // to avoid deep copy
-          return nprod;
-      }
-  }
-  else {
-	 if(isApplied != NULL) *isApplied = true;
-      // production. add nproduction if needed
-      AxialTree nprod = LsysContext::currentContext()->get_nproduction();
-      AxialTree pres = AxialTree(extract<boost::python::list>(res));
-      if (!nprod.empty()){
-          LsysContext::currentContext()->reset_nproduction(); //  to avoid deep copy
-          nprod += pres;
-          return nprod;
-      }
-      else return pres;
-  }
+    std::optional<AxialTree> explicitProduction;
+    if (result != object()) explicitProduction.emplace(extract<boost::python::list>(result)());
+    return LsysContext::currentContext()->finishProduction(std::move(explicitProduction));
 }
-
-
-//#if BOOST_VERSION < 103400
-//#warning Redefine len on a boost python object
-//inline size_t len( const object& obj ) { return extract<size_t>(obj.attr("__len__")()); }
-
-//#endif
 
 #include "../execution.h"
 
@@ -290,10 +260,7 @@ std::optional<AxialTree> LsysRule::execute(const ArgList* arguments) const
         __precall_function();
         result = __function();
     }
-    bool applied = false;
-    auto production = __postcall_function(result, &applied);
-    if (!applied) return std::nullopt;
-    return production;
+    return __postcall_function(result);
 }
 
 void LsysRule::parseParameters()

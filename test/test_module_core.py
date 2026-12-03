@@ -128,3 +128,34 @@ def test_partial_derivation_keeps_predecessors_within_the_requested_range():
         assert str(system.partial_derivation(system.axiom, 1, 1)) == "B"
         assert str(system.partial_derivation(system.axiom, 0, 2)) == "C"
         assert not system.partial_derivation(system.axiom, 99, 1)
+
+
+def test_nested_python_contexts_restore_aliases_in_the_common_registry():
+    outer = Lsystem()
+    outer.setCode("module ScopeOuter\nmodule ScopeAlias=ScopeOuter\nAxiom: ScopeAlias\n")
+    inner = Lsystem()
+    inner.setCode("module ScopeInner\nmodule ScopeAlias=ScopeInner\nAxiom: ScopeAlias\n")
+    table = ModuleClassTable.get()
+    outer.context().makeCurrent()
+    try:
+        assert table.find("ScopeAlias").name == "ScopeOuter"
+        inner.context().makeCurrent()
+        try:
+            assert table.find("ScopeAlias").name == "ScopeInner"
+        finally:
+            inner.context().done()
+        assert table.find("ScopeAlias").name == "ScopeOuter"
+    finally:
+        outer.context().done()
+    assert table.find("ScopeAlias") is None
+
+
+def test_system_filename_uses_the_python_namespace_and_common_basename():
+    system = Lsystem()
+    system.filename = "runs/plante.été.lpy"
+    assert system.filename == "runs/plante.été.lpy"
+    assert system.context()["__name__"] == "plante"
+    system.context()["__file__"] = "second.lpy"
+    assert system.filename == "second.lpy"
+    system.clear()
+    assert system.filename == ""

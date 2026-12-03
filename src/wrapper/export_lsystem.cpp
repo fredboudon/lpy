@@ -89,8 +89,11 @@ object lsys_setCode(Lsystem * lsys, const std::string& code,
 }
 
 
-void py_set_debugger(Lsystem * lsys, Lsystem::Debugger * debugger)
-{ return lsys->setDebugger(Lsystem::DebuggerPtr(debugger)); }
+void py_set_debugger(Lsystem* lsys, const bp::object& owner)
+{
+    if (owner.is_none()) lsys->clearDebugger();
+    else lsys->setDebugger(Lsystem::DebuggerPtr(bp::extract<Lsystem::Debugger*>(owner)()), owner);
+}
 
 object py_get_rule_fonction_table(const Lsystem * lsys)
 {
