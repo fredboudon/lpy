@@ -12,6 +12,13 @@
 LPY_BEGIN_NAMESPACE
 namespace core {
 
+inline constexpr bool is_lower_scale(int scale1, int scale2) { return scale1 < scale2; }
+inline constexpr bool is_eq_scale(int scale1, int scale2)    { return scale1 == scale2; }
+inline constexpr bool is_neq_scale(int scale1, int scale2)    { return scale1 != scale2; }
+inline constexpr bool is_upper_scale(int scale1, int scale2) { return scale1 > scale2; }
+inline constexpr int up_scale(int scale1) { return scale1 + 1; }
+inline constexpr int down_scale(int scale1) { return scale1 - 1; }
+
 class Module {
 public:
     Module() : Module(ModuleClassTable::get().getClass("")) {}
@@ -118,4 +125,12 @@ private:
 };
 
 } // namespace core
+
+using core::is_lower_scale;
+using core::is_eq_scale;
+using core::is_neq_scale;
+using core::is_upper_scale;
+using core::up_scale;
+using core::down_scale;
+
 LPY_END_NAMESPACE
