@@ -508,3 +508,90 @@ endlsystem
         cpp_system.read(str(invalid_model))
     axiom = cpp_system.axiom
     assert axiom[0].getParameter("weight") == 5
+
+
+def test_module_aliases_share_classes_across_backends_and_follow_contexts(tmp_path):
+    source = """\
+module SharedAliasStem(length, weight), StemTip = SharedAliasStem, StemEnd = StemTip
+module SharedAliasYield(total), YieldTip = SharedAliasYield
+module SharedDraw = F
+Axiom: StemEnd(2, 5)
+derivation length: 1
+production:
+StemTip(length, weight):
+    produce YieldTip(length + weight)
+endlsystem
+"""
+    lpy_model = tmp_path / "aliases.lpy"
+    lcpp_model = tmp_path / "aliases.lcpp"
+    lpy_model.write_text(source)
+    lcpp_model.write_text(source)
+    python_system = lpy.Lsystem(str(lpy_model))
+    python_context = python_system.context()
+    table = ModuleClassTable.get()
+    assert table.find("StemTip") is None
+
+    python_context.makeCurrent()
+    try:
+        stem = table.find("SharedAliasStem")
+        cpp_system = LsystemCpp(str(lcpp_model))
+        cpp_context = cpp_system.context()
+        cpp_context.makeCurrent()
+        try:
+            assert table.find("StemTip").id == table.find("StemEnd").id == stem.id
+            assert table.find("SharedDraw").id == table.find("F").id
+            assert stem.parameterNames == ["length", "weight"]
+            axiom = cpp_system.axiom
+            assert axiom[0].name == "SharedAliasStem"
+            assert axiom[0].getParameter("weight") == 5
+            cpp_result = cpp_system.derive()
+            assert cpp_result[0].mclass.id == table.find("YieldTip").id
+            assert cpp_result[0].getParameter("total") == 7
+        finally:
+            cpp_context.done()
+        assert table.find("StemTip").id == stem.id
+        python_result = python_system.derive()
+        assert python_result[0].mclass.id == cpp_result[0].mclass.id
+        assert python_result[0].getParameter("total") == 7
+    finally:
+        python_context.done()
+    assert table.find("StemTip") is None
+    assert table.find("StemEnd") is None
+    assert table.find("YieldTip") is None
+    assert table.find("SharedDraw") is None
+
+
+def test_cpp_lsystem_reloads_aliases_in_its_active_context(tmp_path):
+    def write_model(filename, module, target, alias="ReloadTip"):
+        path = tmp_path / filename
+        path.write_text(f"""\
+module {module}(value), {alias} = {target}
+Axiom: {alias}(1)
+production:
+{alias}(value):
+    produce {alias}(value + 1)
+endlsystem
+""")
+        return str(path)
+
+    first = write_model("first.lcpp", "FirstAliasTarget", "FirstAliasTarget")
+    second = write_model("second.lcpp", "SecondAliasTarget", "SecondAliasTarget")
+    missing = write_model("missing.lcpp", "ThirdAliasTarget", "MissingAliasTarget")
+    conflict = write_model("conflict.lcpp", "ThirdAliasTarget", "ThirdAliasTarget", alias="F")
+    system = LsystemCpp(first)
+    context = system.context()
+    table = ModuleClassTable.get()
+
+    with context:
+        assert table.find("ReloadTip").name == "FirstAliasTarget"
+        system.read(second)
+        assert table.find("ReloadTip").name == "SecondAliasTarget"
+        with pytest.raises(RuntimeError, match="Undefined module 'MissingAliasTarget'"):
+            system.read(missing)
+        with pytest.raises(RuntimeError, match="Redeclaration of alias 'F'"):
+            system.read(conflict)
+        assert system.filename == second
+        assert table.find("ReloadTip").name == "SecondAliasTarget"
+        result = system.derive()
+        assert result[0].name == "SecondAliasTarget" and result[0].getParameter("value") == 2
+    assert table.find("ReloadTip") is None

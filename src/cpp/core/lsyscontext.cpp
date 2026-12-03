@@ -153,6 +153,19 @@ void LsysContext::rememberAlias(const std::string& alias, const ModuleClassPtr& 
     if (alias != type->name) aliases_.insert_or_assign(alias, Alias{type, installed});
 }
 
+void LsysContext::validateScopedAliasName(const std::string& name)
+{
+    const auto existing = ModuleClassTable::get().findRegistered(name);
+    if (!existing) return;
+    // Installed scope aliases are removed when switching or replacing that context.
+    if (const auto* active = activeContext()) {
+        const auto alias = active->aliases_.find(name);
+        if (alias != active->aliases_.end() && alias->second.installed && alias->second.type == existing)
+            return;
+    }
+    throw std::invalid_argument("Redeclaration of alias '" + name + "' (previously '" + existing->name + "')");
+}
+
 void LsysContext::activateModules()
 { for (const auto& type : modules_) ModuleClassTable::get().activate(type); }
 

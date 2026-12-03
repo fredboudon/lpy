@@ -64,6 +64,7 @@ protected:
     void addModules(const ModuleClassList& types);
     bool removeModule(const ModuleClassPtr& type);
     void rememberAlias(const std::string& alias, const ModuleClassPtr& type, bool installed = false);
+    static void validateScopedAliasName(const std::string& name);
     void activateModules();
     void activateAliases();
     void deactivateAliases();

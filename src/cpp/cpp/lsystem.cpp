@@ -277,9 +277,31 @@ void Lsystem::read(const std::string& filename)
         auto bindings = std::make_shared<ModuleBindings>();
         auto& table = core::ModuleClassTable::get();
         core::ModuleClassList declarations;
+        LsysContext::LoadedAliases aliases;
         // Resolve classes only after compilation. Declarations retain the registry's
         // classes without altering other contexts during staging.
         for (const auto& module : source.modules) {
+            if (module.alias) {
+                const auto local = bindings->declarations.find(*module.alias);
+                const auto type = local == bindings->declarations.end() ? table.find(*module.alias) : local->second;
+                if (!type) throw std::invalid_argument("Undefined module '" + *module.alias + "' for alias '" +
+                                                       module.name + "'");
+                if (module.name == *module.alias) continue;
+                context_.validateScopedAliasName(module.name);
+                if (!bindings->declarations.emplace(module.name, type).second)
+                    throw std::invalid_argument("Redeclaration of alias '" + module.name + "'");
+                aliases.emplace_back(module.name, type);
+                // A target owned by the active context must still be active after it is suspended.
+                const auto* active = core::LsysContext::activeContext();
+                if (active && active->isDeclared(type) &&
+                    std::find(declarations.begin(), declarations.end(), type) == declarations.end())
+                    declarations.push_back(type);
+                continue;
+            }
+            if (std::any_of(aliases.begin(), aliases.end(), [&](const auto& alias) {
+                    return alias.first == module.name;
+                }))
+                throw std::invalid_argument("Redeclaration of alias '" + module.name + "' as a module");
             if (bindings->declarations.count(module.name)) continue;
             auto type = table.find(module.name);
             if (!type) {
@@ -330,11 +352,12 @@ void Lsystem::read(const std::string& filename)
                     return std::move(output.modules);
                 }, index));
         }
-        for (const auto& module : source.modules)
-            bindings->getClass(module.name)->setParameterNames(module.parameters);
+        for (const auto& module : source.modules) {
+            if (!module.alias) bindings->getClass(module.name)->setParameterNames(module.parameters);
+        }
         loaded.ruleRevision_ = ruleRevision_ + 1;
         Base::operator=(loaded);
-        context_.replaceLoadedDeclarations(declarations);
+        context_.replaceLoadedDeclarations(declarations, aliases);
     } catch (const std::exception& error) {
         throw std::runtime_error(filename + ": " + error.what());
     }

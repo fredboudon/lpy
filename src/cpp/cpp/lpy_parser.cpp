@@ -325,10 +325,7 @@ SourceModel readModel(const std::string& filename)
                 const auto remainder = trim(visible.substr(directive.length + declaration.end));
                 if (!remainder.empty() && remainder.front() != '#')
                     throw std::runtime_error("module metadata is not supported in .lcpp declarations");
-                for (auto& module : declaration.modules) {
-                    if (module.alias) throw std::runtime_error("module aliases are not supported in .lcpp declarations");
-                    model.modules.push_back(std::move(module));
-                }
+                for (auto& module : declaration.modules) model.modules.push_back(std::move(module));
             } else if (!production && directive.kind == syntax::Directive::Axiom && !tail.empty() && tail.front() == ':') {
                 if (axiomSeen) throw std::runtime_error("duplicate Axiom directive");
                 axiomSeen = true;

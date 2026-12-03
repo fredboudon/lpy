@@ -56,10 +56,13 @@ public:
 private:
     friend class Lsystem;
 
-    void replaceLoadedDeclarations(const core::ModuleClassList& modules) {
+    using LoadedAliases = std::vector<std::pair<std::string, core::ModuleClassPtr>>;
+
+    void replaceLoadedDeclarations(const core::ModuleClassList& modules, const LoadedAliases& aliases) {
         clear();
         for (const auto& module : modules) addModule(module);
         if (isCurrent()) activateModules();
+        for (const auto& [name, type] : aliases) declareAlias(name, type);
     }
 
     struct AppendProduction {

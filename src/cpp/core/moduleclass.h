@@ -314,6 +314,8 @@ inline std::vector<std::size_t> ModuleClass::getAllBaseIds() const {
 }
 
 class ModuleClassTable final {
+    friend class LsysContext;
+
 public:
     using Warning = void (*)(const std::string&);
 
