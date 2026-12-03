@@ -1,6 +1,6 @@
 import pytest
 
-from openalea.lpy import Lsystem, Module, ModuleClass, ModuleClassTable, ParamModule
+from openalea.lpy import LsysVar, Lsystem, Module, ModuleClass, ModuleClassTable, ParamModule, PatternModule
 
 
 def test_module_keeps_registered_identity_and_bracket_kind():
@@ -69,3 +69,20 @@ def test_module_registry_resolves_aliases_and_inherits_metadata():
             ParamModule("SharedBranch", 2).getParameter("weight")
     finally:
         context.done()
+
+
+def test_pattern_module_traverses_nested_captures():
+    system = Lsystem()
+    context = system.context()
+    context.makeCurrent()
+    try:
+        pattern = PatternModule("or(A(value),x(B(child),1,2))")
+        assert list(pattern.varnames()) == ["value", "child"]
+        assert pattern.getVarNb() == 2
+    finally:
+        context.done()
+    variable = LsysVar("*rest")
+    assert variable.name == "*rest" and variable.varname() == "rest"
+    assert variable.isArgs() and not variable.isKwds()
+    variable.name = "**keywords"
+    assert variable.varname() == "keywords" and variable.isKwds()

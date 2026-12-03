@@ -30,10 +30,10 @@
 
 
 #include "patternmodule.h"
-#include "patternstring.h"
-#include "lsyscontext.h"
-#include "lpy_parser.h"
-#include "matching.h"
+#include "../patternstring.h"
+#include "../lsyscontext.h"
+#include "../lpy_parser.h"
+#include "../matching.h"
 
 LPY_USING_NAMESPACE
 using namespace boost::python;
@@ -42,16 +42,16 @@ using namespace boost::python;
 
 
 LsysVar::LsysVar(const std::string& n):
-	__name(n),__conditionType(NoCondition){}
+	PatternVariable(n),__conditionType(NoCondition){}
 
 LsysVar::LsysVar(boost::python::object value):
-	__name(), __pyvalue(value), __conditionType(EqualValueCondition) {}
+	__conditionType(EqualValueCondition), __pyvalue(value) {}
 
 
 std::string LsysVar::str() const
 { 
 	if (__conditionType == FunctionalCondition) {
-		std::string res(__name);
+		std::string res(name());
 		res += " if ";
 		res += __textualcondition;
 		return res;
@@ -59,17 +59,7 @@ std::string LsysVar::str() const
 	else if(__conditionType == EqualValueCondition) {
 		return extract<std::string>(bp::str(__pyvalue));
 	}
-	return __name; 
-}
-
-
-std::string LsysVar::varname() const
-{ 
-  if (__name.empty()) return __name;
-  else if (__name.end() != __name.begin()+1 && __name[0] == '*' && __name[1] == '*') 
-	  return std::string(__name.begin()+2,__name.end());
-  else if (__name[0] == '*') return std::string(__name.begin()+1,__name.end());
-  else return __name;
+	return name();
 }
 
 
@@ -99,18 +89,29 @@ void LsysVar::setCondition(const std::string& textualcondition, int lineno)
 	__conditionType = FunctionalCondition;
 }
 
-void LsysVar::setUnnamed()
+const PatternString* LPY::python::PatternAccess::subpattern(const LsysVar& variable)
 {
-  if (__name.empty()) __name = "-";
-  else if (__name.end() != __name.begin()+1 && __name[0] == '*' && __name[1] == '*') __name = "**-";
-  else if (__name[0] == '*') __name = "*-";
-  else __name = "-";
+    extract<const PatternString&> pattern(variable.getPyValue());
+    return pattern.check() ? &pattern() : nullptr;
+}
+
+PatternString* LPY::python::PatternAccess::subpattern(LsysVar& variable)
+{
+    extract<PatternString&> pattern(variable.getPyValue());
+    return pattern.check() ? &pattern() : nullptr;
+}
+
+std::optional<std::size_t> LPY::python::PatternAccess::capturedClassId(const LsysVar& variable)
+{
+    extract<const PatternModule&> pattern(variable.getPyValue());
+    if (pattern.check()) return pattern().getClassId();
+    return std::nullopt;
 }
 
 /*---------------------------------------------------------------------------*/
-PatternModule::PatternModule(): BaseType() { }
+PatternModule::PatternModule(): PatternBase() { }
 
-PatternModule::PatternModule(const std::string& name, int lineno): BaseType()
+PatternModule::PatternModule(const std::string& name, int lineno): PatternBase()
 {
   std::vector<std::pair<size_t,std::string> > parsedstring = LpyParsing::parselstring(name,lineno);
   if(parsedstring.size() != 1)LsysError("Invalid query module "+name,"",lineno);
@@ -119,73 +120,13 @@ PatternModule::PatternModule(const std::string& name, int lineno): BaseType()
 }
 
 PatternModule::PatternModule(size_t classid, const std::string& argstr, int lineno):
-	BaseType(classid) {
+	PatternBase(classid) {
   __processPatternModule(argstr,lineno);
 }
 
 PatternModule::~PatternModule() { }
 
 
-
-std::vector<std::string> PatternModule::getVarNames() const
-{
-  std::vector<std::string> res;
-  if (isRepExp()) {
-	extract<const PatternString&> t(getAt(0).getPyValue());
-	if(t.check()) return t().getVarNames();
-  }
-  else if (isOr()) {
-	  for(size_t i = 0; i < size(); i++){
-		  extract<const PatternString&> v(getAt(i).getPyValue());
-		  if(v.check()) {
-		   std::vector<std::string> lres = v().getVarNames();
-		   res.insert(res.end(),lres.begin(),lres.end());
-		  }
-	  }
-  }
-  else if (isGetModule()) {
-    // var should be in one
-	res.push_back(getAt(0).varname());
-	/*extract<const PatternModule&> v(getAt(0).getPyValue());
-	if(v.check()) {
-	   std::vector<std::string> lres = v().getVarNames();
-	   res.insert(res.end(),lres.begin(),lres.end());
-	}*/
-  }
-  else {
-	  for(size_t i = 0; i < size(); i++){
-		  if(getAt(i).isNamed()) res.push_back(getAt(i).varname());
-	  }
-  }
-  return res;
-}
-
-size_t PatternModule::getVarNb() const
-{
-  size_t res = 0;
-  if (isRepExp()) {
-	extract<const PatternString&> t(getAt(0).getPyValue());
-	if(t.check()) return t().getVarNb();
-  }
-  else if (isOr()) {
-	  for(size_t i = 0; i < size(); i++){
-		  extract<const PatternString&> v(getAt(i).getPyValue());
-		  if(v.check()) res += v().getVarNb();
-	  }
-  }
-  else if (isGetModule()) {
-    // suppose to have one var in first position
-	if(getAt(0).isNamed()) res += 1;
-	/* extract<const PatternModule&> v(getAt(1).getPyValue());
-	if(v.check()) res += v().getVarNb();*/
-  }
-  else {
-	  for(size_t i = 0; i < size(); i++){
-		  if(getAt(i).isNamed()) res+=1;
-	  }
-  }
-  return res;
-}
 
 #define check_var_order(var,itarg,endarg,shouldBeArgs) \
 	if(var.isKwds()) { \
@@ -282,110 +223,23 @@ void PatternModule::__processPatternModule(const std::string& argstr, int lineno
   }
 }
 
-void PatternModule::setUnnamedVariables()
-{
-  if (isRepExp()) {
-	extract<PatternString&> t(getAt(0).getPyValue());
-	if(t.check()) t().setUnnamedVariables();
-  }
-  else if (isOr()) {
-	  for(size_t i = 0; i < size(); i++){
-		  extract<PatternString&> v(getAt(i).getPyValue());
-		  if(v.check()) v().setUnnamedVariables();
-	  }
-  }
-  else if (isGetModule()) {
-    // unamed first var
-	if(getAt(0).isNamed()) getAt(0).setUnnamed();
-	// extract<PatternModule&> v(getAt(1).getPyValue());
-	// if(v.check()) v().setUnnamedVariables();
-  }
-  else {
-	  for(size_t i = 0; i < size(); i++){
-		  if(getAt(i).isNamed()) getAt(i).setUnnamed();
-	  }
-  }
-}
+std::vector<std::string> PatternModule::getVarNames() const
+{ return PatternBase::getVarNames(); }
 
-void PatternModule::setUnnamedVariable(size_t idvar)
-{
-  size_t count = 0;
-  if (isRepExp()) {
-	extract<PatternString&> t(getAt(0).getPyValue());
-	if(t.check()) t().setUnnamedVariable(idvar);
-  }
-  else if (isOr()) {
-	  for(size_t i = 0; i < size(); i++){
-		  extract<PatternString&> v(getAt(i).getPyValue());
-		  if(v.check()) {
-			  PatternString& ps = v();
-			  size_t l = ps.getVarNb();
-			  if(count + l > idvar){
-				v().setUnnamedVariable(idvar - count);
-				break;
-			  }
-			  else count += l;
-		  }
-	  }
-  }
-  else if (isGetModule()) {
-	  // unamed the var if necessary
-	  if(getAt(0).isNamed()) {
-		  count += 1;
-		  if(idvar == 0) getAt(0).setUnnamed();
-	  }
-	  // extract<PatternModule&> v(getAt(1).getPyValue());
-	  // if(v.check()) {
-	  //	 v().setUnnamedVariable(idvar - count);
-	  //}
-  }
-  else {
-	  for(size_t i = 0; i < size(); i++){
-		  if(getAt(i).isNamed()) { 
-			  count += 1;
-			  if(count == idvar+1) getAt(i).setUnnamed();
-		  }
-	  }
-  }
-}
+size_t PatternModule::getVarNb() const
+{ return PatternBase::getVarNb(); }
+
+void PatternModule::setUnnamedVariables()
+{ PatternBase::setUnnamedVariables(); }
+
+void PatternModule::setUnnamedVariable(size_t index)
+{ PatternBase::setUnnamedVariable(index); }
 
 std::vector<size_t> PatternModule::getFirstClassId() const
-{ return getBorderClassId(eForward); }
-
+{ return PatternBase::getFirstClassId(); }
 
 std::vector<size_t> PatternModule::getLastClassId() const
-{ return getBorderClassId(eBackward); }
+{ return PatternBase::getLastClassId(); }
 
-std::vector<size_t> PatternModule::getBorderClassId(eDirection dir) const
-{
-	std::vector<size_t> res;
-    if (isRepExp()) {
-	   extract<PatternString&> t(getAt(0).getPyValue());
-	   if(t.check()) {
-		   std::vector<size_t> lres = (dir == eForward?t().getFirstClassId():t().getLastClassId());
-		   res.insert(res.end(),lres.begin(),lres.end());
-	   }
-  }
-  else if (isOr()) {
-	  for(size_t i = 0; i < size(); i++){
-		  extract<PatternString&> v(getAt(i).getPyValue());
-		  if(v.check()) {
-		    std::vector<size_t> lres = (dir == eForward?v().getFirstClassId():v().getLastClassId());
-		    res.insert(res.end(),lres.begin(),lres.end());
-		  }
-	  }
-  }
-  else if (isGetModule()) {
-	  extract<PatternModule&> v(getAt(1).getPyValue());
-	  if(v.check()) {
-		  res.push_back(v().getClass()->getId());
-	  }
-	  else res.push_back(ModuleClass::Star->getId());
-  }
-  else {
-	  res.push_back(getClass()->getId());
-  }
-  return res;
-}
-/*---------------------------------------------------------------------------*/
-
+std::vector<size_t> PatternModule::getBorderClassId(eDirection direction) const
+{ return PatternBase::getBorderClassId(direction); }
