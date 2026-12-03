@@ -16,6 +16,7 @@ template<class Variable, class Access>
 using BasicPatternModule = core::PatternModule<core::AbstractParamModule<Variable>, Access>;
 
 class PatternModule;
+struct MatchValue;
 namespace detail {
 struct PatternAccess;
 }
@@ -25,7 +26,7 @@ using PatternValue = std::variant<bool, std::int64_t, std::uint64_t, double, std
 class LPY_API PatternArgument {
 public:
     using Subpattern = PatternString<PatternModule>;
-    using Constraint = std::function<bool(const PatternValue&)>;
+    using Constraint = std::function<bool(const MatchValue&)>;
 
     static PatternArgument capture(std::string name);
     static PatternArgument constrainedCapture(std::string name, Constraint condition);

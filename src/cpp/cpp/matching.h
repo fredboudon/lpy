@@ -50,12 +50,13 @@ struct NativeMatching {
     }
     static bool is_compatible(const PatternArgument& argument, const PatternValue& value) {
         if (const auto* literal = argument.getValue()) return *literal == value;
-        if (const auto* condition = argument.getConstraint()) return (*condition)(value);
+        if (const auto* condition = argument.getConstraint()) return (*condition)(MatchValue{value});
         return argument.getCapture();
     }
     static bool is_compatible(const PatternArgument& argument, const MatchValue& value) {
+        if (const auto* condition = argument.getConstraint()) return (*condition)(value);
         if (const auto* scalar = std::get_if<PatternValue>(&value.value)) return is_compatible(argument, *scalar);
-        return argument.getCapture() && !argument.getConstraint();
+        return argument.getCapture();
     }
 
     static MatchValue name_value(const Module& module) { return {PatternValue{module.name()}}; }

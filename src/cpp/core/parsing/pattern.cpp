@@ -94,6 +94,18 @@ std::vector<PatternArgumentNode> PatternParser::arguments(const LstringArguments
     std::vector<PatternArgumentNode> result;
     result.reserve(raw.values.size());
     for (const auto& span : raw.values) result.push_back(parsePatternArgument(layout_, span, arguments_));
+    for (std::size_t index = 0; index < result.size(); ++index) {
+        const auto* capture = std::get_if<CaptureNode>(&result[index]);
+        if (!capture) continue;
+        const auto remaining = result.size() - index - 1;
+        const auto* next = remaining ? std::get_if<CaptureNode>(&result[index + 1]) : nullptr;
+        if ((capture->kind == CaptureKind::KeywordPack && remaining) ||
+            (capture->kind == CaptureKind::PositionalPack && remaining &&
+             (remaining != 1 || !next || next->kind != CaptureKind::KeywordPack))) {
+            throw ParseError("Invalid syntax : invalid variable name '" +
+                             std::string(capture->name.text(source_)) + "'", capture->name.line, true);
+        }
+    }
     return result;
 }
 

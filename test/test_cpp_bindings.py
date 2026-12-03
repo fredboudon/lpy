@@ -870,3 +870,86 @@ def test_pattern_argument_reports_missing_constraint_expression(tmp_path, loader
     model.write_text("Axiom: A(1)\nproduction:\nA(n if):\n    produce B(n)\nendlsystem\n")
     with pytest.raises((ValueError, SyntaxError, RuntimeError), match="Missing expression after 'if' in pattern"):
         loader(str(model))
+
+
+@pytest.mark.parametrize(
+    "loader, suffix, size, keyword",
+    [
+        (lpy.Lsystem, ".lpy", "len({})", "{}['{}']"),
+        (LsystemCpp, ".lcpp", "double({}.size())", '{}.at("{}")'),
+    ],
+)
+def test_variadic_pattern_arguments(tmp_path, loader, suffix, size, keyword):
+    model = tmp_path / ("variadic-pattern" + suffix)
+    model.write_text(f"""\
+module VariadicMixed(tag)
+module VariadicNamed(low, high)
+module VariadicTail(low, high)
+Axiom: P(2,3)P VariadicMixed(4,5,6) VariadicNamed(7,8) VariadicTail(9,10) Q
+production:
+P(*args):
+    produce A({size.format("args")})
+VariadicMixed(first, *rest if {size.format("rest")} == 1, **kw):
+    produce B(first, rest[0], {keyword.format("kw", "tag")})
+VariadicNamed(**kw):
+    produce C({keyword.format("kw", "low")}, {keyword.format("kw", "high")})
+VariadicTail(first, **kw):
+    produce D(first, {size.format("kw")}, {keyword.format("kw", "high")})
+Q(*args, **kw):
+    produce E({size.format("args")}, {size.format("kw")})
+endlsystem
+""")
+    result = loader(str(model)).derive()
+    assert [(module.name, module.args) for module in result] == [
+        ("A", [2]), ("A", [0]), ("B", [4, 5, 6]), ("C", [7, 8]), ("D", [9, 1, 10]), ("E", [0, 0]),
+    ]
+
+
+@pytest.mark.parametrize(
+    "loader, suffix, body",
+    [
+        (lpy.Lsystem, ".lpy", """\
+    captures = {}
+    if InLeftContext(VariadicQuery(*rest, **kw), captures):
+        produce D(captures["rest"][0], captures["kw"]["tag"])
+"""),
+        (LsystemCpp, ".lcpp", """\
+    LpyPatternCaptures captures;
+    if (InLeftContext(VariadicQuery(*rest, **kw), captures)) {
+        produce D(captures.at("rest")[0], captures.at("kw").at("tag"));
+    }
+"""),
+    ],
+)
+def test_variadic_context_query(tmp_path, loader, suffix, body):
+    model = tmp_path / ("variadic-query" + suffix)
+    model.write_text("module VariadicQuery(tag)\nAxiom: VariadicQuery(4,5)C\nproduction:\nC:\n" + body + "endlsystem\n")
+    result = loader(str(model)).derive()
+    assert [(module.name, module.args) for module in result] == [
+        ("VariadicQuery", [4, 5]), ("D", [4, 5]),
+    ]
+
+
+@pytest.mark.parametrize("loader, suffix", [(lpy.Lsystem, ".lpy"), (LsystemCpp, ".lcpp")])
+@pytest.mark.parametrize("pattern", ["A(*args, 1)", "A(**kw, *args)"])
+def test_variadic_pattern_rejects_misplaced_capture(tmp_path, loader, suffix, pattern):
+    model = tmp_path / ("invalid-variadic-pattern" + suffix)
+    model.write_text(f"Axiom: A(1)\nproduction:\n{pattern}:\n    produce B\nendlsystem\n")
+    with pytest.raises((ValueError, RuntimeError), match="invalid variable name"):
+        loader(str(model))
+
+
+def test_cpp_wildcard_variadic_captures_preserve_module_names(tmp_path):
+    model = tmp_path / "wildcard-variadic.lcpp"
+    model.write_text("""\
+module VariadicWildcard(tag)
+Axiom: VariadicWildcard(6,7)
+production:
+*(name, *rest, **kw):
+    if (name.text() == "VariadicWildcard") {
+        produce B(rest[0], kw.at("tag"));
+    }
+endlsystem
+""")
+    result = LsystemCpp(str(model)).derive()
+    assert [(module.name, module.args) for module in result] == [("B", [6, 7])]

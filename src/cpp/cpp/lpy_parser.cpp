@@ -166,17 +166,20 @@ SourcePattern lowerCppPattern(const syntax::PatternNode& node, Text source, Sour
                 if (bound) module.arguments.emplace_back(repetitionBound(bound->text(source)));
             }
         } else {
+            const bool wildcard = patternKind(module.name, model) == core::ModuleKind::Star;
             for (const auto& argument : term.arguments) {
                 if (const auto* capture = std::get_if<syntax::CaptureNode>(&argument)) {
                     if (capture->kind == syntax::CaptureKind::Ignored) {
                         module.arguments.emplace_back(PatternArgument::capture("-"));
-                    } else if (capture->kind != syntax::CaptureKind::Named) {
-                        throw syntax::ParseError("Variadic captures are unavailable in .lcpp", capture->name.line);
                     } else if (capture->constraint) {
                         const auto expression = capture->constraint->expression;
+                        const bool pack = capture->kind == syntax::CaptureKind::PositionalPack ||
+                                          capture->kind == syntax::CaptureKind::KeywordPack;
+                        const bool moduleName = wildcard && module.arguments.empty();
                         module.arguments.emplace_back(SourceConstrainedCapture{model.constraints.size()});
                         model.constraints.push_back({std::string(capture->name.text(source)),
-                                                     {expression.line, std::string(expression.text(source))}});
+                                                     {expression.line, std::string(expression.text(source))},
+                                                     pack || moduleName});
                     } else {
                         module.arguments.emplace_back(PatternArgument::capture(std::string(capture->name.text(source))));
                     }
@@ -202,18 +205,23 @@ void collectCaptures(const SourcePattern& pattern, std::vector<SourceCapture>& c
                      std::set<std::string>& names, const SourceModel& model, bool structured = false)
 {
     for (const auto& module : pattern) {
+        const bool wildcard = patternKind(module.name, model) == core::ModuleKind::Star;
         for (const auto& argument : module.arguments) {
             if (const auto* nested = std::get_if<SourcePattern>(&argument)) {
                 collectCaptures(*nested, captures, names, model, true);
                 continue;
             }
             const auto* constrained = std::get_if<SourceConstrainedCapture>(&argument);
-            const auto name = constrained ? model.constraints.at(constrained->condition).variable
-                                          : std::get<PatternArgument>(argument).varname();
-            if (name.empty() || name == "-") continue;
+            const auto* ordinary = std::get_if<PatternArgument>(&argument);
+            const auto* capture = ordinary ? ordinary->getCapture() : nullptr;
+            if (!constrained && (!capture || !capture->isNamed())) continue;
+            const auto variable = constrained ? PatternVariable(model.constraints.at(constrained->condition).variable)
+                                              : *capture;
+            const auto name = variable.varname();
             if (name == "lpy_produce" || !names.insert(name).second)
                 throw std::runtime_error("invalid or duplicate capture name '" + name + "'");
-            captures.push_back({name, structured});
+            const bool moduleName = wildcard && &argument == &module.arguments.front();
+            captures.push_back({name, structured || moduleName || variable.isArgs() || variable.isKwds()});
         }
     }
 }

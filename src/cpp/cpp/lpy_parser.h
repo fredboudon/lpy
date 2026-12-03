@@ -29,6 +29,7 @@ struct SourceConstrainedCapture {
 struct SourceConstraint {
     std::string variable;
     SourceBlock expression;
+    bool structured;
 };
 
 struct SourcePatternModule {

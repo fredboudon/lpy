@@ -343,9 +343,7 @@ static void lowerPythonPatternArguments(PatternModule& module,
 {
     const auto method = MatchingEngine::getModuleMatchingMethod();
     const bool constraints = method == MatchingEngine::eMWithStarNValueConstraint;
-    bool expectKeywords = false;
-    for (std::size_t index = 0; index < arguments.size(); ++index) {
-        const auto& argument = arguments[index];
+    for (const auto& argument : arguments) {
         if (const auto* capture = std::get_if<syntax::CaptureNode>(&argument)) {
             const auto name = std::string(capture->name.text(source));
             const auto line = lineno < 0 ? -1 : static_cast<int>(capture->name.line);
@@ -355,11 +353,6 @@ static void lowerPythonPatternArguments(PatternModule& module,
                 LsysError(name + " is invalid", "", line);
 
             LsysVar variable(name);
-            const auto remaining = arguments.size() - index - 1;
-            if ((variable.isKwds() && remaining != 0) || (variable.isArgs() && remaining > 1) ||
-                (expectKeywords && !variable.isKwds()))
-                LsysError("Invalid syntax : invalid variable name '" + name + "'", "", line);
-            expectKeywords = variable.isArgs() && remaining == 1;
             if (capture->constraint) {
                 const auto expression = capture->constraint->expression;
                 variable.setCondition(std::string(expression.text(source)),

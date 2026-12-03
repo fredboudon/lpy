@@ -69,8 +69,6 @@ int lpy_scale_value(Value value) {
 }
 
 using Emit = void (*)(void*, const char*, std::size_t, const double*, std::size_t) noexcept;
-using Capture = bool (*)(void*, const char*, std::size_t, double) noexcept;
-using Query = int (*)(void*, bool, std::size_t, void*, Capture) noexcept;
 
 struct LpyModule {
     std::string name;
@@ -79,21 +77,43 @@ struct LpyModule {
 using LpyString = std::vector<LpyModule>;
 using LpyCaptures = std::map<std::string, double>;
 
+enum class CaptureKind { Missing, Number, List, Keywords, Text };
+
 struct CaptureView {
-    double number;
-    const CaptureView* items;
-    std::size_t count;
-    int kind; // 0: missing, 1: number, 2: list
+    CaptureKind kind = CaptureKind::Missing;
+    double number = 0;
+    const CaptureView* items = nullptr;
+    std::size_t count = 0;
+    const char* text = nullptr;
+    std::size_t textSize = 0;
+    const char* key = nullptr;
+    std::size_t keySize = 0;
 };
 
 class LpyCapture {
 public:
+    using List = std::vector<LpyCapture>;
+    using Keywords = std::map<std::string, LpyCapture, std::less<>>;
+
     explicit LpyCapture(CaptureView view) {
-        if (view.kind == 1) value_ = view.number;
-        if (view.kind == 2) {
-            auto& items = value_.emplace<std::vector<LpyCapture>>();
+        switch (view.kind) {
+        case CaptureKind::Number: value_ = view.number; break;
+        case CaptureKind::List: {
+            auto& items = value_.emplace<List>();
             items.reserve(view.count);
             for (std::size_t i = 0; i < view.count; ++i) items.emplace_back(view.items[i]);
+            break;
+        }
+        case CaptureKind::Keywords: {
+            auto& items = value_.emplace<Keywords>();
+            for (std::size_t i = 0; i < view.count; ++i) {
+                const auto& item = view.items[i];
+                items.try_emplace(std::string(item.key, item.keySize), item);
+            }
+            break;
+        }
+        case CaptureKind::Text: value_ = std::string(view.text, view.textSize); break;
+        case CaptureKind::Missing: break;
         }
     }
     bool has_value() const { return !std::holds_alternative<std::monostate>(value_); }
@@ -103,16 +123,25 @@ public:
     }
     double value_or(double fallback) const { return has_value() ? value() : fallback; }
     operator double() const { return value(); }
-    std::size_t size() const { return items().size(); }
+    std::size_t size() const {
+        if (const auto* map = std::get_if<Keywords>(&value_)) return map->size();
+        return items().size();
+    }
+    bool empty() const { return size() == 0; }
     const LpyCapture& operator[](std::size_t index) const { return items().at(index); }
+    const LpyCapture& at(const std::string& name) const { return keywords().at(name); }
+    bool contains(std::string_view name) const { return keywords().find(name) != keywords().end(); }
+    const List& items() const { return std::get<List>(value_); }
+    const Keywords& keywords() const { return std::get<Keywords>(value_); }
+    const std::string& text() const { return std::get<std::string>(value_); }
 
 private:
-    const std::vector<LpyCapture>& items() const {
-        if (const auto* items = std::get_if<std::vector<LpyCapture>>(&value_)) return *items;
-        throw std::logic_error("Expected a repetition capture");
-    }
-    std::variant<std::monostate, double, std::vector<LpyCapture>> value_;
+    std::variant<std::monostate, double, List, Keywords, std::string> value_;
 };
+
+using LpyPatternCaptures = std::map<std::string, LpyCapture>;
+using Capture = bool (*)(void*, const char*, std::size_t, const CaptureView*) noexcept;
+using Query = int (*)(void*, bool, std::size_t, void*, Capture) noexcept;
 
 struct QueryScope {
     void* state;
@@ -124,20 +153,26 @@ struct QueryScope {
     ~QueryScope() { current = previous; }
 };
 
-bool lpy_query(bool left, std::size_t index, LpyCaptures* captures = nullptr) {
+bool lpy_query(bool left, std::size_t index, void* captures = nullptr, Capture capture = nullptr) {
     const auto* scope = QueryScope::current;
     if (!scope) throw std::logic_error("Context query requires an active rule match");
-    const auto capture = [](void* target, const char* name, std::size_t length, double value) noexcept {
+    const int result = scope->query(scope->state, left, index, captures, capture);
+    if (result < 0) throw std::runtime_error("Context query failed");
+    return result != 0;
+}
+
+template<class Value>
+bool lpy_query(bool left, std::size_t index, std::map<std::string, Value>* captures) {
+    const auto capture = [](void* target, const char* name, std::size_t length, const CaptureView* view) noexcept {
         try {
-            static_cast<LpyCaptures*>(target)->insert_or_assign(std::string(name, length), value);
+            static_cast<std::map<std::string, Value>*>(target)->insert_or_assign(
+                std::string(name, length), Value(LpyCapture(*view)));
             return true;
         } catch (...) {
             return false;
         }
     };
-    const int result = scope->query(scope->state, left, index, captures, capture);
-    if (result < 0) throw std::runtime_error("Context query failed");
-    return result != 0;
+    return lpy_query(left, index, captures, capture);
 }
 
 struct Producer {
@@ -173,10 +208,12 @@ struct Producer {
     }
     for (std::size_t index = 0; index < model.constraints.size(); ++index) {
         const auto& constraint = model.constraints[index];
-        output << "LPY_EXPORT int " << constraintSymbol(index) << "(double " << constraint.variable
-               << ") noexcept {\n    try { return static_cast<bool>((\n";
+        output << "LPY_EXPORT int " << constraintSymbol(index) << "(const CaptureView* argument) noexcept {\n"
+               << "    try {\n        return [](" << (constraint.structured ? "LpyCapture " : "double ")
+               << PatternVariable(constraint.variable).varname() << ") { return static_cast<bool>((\n";
         writeBlock(output, constraint.expression);
-        output << ")); } catch (...) { return -1; }\n}\n";
+        output << ")); }(LpyCapture(*argument)" << (constraint.structured ? "" : ".value()")
+               << "); } catch (...) { return -1; }\n}\n";
     }
     for (std::size_t index = 0; index < model.rules.size(); ++index) {
         const auto& rule = model.rules[index];
@@ -208,19 +245,25 @@ struct Producer {
 }
 
 using Emit = void (*)(void*, const char*, std::size_t, const double*, std::size_t) noexcept;
-using Capture = bool (*)(void*, const char*, std::size_t, double) noexcept;
-using Query = int (*)(void*, bool, std::size_t, void*, Capture) noexcept;
 
 // Keep this view in sync with the declaration emitted by writeSource.
+enum class CaptureKind { Missing, Number, List, Keywords, Text };
+
 struct CaptureView {
-    double number;
-    const CaptureView* items;
-    std::size_t count;
-    int kind;
+    CaptureKind kind = CaptureKind::Missing;
+    double number = 0;
+    const CaptureView* items = nullptr;
+    std::size_t count = 0;
+    const char* text = nullptr;
+    std::size_t textSize = 0;
+    const char* key = nullptr;
+    std::size_t keySize = 0;
 };
 
+using Capture = bool (*)(void*, const char*, std::size_t, const CaptureView*) noexcept;
+using Query = int (*)(void*, bool, std::size_t, void*, Capture) noexcept;
 using CompiledBody = int (*)(const CaptureView*, void*, Emit, Query) noexcept;
-using CompiledConstraint = int (*)(double) noexcept;
+using CompiledConstraint = int (*)(const CaptureView*) noexcept;
 
 class CompiledModel {
 public:
@@ -281,9 +324,9 @@ public:
         return resolve<CompiledConstraint>(constraintSymbol(index));
     }
 
-    bool matches(CompiledConstraint predicate, double value, const std::string& location) const
+    bool matches(CompiledConstraint predicate, const CaptureView& value, const std::string& location) const
     {
-        const auto result = predicate(value);
+        const auto result = predicate(&value);
         if (result < 0) throw std::runtime_error(location + ": exception in C++ pattern constraint");
         return result != 0;
     }
@@ -361,25 +404,34 @@ std::optional<double> numericValue(const PatternValue& scalar)
     }, scalar);
 }
 
-double numericCapture(const MatchValue& argument)
-{
-    const auto* scalar = std::get_if<PatternValue>(&argument.value);
-    if (scalar) {
-        if (const auto value = numericValue(*scalar)) return *value;
-    }
-    throw std::invalid_argument("C++ rule requires numeric captures");
-}
+using CaptureStorage = std::deque<std::vector<CaptureView>>;
 
-CaptureView captureView(const MatchValue& argument, std::deque<std::vector<CaptureView>>& storage)
+CaptureView captureView(const MatchValue& argument, CaptureStorage& storage)
 {
-    if (std::holds_alternative<std::monostate>(argument.value)) return {0, nullptr, 0, 0};
+    if (std::holds_alternative<std::monostate>(argument.value)) return {};
     if (const auto* list = std::get_if<MatchValue::List>(&argument.value)) {
         auto& items = storage.emplace_back();
         items.reserve(list->size());
         for (const auto& item : *list) items.push_back(captureView(item, storage));
-        return {0, items.data(), items.size(), 2};
+        return {CaptureKind::List, 0, items.data(), items.size()};
     }
-    return {numericCapture(argument), nullptr, 0, 1};
+    if (const auto* keywords = std::get_if<MatchValue::Keywords>(&argument.value)) {
+        auto& items = storage.emplace_back();
+        items.reserve(keywords->size());
+        for (const auto& [key, value] : *keywords) {
+            auto item = captureView(value, storage);
+            item.key = key.data();
+            item.keySize = key.size();
+            items.push_back(item);
+        }
+        return {CaptureKind::Keywords, 0, items.data(), items.size()};
+    }
+    if (const auto* scalar = std::get_if<PatternValue>(&argument.value)) {
+        if (const auto* text = std::get_if<std::string>(scalar))
+            return {CaptureKind::Text, 0, nullptr, 0, text->data(), text->size()};
+        if (const auto value = numericValue(*scalar)) return {CaptureKind::Number, *value};
+    }
+    throw std::invalid_argument("Unsupported capture value in a .lcpp rule");
 }
 
 int queryContext(void* output, bool left, std::size_t index, void* target, Capture capture) noexcept
@@ -393,7 +445,9 @@ int queryContext(void* output, bool left, std::size_t index, void* target, Captu
         if (!values) return 0;
         if (target) {
             LsysRule::Query::forEachCapture(pattern, *values, [&](const std::string& name, const MatchValue& value) {
-                if (!capture(target, name.data(), name.size(), numericCapture(value)))
+                CaptureStorage storage;
+                const auto view = captureView(value, storage);
+                if (!capture(target, name.data(), name.size(), &view))
                     throw std::runtime_error("Cannot store C++ context capture '" + name + "'");
             });
         }
@@ -498,9 +552,11 @@ void Lsystem::read(const std::string& filename)
                         const auto predicate = compiled->constraint(constrained->condition);
                         const auto location = filename + ":" + std::to_string(condition.expression.firstLine);
                         module.append(PatternArgument::constrainedCapture(condition.variable,
-                            [compiled, predicate, location](const PatternValue& value) {
-                                const auto number = numericValue(value);
-                                return number && compiled->matches(predicate, *number, location);
+                            [compiled, predicate, location, structured = condition.structured](const MatchValue& value) {
+                                CaptureStorage storage;
+                                const auto view = captureView(value, storage);
+                                return (structured || view.kind == CaptureKind::Number) &&
+                                       compiled->matches(predicate, view, location);
                             }));
                     } else module.append(std::get<PatternArgument>(argument));
                 }
@@ -525,7 +581,7 @@ void Lsystem::read(const std::string& filename)
             loaded.addProductionRule(LsysRule(std::move(nativePatterns),
                 [compiled, bindings, body, location](const MatchArguments& arguments, LsysRule::Query* query)
                     -> std::optional<ModuleString> {
-                    std::deque<std::vector<CaptureView>> storage;
+                    CaptureStorage storage;
                     std::vector<CaptureView> captures;
                     captures.reserve(arguments.size());
                     for (const auto& argument : arguments) captures.push_back(captureView(argument, storage));
