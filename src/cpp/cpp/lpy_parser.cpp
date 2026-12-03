@@ -357,7 +357,7 @@ SourceRule readRule(Text source, Text layout, const syntax::RuleNode& node,
     if (body.find_first_not_of(" \t\r\n") == Text::npos)
         throw std::runtime_error("expected an indented C++ rule body after ':'");
     auto code = lowerCppBody(source, layout, node.code, line, model);
-    return {std::move(patterns), std::move(captures), {node.code.source.line, std::move(code)}};
+    return {std::move(patterns), std::move(captures), {node.code.source.line, std::move(code)}, node.filter};
 }
 
 } // namespace
@@ -392,6 +392,12 @@ SourceModel readModel(const std::string& filename)
                     throw std::runtime_error("Unsupported module attribute '" +
                                              declaration->metadata.otherAttributes.front() + "'");
                 model.moduleLines.push_back(std::move(*declaration));
+            } else if (const auto* filter = std::get_if<syntax::FilterNode>(&node)) {
+                SourceFilter entry{filter->method, model.moduleLines.size(), {}};
+                const auto modules = parseCppLstring(source, layout, filter->modules, model);
+                for (const auto& module : modules.modules)
+                    entry.modules.emplace_back(module.name.text(source));
+                model.filters.push_back(std::move(entry));
             } else if (const auto* directive = std::get_if<syntax::DirectiveNode>(&node)) {
                 const auto argument = directive->argument.text(layout);
                 switch (directive->kind) {
@@ -434,7 +440,8 @@ SourceModel readModel(const std::string& filename)
             block.code = lowerCppBody(block.code, hostLayout, code, line, model);
         }
     } catch (const syntax::ParseError& error) {
-        throw std::runtime_error("line " + std::to_string(error.line) + ": " + error.what());    } catch (const std::exception& error) {
+        throw std::runtime_error("line " + std::to_string(error.line) + ": " + error.what());
+    } catch (const std::exception& error) {
         throw std::runtime_error("line " + std::to_string(line) + ": " + error.what());
     }
     return model;

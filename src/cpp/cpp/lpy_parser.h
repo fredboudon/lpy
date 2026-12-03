@@ -48,10 +48,17 @@ struct SourceCapture {
     bool structured;
 };
 
+struct SourceFilter {
+    eConsiderMethod method;
+    std::size_t beforeDeclaration;
+    std::vector<std::string> modules;
+};
+
 struct SourceRule {
     core::RulePatterns<SourcePattern> patterns;
     std::vector<SourceCapture> captures;
     SourceBlock body;
+    std::optional<std::size_t> filter;
 };
 
 struct SourceModel {
@@ -59,6 +66,7 @@ struct SourceModel {
     std::vector<core::syntax::ModuleNode> moduleLines;
     std::size_t iterations = 1;
     std::vector<SourceBlock> declarations;
+    std::vector<SourceFilter> filters;
     std::vector<SourceRule> rules;
     std::vector<SourcePattern> queries;
     std::vector<SourceConstraint> constraints;

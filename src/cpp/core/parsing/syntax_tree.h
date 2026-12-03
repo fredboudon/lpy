@@ -2,6 +2,7 @@
 #pragma once
 
 #include "lpy_parser.h"
+#include "../../global.h"
 #include <variant>
 
 LPY_BEGIN_NAMESPACE
@@ -57,6 +58,12 @@ struct ModuleNode {
     ModuleMetadata metadata;
 };
 
+struct FilterNode {
+    SourceSpan source;
+    eConsiderMethod method;
+    SourceSpan modules;
+};
+
 struct RulePatternSpans {
     SourceSpan predecessor;
     std::optional<SourceSpan> left;
@@ -75,13 +82,15 @@ struct RuleNode {
     std::size_t newlines;
     std::vector<std::size_t> unindentedBlankLines;
     CodeBody code;
+    // Index in the sequence of filter directives, including empty directives.
+    std::optional<std::size_t> filter;
 };
 
 struct InitialisationNode {
     SourceSpan source;
 };
 
-using SyntaxNode = std::variant<HostCodeNode, DirectiveNode, ModuleNode, RuleNode, InitialisationNode>;
+using SyntaxNode = std::variant<HostCodeNode, DirectiveNode, ModuleNode, FilterNode, RuleNode, InitialisationNode>;
 
 struct SyntaxTree {
     std::vector<SyntaxNode> nodes;

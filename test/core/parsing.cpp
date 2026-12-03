@@ -212,4 +212,20 @@ if InLeftContext(A(left), captured) and InRightContext(B(right)):
     assert(cursor.variable.name.text(iteratorPattern) == "cursor" && cursor.variable.name.line == 12);
     assert(iterator.terms.at(0).arguments.empty());
     assert(iterator.terms.at(1).module.name.text(iteratorPattern) == "A");
+
+    const std::string filtered = "ignore: Gap +-\nproduction:\nA < B:\n    produce C\n"
+                                 "consider: A C\nA < C:\n    produce D\nignore:\nA < D:\n    produce E\n";
+    for (const auto host : {syntax::HostSyntax::Indented, syntax::HostSyntax::Braced}) {
+        syntax::ParseOptions options;
+        options.host = host;
+        const auto nodes = syntax::Parser(filtered, filtered).parse(options).nodes;
+        const auto& ignored = std::get<syntax::FilterNode>(nodes.at(0));
+        assert(ignored.method == LPY(eIgnore) && ignored.modules.text(filtered) == "Gap +-");
+        assert(std::get<syntax::RuleNode>(nodes.at(2)).filter == 0);
+        const auto& considered = std::get<syntax::FilterNode>(nodes.at(3));
+        assert(considered.method == LPY(eConsider) && considered.modules.text(filtered) == "A C");
+        assert(std::get<syntax::RuleNode>(nodes.at(4)).filter == 1);
+        assert(std::get<syntax::FilterNode>(nodes.at(5)).modules.text(filtered).empty());
+        assert(!std::get<syntax::RuleNode>(nodes.at(6)).filter);
+    }
 }

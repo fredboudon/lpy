@@ -102,61 +102,39 @@ bool ConsiderFilter::isNoneCurrent()
 */
 /*---------------------------------------------------------------------------*/
 
-ConsiderFilter::ConsiderFilter(const std::string& modules, eConsiderMethod method):
-RefCountObject(), __method(method) {
-  IncTracker(ConsiderFilter)
-  if(!modules.empty()){
-    AxialTree t(modules);
-    for(AxialTree::const_iterator _it = t.begin(); _it != t.end(); ++_it)
-      __keyword[_it->getClass()->getId()] = _it->getClass();
-  }
+static ModuleClassList resolveConsiderClasses(const std::string& modules)
+{
+    ModuleClassList classes;
+    if (!modules.empty()) {
+        const AxialTree tree(modules);
+        classes.reserve(tree.size());
+        for (const auto& module : tree) classes.push_back(module.getClass());
+    }
+    return classes;
 }
 
+ConsiderFilter::ConsiderFilter(const std::string& modules, eConsiderMethod method)
+    : ConsiderFilter(resolveConsiderClasses(modules), method)
+{}
 
-ConsiderFilter::ConsiderFilter(const ModuleClassList& modules, eConsiderMethod method):
-RefCountObject(), __method(method) {
-  IncTracker(ConsiderFilter)
-  if(!modules.empty()){
-    for(ModuleClassList::const_iterator _it = modules.begin(); _it != modules.end(); ++_it)
-      __keyword[(*_it)->getId()] = (*_it);
-  }
+ConsiderFilter::ConsiderFilter(const ModuleClassList& modules, eConsiderMethod method)
+    : RefCountObject(), core::ModuleClassFilter(modules, method)
+{
+    IncTracker(ConsiderFilter)
 }
 
-ConsiderFilter::~ConsiderFilter(){
-  DecTracker(ConsiderFilter)    
+ConsiderFilter::~ConsiderFilter()
+{
+    DecTracker(ConsiderFilter)
 }
 
-bool
-ConsiderFilter::isIgnored(const ModuleClassPtr moduleclass) const{
-  if(__keyword.empty())return false;
-  ModuleClassSet::const_iterator _it = __keyword.find(moduleclass->getId());
-  if(__method == eIgnore) return _it != __keyword.end();
-  else { 
-	  if (_it != __keyword.end()) return false;
-	  else return !moduleclass->isBracket(); // by default we consider always bracket
-	  // return _it == __keyword.end();
-  }
+bool ConsiderFilter::isIgnored(const ModuleClassPtr moduleclass) const
+{
+    return core::ModuleClassFilter::isIgnored(*moduleclass);
 }
 
-std::string
-ConsiderFilter::keyword() const{
-  if(__keyword.empty())return std::string("");
-  std::string res;
-  for(ModuleClassSet::const_iterator _it = __keyword.begin();
-	  _it != __keyword.end(); ++_it){
-		  if (_it != __keyword.begin()) res += " ";
-		  res += _it->second->name;
-  }
-  return res;
-}	
-
-std::string
-ConsiderFilter::str() const{
-  if(__keyword.empty())return std::string("");
-  std::string res = (__method == eConsider?"consider: ":"ignore: ");
-  res += keyword();
-  return res;
-}	
+std::string ConsiderFilter::keyword() const { return core::ModuleClassFilter::keyword(); }
+std::string ConsiderFilter::str() const { return core::ModuleClassFilter::str(); }
 
 ConsiderFilterPtr ConsiderFilter::ignorePredefined() 
 {   

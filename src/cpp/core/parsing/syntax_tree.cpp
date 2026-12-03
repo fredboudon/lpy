@@ -17,8 +17,6 @@ bool isPythonDirective(Directive kind, Directive section)
     switch (kind) {
     case Directive::Production:
     case Directive::EndLsystem:
-    case Directive::Consider:
-    case Directive::Ignore:
         return true;
     case Directive::Axiom:
     case Directive::Undeclare:
@@ -307,7 +305,7 @@ RuleNode Parser::rule(std::size_t start, std::size_t line, HostSyntax host) cons
     return {{start, end, line}, head, rulePatterns(head),
             {start + header.body, end, line}, header.kind, header.isStatic,
             extent.newlines, std::move(extent.unindentedBlankLines),
-            code({bodyStart, end, bodyLine}, host, CodeScope::Rule)};
+            code({bodyStart, end, bodyLine}, host, CodeScope::Rule), {}};
 }
 
 SyntaxTree Parser::parse(ParseOptions options) const
@@ -320,6 +318,8 @@ SyntaxTree Parser::parse(ParseOptions options) const
     const Parser main(source_.substr(0, limit), program);
     const Parser unmasked(source_.substr(0, limit), source_.substr(0, limit));
     Directive section = Directive::None;
+    std::optional<std::size_t> activeFilter;
+    std::size_t filterCount = 0;
     std::size_t hostDelimiters = 0;
     std::size_t operandEnd = 0;
     bool continued = false;
@@ -337,8 +337,19 @@ SyntaxTree Parser::parse(ParseOptions options) const
             const bool colon = !value.empty() && value.front() == ':';
             const bool inRules = section != Directive::None;
             const SourceSpan span{start, next, line};
+            const bool filter = (token.kind == Directive::Consider || token.kind == Directive::Ignore) &&
+                                (indented || colon || (inRules && (tail.empty() || isIndented(tail))));
 
-            if (!inRules && token.kind == Directive::Module &&
+            if (filter) {
+                const auto method = token.kind == Directive::Consider ? eConsider : eIgnore;
+                if (!colon) throw ParseError(method == eConsider ? "Cannot find ':' after consider"
+                                                               : "Cannot find ':' after ignore", line);
+                const auto modules = trim(value.substr(1));
+                const auto begin = static_cast<std::size_t>(modules.data() - program.data());
+                tree.nodes.emplace_back(FilterNode{span, method, {begin, begin + modules.size(), line}});
+                activeFilter = modules.empty() ? std::nullopt : std::optional{filterCount};
+                ++filterCount;
+            } else if (!inRules && token.kind == Directive::Module &&
                 (visible.size() == token.length || isIndented(tail))) {
                 const auto& moduleParser = indented ? unmasked : main;
                 auto declaration = moduleParser.moduleDeclaration({start, indented ? limit : end, line},
@@ -409,6 +420,7 @@ SyntaxTree Parser::parse(ParseOptions options) const
             } else {
                 if (isIndented(visible)) throw std::runtime_error("unexpected indentation before rule");
                 auto node = main.rule(start, line, options.host);
+                node.filter = activeFilter;
                 start = node.source.end;
                 line += node.newlines;
                 tree.nodes.emplace_back(std::move(node));

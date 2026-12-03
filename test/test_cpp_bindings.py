@@ -1187,3 +1187,60 @@ def test_iterator_capture_requires_one_named_variable(tmp_path, loader, suffix):
     model.write_text("Axiom: AB\nproduction:\nA > ?I(first, second):\n    produce C\nendlsystem\n")
     with pytest.raises((ValueError, RuntimeError, SyntaxError), match=r"Expected '\?I\(variable\)'"):
         loader(str(model))
+
+
+@pytest.mark.parametrize(
+    "loader, suffix, comment",
+    [(lpy.Lsystem, ".lpy", "#"), (LsystemCpp, ".lcpp", "//")],
+)
+def test_filters_follow_source_order_and_can_be_cleared(tmp_path, loader, suffix, comment):
+    model = tmp_path / ("ordered-filters" + suffix)
+    model.write_text(f"""\
+module SharedFilterGap, SharedFilterMarker
+module SharedFilterAlias = SharedFilterGap
+ignore: SharedFilterAlias +- {comment} top-level filter
+Axiom: A SharedFilterGap +- B X SharedFilterMarker C Y SharedFilterMarker D Z SharedFilterMarker E
+production:
+A < B:
+    produce P
+consider: X C Y D
+X < C:
+    produce Q
+ignore: {comment} reset
+Y < D:
+    produce R
+ignore: SharedFilterMarker
+Z < E:
+    produce S
+endlsystem
+""")
+    result = loader(str(model)).derive()
+    assert [module.name for module in result] == [
+        "A", "SharedFilterGap", "+", "-", "P",
+        "X", "SharedFilterMarker", "Q", "Y", "SharedFilterMarker", "D", "Z", "SharedFilterMarker", "S",
+    ]
+
+
+@pytest.mark.parametrize(
+    "loader, suffix, body",
+    [
+        (lpy.Lsystem, ".lpy", "    if InRightContext(B):\n        produce C\n"),
+        (LsystemCpp, ".lcpp", "    if (InRightContext(B)) {\n        produce C;\n    }\n"),
+    ],
+)
+def test_context_query_uses_the_rule_filter(tmp_path, loader, suffix, body):
+    model = tmp_path / ("query-filter" + suffix)
+    model.write_text(
+        "Axiom: A+B X+B\nproduction:\nignore: +\nA:\n" + body
+        + "consider:\nX:\n" + body + "endlsystem\n"
+    )
+    result = loader(str(model)).derive()
+    assert [module.name for module in result] == ["C", "+", "B", "X", "+", "B"]
+
+
+@pytest.mark.parametrize("loader, suffix", [(lpy.Lsystem, ".lpy"), (LsystemCpp, ".lcpp")])
+def test_filter_requires_colon(tmp_path, loader, suffix):
+    model = tmp_path / ("malformed-filter" + suffix)
+    model.write_text("Axiom: AB\nproduction:\nignore B\nA:\n    produce C\nendlsystem\n")
+    with pytest.raises((ValueError, RuntimeError, SyntaxError), match="Cannot find ':' after ignore"):
+        loader(str(model))

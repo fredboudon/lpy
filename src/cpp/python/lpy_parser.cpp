@@ -655,7 +655,7 @@ Lsystem::set( const std::string&   _rules , std::string * pycode,
   int homomorphism_max_depth_lineno = 0;
   int mode = -1;
   int group = 0;
-  ConsiderFilterPtr currentConsider;
+  std::vector<ConsiderFilterPtr> filters;
   const auto emitExpression = [&](const std::string& generated, std::string_view original) {
       code += generated;
       const auto missingLines = std::count(original.begin(), original.end(), '\n') -
@@ -699,10 +699,16 @@ Lsystem::set( const std::string&   _rules , std::string * pycode,
                   code += declaration.name + " = ModuleClass.get('" + declaration.name + "'); ";
           }
           appendPythonComment(code, original);
+      } else if (const auto* filter = std::get_if<syntax::FilterNode>(&entry)) {
+          const auto modules = filter->modules.text(rules);
+          filters.push_back(modules.empty() ? ConsiderFilterPtr{}
+              : ConsiderFilterPtr(new ConsiderFilter(std::string(modules), filter->method)));
+          appendPythonComment(code, original);
       } else if (const auto* rule = std::get_if<syntax::RuleNode>(&entry)) {
           for (const auto offset : rule->unindentedBlankLines)
               LsysWarning("IndentationWarning: missing indent.", filename, lineno + offset);
-          auto& compiled = __addRule(rules, mode, group, lineno, currentConsider, rule);
+          const auto filter = rule->filter ? filters.at(*rule->filter) : ConsiderFilterPtr{};
+          auto& compiled = __addRule(rules, mode, group, lineno, filter, rule);
           code += compiled.getCoreCode(*rule, rules);
           addedcode += compiled.getCallerCode();
       } else {
@@ -760,16 +766,6 @@ Lsystem::set( const std::string&   _rules , std::string * pycode,
           case syntax::Directive::EndLsystem:
               if (mode == -1) LsysParserSyntaxError("endlsystem found before production statement.");
               mode = -1;
-              appendPythonComment(code, original);
-              break;
-          case syntax::Directive::Consider:
-          case syntax::Directive::Ignore:
-              if (!directive.hasColon) LsysParserSyntaxError("Cannot find ':' after " +
-                  std::string(directive.kind == syntax::Directive::Consider ? "consider" : "ignore"));
-              if (syntax::trim(argument).empty()) currentConsider = ConsiderFilterPtr();
-              else if (directive.kind == syntax::Directive::Consider)
-                  currentConsider = ConsiderFilter::consider(std::string(argument));
-              else currentConsider = ConsiderFilter::ignore(std::string(argument));
               appendPythonComment(code, original);
               break;
           case syntax::Directive::Undeclare: {

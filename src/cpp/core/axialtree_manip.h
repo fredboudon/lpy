@@ -32,7 +32,7 @@
 #define __axialtree_manip_h__
 
 #include "../lpy_config.h"
-#include "module.h"
+#include "consider.h"
 #include <cassert>
 #include <list>
 #include <stack>
@@ -44,10 +44,6 @@ LPY_BEGIN_NAMESPACE
 /*---------------------------------------------------------------------------*/
 
 namespace core {
-struct ModuleFilter {
-    virtual ~ModuleFilter() = default;
-    virtual bool isIgnored(const Module&) const = 0;
-};
 
 template<class Iterator>
 using AxialIteratorMap = std::unordered_map<std::size_t, Iterator>;

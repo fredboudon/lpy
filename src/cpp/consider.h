@@ -31,7 +31,7 @@
 #ifndef __CONSIDER_H__
 #define __CONSIDER_H__
 
-#include "global.h"
+#include "core/consider.h"
 #include "module.h"
 
 LPY_BEGIN_NAMESPACE
@@ -41,7 +41,7 @@ LPY_BEGIN_NAMESPACE
 class ConsiderFilter;
 typedef RCPtr<ConsiderFilter> ConsiderFilterPtr;
 
-class LPY_API ConsiderFilter  : public TOOLS(RefCountObject) {
+class LPY_API ConsiderFilter  : public TOOLS(RefCountObject), public core::ModuleClassFilter {
 public:
 
   ConsiderFilter(const std::string& modules, eConsiderMethod method = eConsider);
@@ -64,13 +64,13 @@ public:
   inline bool isIgnored(const std::string& module) const
   { return isIgnored(ModuleClassTable::get().getClass(module)); }
 
-  inline bool isIgnored(const Module& module) const
+  inline bool isIgnored(const Module& module) const override
   { return isIgnored(module.getClass()); }
 
   bool isIgnored(const ModuleClassPtr module) const;
 
-  inline bool ignoring() const { return __method == eIgnore; }
-  inline eConsiderMethod method() const { return __method; }
+  inline bool ignoring() const { return method() == eIgnore; }
+  inline eConsiderMethod method() const { return core::ModuleClassFilter::method(); }
 
   std::string keyword() const;
 
@@ -103,11 +103,6 @@ public:
 
   static ConsiderFilterPtr ignorePredefined() ;
 
-protected:
-  /// attributes for ignore and consider
-  typedef pgl_hash_map<size_t,ModuleClassPtr> ModuleClassSet;
-  ModuleClassSet __keyword;
-  eConsiderMethod __method;
 };
 
 

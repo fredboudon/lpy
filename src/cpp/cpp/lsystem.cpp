@@ -755,8 +755,21 @@ void Lsystem::read(const std::string& filename)
             return entry != metadata.end() && entry->second.parameters ? *entry->second.parameters
                                                                      : type.getParameterNames();
         };
+        std::vector<std::shared_ptr<const ModuleFilter>> filters;
+        const auto resolveFilters = [&](std::size_t beforeDeclaration) {
+            while (filters.size() < source.filters.size()) {
+                const auto& filter = source.filters[filters.size()];
+                if (filter.beforeDeclaration != beforeDeclaration) break;
+                core::ModuleClassList modules;
+                modules.reserve(filter.modules.size());
+                for (const auto& name : filter.modules) modules.push_back(bindings->getClass(name));
+                if (modules.empty()) filters.emplace_back();
+                else filters.push_back(std::make_shared<core::ModuleClassFilter>(modules, filter.method));
+            }
+        };
         // Build declarations in source order without publishing their metadata until loading succeeds.
         for (std::size_t index = 0; index < source.moduleLines.size(); ++index) {
+            resolveFilters(index);
             const auto& line = source.moduleLines[index];
             const auto scale = line.metadata.scale ? compiled->scale(index, line.source.line) : core::ModuleClass::DEFAULT_SCALE;
             core::ModuleClassList bases;
@@ -778,6 +791,7 @@ void Lsystem::read(const std::string& filename)
                 }
             }
         }
+        resolveFilters(source.moduleLines.size());
         ModuleString axiom;
         for (const auto& token : source.axiom) {
             MatchModule module(bindings->getClass(token.name));
@@ -824,7 +838,7 @@ void Lsystem::read(const std::string& filename)
                 lower(patterns.right), lower(patterns.newRight)};
             const auto body = compiled->body(index);
             const auto location = filename + ":" + std::to_string(rule.body.firstLine);
-            loaded.addProductionRule(LsysRule(std::move(nativePatterns),
+            LsysRule nativeRule(std::move(nativePatterns),
                 [compiled, bindings, body, location](const MatchArguments& arguments, LsysRule::Query* query)
                     -> std::optional<ModuleString> {
                     CaptureStorage storage;
@@ -837,7 +851,9 @@ void Lsystem::read(const std::string& filename)
                     if (applied < 0) throw std::runtime_error(location + ": exception in C++ rule body");
                     if (!applied) return std::nullopt;
                     return std::move(output.modules);
-                }, index));
+                }, index);
+            if (rule.filter) nativeRule.consider(filters.at(*rule.filter));
+            loaded.addProductionRule(std::move(nativeRule));
         }
         LsysContext::LoadedAttributes attributes;
         for (const auto& [type, staged] : metadata) {
