@@ -116,6 +116,87 @@ ModuleDeclarations parseModuleDeclarations(std::string_view source, char delimit
     return {std::move(modules), pos};
 }
 
+namespace {
+
+std::vector<std::string> parseBaseNames(std::string_view value)
+{
+    value = trim(value);
+    if (value.empty()) return {};
+    if (value.front() != '(' && value.front() != '[') return {std::string(value)};
+    const auto close = value.front() == '(' ? ')' : ']';
+    if (value.back() != close || value.size() < 2)
+        throw std::runtime_error("Expected a closing delimiter for base modules");
+    value = trim(value.substr(1, value.size() - 2));
+    std::vector<std::string> bases;
+    while (!value.empty()) {
+        const auto comma = value.find(',');
+        const auto name = trim(value.substr(0, comma));
+        if (name.empty()) throw std::runtime_error("Expected a base module name");
+        bases.emplace_back(name);
+        if (comma == std::string_view::npos) break;
+        value = trim(value.substr(comma + 1));
+    }
+    return bases;
+}
+
+std::size_t metadataValueEnd(std::string_view layout, std::size_t position, char delimiter)
+{
+    std::vector<char> ends;
+    while (position < layout.size()) {
+        const char ch = layout[position];
+        if (ends.empty() && (ch == ',' || ch == delimiter || ch == '\n' || ch == '#')) break;
+        if (ch == '"' || ch == '\'') {
+            const auto open = position++;
+            const bool triple = layout.substr(open, 3) == std::string(3, ch);
+            const auto quote = layout.substr(open, triple ? 3 : 1);
+            position = open + quote.size();
+            while (position < layout.size() && layout.substr(position, quote.size()) != quote)
+                position += layout[position] == '\\' && position + 1 < layout.size() ? 2 : 1;
+            if (position == layout.size()) throw std::runtime_error("Unterminated module attribute string");
+            position += quote.size();
+            continue;
+        }
+        switch (ch) {
+        case '(': ends.push_back(')'); break;
+        case '[': ends.push_back(']'); break;
+        case '{': ends.push_back('}'); break;
+        case ')': case ']': case '}':
+            if (ends.empty() || ends.back() != ch)
+                throw std::runtime_error("Unexpected closing delimiter in module metadata");
+            ends.pop_back();
+            break;
+        }
+        ++position;
+    }
+    if (!ends.empty()) throw std::runtime_error("Unclosed delimiter in module metadata");
+    return position;
+}
+
+} // namespace
+
+ParsedModuleMetadata parseModuleMetadata(std::string_view source, std::string_view layout, char delimiter)
+{
+    ParsedModuleMetadata result{{}, 0};
+    if (layout.empty() || layout.front() != ':') return result;
+    auto& pos = result.end;
+    do {
+        pos = skipHorizontalSpace(layout, pos + 1, layout.size());
+        const auto start = pos;
+        while (pos < layout.size() && layout[pos] != delimiter && (alnum(layout[pos]) || layout[pos] == '_')) ++pos;
+        const auto key = layout.substr(start, pos - start);
+        pos = skipHorizontalSpace(layout, pos, layout.size());
+        if (key.empty() || pos == layout.size() || layout[pos] != '=')
+            throw std::runtime_error("Invalid module attribute in module declaration ('=' missing).");
+        const auto valueStart = pos + 1;
+        pos = metadataValueEnd(layout, valueStart, delimiter);
+        const auto value = trim(source.substr(valueStart, pos - valueStart));
+        if (key == "scale") result.metadata.scale = value;
+        else if (key == "base") result.metadata.bases = parseBaseNames(layout.substr(valueStart, pos - valueStart));
+        else result.metadata.otherAttributes.emplace_back(key);
+    } while (pos < layout.size() && layout[pos] == ',' && layout[pos] != delimiter);
+    return result;
+}
+
 std::string_view productionKeyword(ProductionCommand command)
 {
     switch (command) {

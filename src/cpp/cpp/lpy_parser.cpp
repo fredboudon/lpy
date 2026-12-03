@@ -119,9 +119,11 @@ ModuleToken readModule(Text source, Text layout, std::size_t& pos, const SourceM
     const auto token = layout.substr(pos, last - pos);
     std::size_t length = 0;
     classes.findPrefix(token.begin(), token.end(), length);
-    for (const auto& module : model.modules) {
-        if (module.name.size() > length && token.substr(0, module.name.size()) == module.name)
-            length = module.name.size();
+    for (const auto& line : model.moduleLines) {
+        for (const auto& module : line.modules) {
+            if (module.name.size() > length && token.substr(0, module.name.size()) == module.name)
+                length = module.name.size();
+        }
     }
     if (!length && !letter(token.front())) throw std::runtime_error("expected a module name");
     if (!length) length = 1;
@@ -322,10 +324,13 @@ SourceModel readModel(const std::string& filename)
                 (visible.size() == directive.length || syntax::isIndented(visible.substr(directive.length)))) {
                 auto declaration = syntax::parseModuleDeclarations(visible.substr(directive.length));
                 if (declaration.modules.empty()) throw std::runtime_error("expected a module declaration");
-                const auto remainder = trim(visible.substr(directive.length + declaration.end));
-                if (!remainder.empty() && remainder.front() != '#')
-                    throw std::runtime_error("module metadata is not supported in .lcpp declarations");
-                for (auto& module : declaration.modules) model.modules.push_back(std::move(module));
+                const auto offset = directive.length + declaration.end;
+                auto parsed = syntax::parseModuleMetadata(Text(source).substr(start + offset, end - offset),
+                                                          visible.substr(offset));
+                if (!parsed.metadata.otherAttributes.empty())
+                    throw std::runtime_error("Unsupported module attribute '" +
+                                             parsed.metadata.otherAttributes.front() + "'");
+                model.moduleLines.push_back({line, std::move(declaration.modules), std::move(parsed.metadata)});
             } else if (!production && directive.kind == syntax::Directive::Axiom && !tail.empty() && tail.front() == ':') {
                 if (axiomSeen) throw std::runtime_error("duplicate Axiom directive");
                 axiomSeen = true;

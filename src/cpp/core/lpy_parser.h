@@ -46,6 +46,21 @@ struct ModuleDeclarations {
 LPY_API ModuleDeclarations parseModuleDeclarations(std::string_view source, char delimiter = '\n',
                                                   bool allowVariadicParameters = false);
 
+struct ModuleMetadata {
+    std::optional<std::string> scale;
+    std::vector<std::string> bases;
+    std::vector<std::string> otherAttributes;
+};
+
+struct ParsedModuleMetadata {
+    ModuleMetadata metadata;
+    std::size_t end;
+};
+
+// Begins at ':' when metadata is present. A backend can supply masked host tokens.
+LPY_API ParsedModuleMetadata parseModuleMetadata(std::string_view source, std::string_view layout,
+                                                 char delimiter = '\n');
+
 struct RuleExtent {
     std::size_t length;
     std::size_t newlines;

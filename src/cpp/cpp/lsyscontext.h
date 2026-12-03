@@ -40,6 +40,8 @@ public:
     }
 
     void clear() {
+        detachLoadedAttributes();
+        loadedAttributes_.clear();
         resetDerivationState();
         clearDeclarations();
         reset_nproduction();
@@ -57,13 +59,41 @@ private:
     friend class Lsystem;
 
     using LoadedAliases = std::vector<std::pair<std::string, core::ModuleClassPtr>>;
+    using LoadedAttributes = std::vector<std::pair<core::ModuleClassPtr, std::shared_ptr<core::ModuleClassAttributes>>>;
 
-    void replaceLoadedDeclarations(const core::ModuleClassList& modules, const LoadedAliases& aliases) {
+    void replaceLoadedDeclarations(const core::ModuleClassList& modules, const LoadedAliases& aliases,
+                                   LoadedAttributes attributes) {
         clear();
         for (const auto& module : modules) addModule(module);
-        if (isCurrent()) activateModules();
+        loadedAttributes_ = std::move(attributes);
+        if (isCurrent()) {
+            activateModules();
+            attachLoadedAttributes();
+        }
         for (const auto& [name, type] : aliases) declareAlias(name, type);
     }
+
+    void activate() override {
+        core::LsysContext::activate();
+        attachLoadedAttributes();
+    }
+
+    void deactivate() override {
+        detachLoadedAttributes();
+        core::LsysContext::deactivate();
+    }
+
+    void attachLoadedAttributes() {
+        for (const auto& [type, attributes] : loadedAttributes_) type->setContextAttributes(attributes);
+    }
+
+    void detachLoadedAttributes() {
+        for (const auto& [type, attributes] : loadedAttributes_) {
+            if (type->contextAttributes() == attributes) type->setContextAttributes(nullptr);
+        }
+    }
+
+    LoadedAttributes loadedAttributes_;
 
     struct AppendProduction {
         void operator()(ModuleString& destination, const ModuleString& production) const {

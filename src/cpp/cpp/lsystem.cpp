@@ -21,6 +21,7 @@ using detail::SourceBlock;
 using detail::SourceModel;
 
 std::string ruleSymbol(std::size_t index) { return "lpy_rule_" + std::to_string(index); }
+std::string scaleSymbol(std::size_t index) { return "lpy_scale_" + std::to_string(index); }
 
 void writeBlock(std::ostream& output, const SourceBlock& block)
 {
@@ -35,10 +36,12 @@ void writeSource(std::ostream& output, const SourceModel& model)
     output << R"cpp(
 #include <cstddef>
 #include <initializer_list>
+#include <limits>
 #include <map>
 #include <stdexcept>
 #include <string>
 #include <string_view>
+#include <type_traits>
 #include <utility>
 #include <vector>
 
@@ -49,6 +52,20 @@ void writeSource(std::ostream& output, const SourceModel& model)
 #endif
 
 namespace {
+template<class Value>
+int lpy_scale_value(Value value) {
+    static_assert(std::is_integral_v<Value>, "scale requires an integral C++ expression");
+    if constexpr (std::numeric_limits<Value>::digits > std::numeric_limits<int>::digits) {
+        if (value > static_cast<Value>(std::numeric_limits<int>::max()))
+            throw std::out_of_range("scale exceeds int range");
+        if constexpr (std::is_signed_v<Value>) {
+            if (value < static_cast<Value>(std::numeric_limits<int>::min()))
+                throw std::out_of_range("scale exceeds int range");
+        }
+    }
+    return static_cast<int>(value);
+}
+
 using Emit = void (*)(void*, const char*, std::size_t, const double*, std::size_t) noexcept;
 using Capture = bool (*)(void*, const char*, std::size_t, double) noexcept;
 using Query = int (*)(void*, bool, std::size_t, void*, Capture) noexcept;
@@ -109,6 +126,14 @@ struct Producer {
 }
 )cpp";
     for (const auto& block : model.declarations) writeBlock(output, block);
+    for (std::size_t index = 0; index < model.moduleLines.size(); ++index) {
+        const auto& line = model.moduleLines[index];
+        if (!line.metadata.scale) continue;
+        output << "LPY_EXPORT int " << scaleSymbol(index) << "(int* scale) noexcept {\n"
+               << "    try { *scale = lpy_scale_value(\n";
+        writeBlock(output, {line.line, *line.metadata.scale});
+        output << "); return 0; } catch (...) { return -1; }\n}\n";
+    }
     for (std::size_t index = 0; index < model.rules.size(); ++index) {
         const auto& rule = model.rules[index];
         output << "LPY_EXPORT int " << ruleSymbol(index)
@@ -192,13 +217,27 @@ public:
 
     CompiledBody body(std::size_t index)
     {
-        const auto symbol = ruleSymbol(index);
-        auto address = library_.resolve(symbol.c_str());
-        if (!address) throw std::runtime_error(library_.errorString().toStdString());
-        return reinterpret_cast<CompiledBody>(address);
+        return resolve<CompiledBody>(ruleSymbol(index));
+    }
+
+    int scale(std::size_t index, std::size_t line)
+    {
+        using ReadScale = int (*)(int*) noexcept;
+        int value;
+        if (resolve<ReadScale>(scaleSymbol(index))(&value) != 0)
+            throw std::runtime_error("line " + std::to_string(line) + ": invalid C++ scale value");
+        return value;
     }
 
 private:
+    template<class Function>
+    Function resolve(const std::string& symbol)
+    {
+        auto address = library_.resolve(symbol.c_str());
+        if (!address) throw std::runtime_error(library_.errorString().toStdString());
+        return reinterpret_cast<Function>(address);
+    }
+
     QTemporaryDir directory_;
     QLibrary library_;
 };
@@ -207,11 +246,22 @@ struct ModuleBindings {
     std::unordered_map<std::string, core::ModuleClassPtr> declarations;
     std::vector<MatchingEngine::PatternString> queries;
 
-    core::ModuleClassPtr getClass(const std::string& name) const {
+    core::ModuleClassPtr findClass(const std::string& name) const {
         const auto declared = declarations.find(name);
         if (declared != declarations.end()) return declared->second;
+        return core::ModuleClassTable::get().find(name);
+    }
+
+    core::ModuleClassPtr getClass(const std::string& name) const {
+        if (auto type = findClass(name)) return type;
         return core::ModuleClassTable::get().getClass(name);
     }
+};
+
+struct StagedMetadata {
+    core::ModuleClassPtr type;
+    std::optional<std::vector<std::string>> parameters;
+    std::shared_ptr<core::ModuleClassAttributes> attributes;
 };
 
 struct Production {
@@ -278,39 +328,70 @@ void Lsystem::read(const std::string& filename)
         auto& table = core::ModuleClassTable::get();
         core::ModuleClassList declarations;
         LsysContext::LoadedAliases aliases;
-        // Resolve classes only after compilation. Declarations retain the registry's
-        // classes without altering other contexts during staging.
-        for (const auto& module : source.modules) {
+        std::unordered_map<const core::ModuleClass*, StagedMetadata> metadata;
+        const auto rememberClass = [&](const core::ModuleClassPtr& type) {
+            if (std::find(declarations.begin(), declarations.end(), type) == declarations.end())
+                declarations.push_back(type);
+        };
+        const auto resolveDeclaration = [&](const core::syntax::ModuleDeclaration& module) {
             if (module.alias) {
-                const auto local = bindings->declarations.find(*module.alias);
-                const auto type = local == bindings->declarations.end() ? table.find(*module.alias) : local->second;
+                const auto type = bindings->findClass(*module.alias);
                 if (!type) throw std::invalid_argument("Undefined module '" + *module.alias + "' for alias '" +
                                                        module.name + "'");
-                if (module.name == *module.alias) continue;
+                if (module.name == *module.alias) return type;
                 context_.validateScopedAliasName(module.name);
                 if (!bindings->declarations.emplace(module.name, type).second)
                     throw std::invalid_argument("Redeclaration of alias '" + module.name + "'");
                 aliases.emplace_back(module.name, type);
-                // A target owned by the active context must still be active after it is suspended.
+                // Keep a target owned by the active context available after it is suspended.
                 const auto* active = core::LsysContext::activeContext();
-                if (active && active->isDeclared(type) &&
-                    std::find(declarations.begin(), declarations.end(), type) == declarations.end())
-                    declarations.push_back(type);
-                continue;
+                if (active && active->isDeclared(type)) rememberClass(type);
+                return type;
             }
             if (std::any_of(aliases.begin(), aliases.end(), [&](const auto& alias) {
                     return alias.first == module.name;
                 }))
                 throw std::invalid_argument("Redeclaration of alias '" + module.name + "' as a module");
-            if (bindings->declarations.count(module.name)) continue;
-            auto type = table.find(module.name);
+            auto type = bindings->findClass(module.name);
             if (!type) {
                 type = table.declare(module.name);
                 type->desactivate();
             }
             bindings->declarations.emplace(module.name, type);
-            if (std::find(declarations.begin(), declarations.end(), type) == declarations.end())
-                declarations.push_back(std::move(type));
+            rememberClass(type);
+            return type;
+        };
+        const auto attributesOf = [&](const core::ModuleClass& type) -> const core::ModuleClassAttributes* {
+            const auto entry = metadata.find(&type);
+            return entry == metadata.end() ? nullptr : entry->second.attributes.get();
+        };
+        const auto parametersOf = [&](const core::ModuleClass& type) {
+            const auto entry = metadata.find(&type);
+            return entry != metadata.end() && entry->second.parameters ? *entry->second.parameters
+                                                                     : type.getParameterNames();
+        };
+        // Build declarations in source order without publishing their metadata until loading succeeds.
+        for (std::size_t index = 0; index < source.moduleLines.size(); ++index) {
+            const auto& line = source.moduleLines[index];
+            const auto scale = line.metadata.scale ? compiled->scale(index, line.line) : core::ModuleClass::DEFAULT_SCALE;
+            core::ModuleClassList bases;
+            for (const auto& name : line.metadata.bases) {
+                auto base = bindings->findClass(name);
+                if (!base) throw std::invalid_argument("Undefined base class '" + name + "'");
+                bases.push_back(std::move(base));
+            }
+            for (const auto& module : line.modules) {
+                const auto type = resolveDeclaration(module);
+                auto& staged = metadata.try_emplace(type.get(), StagedMetadata{type, {}, {}}).first->second;
+                if (!module.alias) staged.parameters = module.parameters;
+                if (scale == core::ModuleClass::DEFAULT_SCALE && bases.empty()) continue;
+                if (!staged.attributes) staged.attributes = std::make_shared<core::ModuleClassAttributes>();
+                if (scale != core::ModuleClass::DEFAULT_SCALE) staged.attributes->scale = scale;
+                if (!bases.empty()) {
+                    if (!staged.parameters) staged.parameters = type->getParameterNames();
+                    staged.attributes->setBases(*type, bases, *staged.parameters, attributesOf, parametersOf);
+                }
+            }
         }
         ModuleString axiom;
         for (const auto& token : source.axiom) {
@@ -352,12 +433,14 @@ void Lsystem::read(const std::string& filename)
                     return std::move(output.modules);
                 }, index));
         }
-        for (const auto& module : source.modules) {
-            if (!module.alias) bindings->getClass(module.name)->setParameterNames(module.parameters);
+        LsysContext::LoadedAttributes attributes;
+        for (const auto& [type, staged] : metadata) {
+            if (staged.parameters) staged.type->setParameterNames(*staged.parameters);
+            if (staged.attributes) attributes.emplace_back(staged.type, staged.attributes);
         }
         loaded.ruleRevision_ = ruleRevision_ + 1;
         Base::operator=(loaded);
-        context_.replaceLoadedDeclarations(declarations, aliases);
+        context_.replaceLoadedDeclarations(declarations, aliases, std::move(attributes));
     } catch (const std::exception& error) {
         throw std::runtime_error(filename + ": " + error.what());
     }

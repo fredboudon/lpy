@@ -558,58 +558,15 @@ Lsystem::set( const std::string&   _rules , std::string * pycode,
           if(has_directive(_it,begcode,endpycode,syntax::Directive::Module)){
             code+=std::string(beg,_it2);
 			LpyParsing::ModLineDeclaration modules = LpyParsing::parse_moddeclaration_line(_it,endpycode);
-			int scale = ModuleClass::DEFAULT_SCALE;
-			ModuleClassList inheritance;
-			pgl_hash_map_string<boost::python::object> properties;
-			// for (pgl_hash_map_string<std::string>::iterator itmeta = modules.second.begin(); itmeta != modules.second.end(); ++itmeta)
-			//	printf("'%s' = '%s'\n",itmeta->first.c_str(),itmeta->second.c_str());
-			if(!modules.second.empty()){
-				pgl_hash_map_string<std::string>::iterator it = modules.second.find("scale");
-				if (it != modules.second.end()) {
-					scale = extract<int>(__context.evaluate(it->second))();
-					modules.second.erase(it);
-				}
-				it = modules.second.find("base");
-				if (it != modules.second.end()) {
-					std::string inherit = LpyParsing::removeSpaces(it->second);
-					if(!inherit.empty()) {
-						if (inherit[0] == '[' || inherit[0] == '('){
-							inherit.insert(inherit.begin()+1,'\'');
-							size_t len = inherit.size();
-							if (inherit[len-1] != ']' && inherit[len-1] != ')')
-								LsysError("Invalid base modules '"+it->second+"'","",lineno);
-							inherit.insert(inherit.end()-1,'\'');
-							std::string::iterator itinh = inherit.begin();
-							size_t nbelem = 0;
-							while (itinh != inherit.end()){
-								itinh = std::find<std::string::iterator>(itinh,inherit.end(),',');
-								if (itinh != inherit.end()){
-									nbelem += 1;
-									inherit.insert(itinh+1,'\'');
-									inherit.insert(itinh,'\'');
-									itinh += 2;
-								}
-							}
-							if (nbelem == 0) {
-								inherit.insert(inherit.end()-1,',');
-							}
-						}
-						else {
-							inherit.insert(inherit.begin(),'\'');
-							inherit.insert(inherit.begin(),'[');
-							inherit.insert(inherit.end(),'\'');
-							inherit.insert(inherit.end(),']');
-						}
-						std::vector<std::string> inheritedclassnames = extract_vec<std::string>(__context.evaluate(inherit))();
-						for(std::vector<std::string>::const_iterator iticl = inheritedclassnames.begin(); iticl != inheritedclassnames.end(); ++iticl){
-							ModuleClassPtr bsclass = ModuleClassTable::get().find(*iticl);
-							if (!bsclass) LsysError("Undefined base class '"+*iticl+"'.","",lineno);
-							inheritance.push_back(bsclass);
-						}
-					}
-					modules.second.erase(it);
-				}
-			}
+            const auto& metadata = modules.second;
+            const int scale = metadata.scale ? extract<int>(__context.evaluate(*metadata.scale))()
+                                             : ModuleClass::DEFAULT_SCALE;
+            ModuleClassList inheritance;
+            for (const auto& name : metadata.bases) {
+                auto base = ModuleClassTable::get().find(name);
+                if (!base) LsysError("Undefined base class '" + name + "'.", "", lineno);
+                inheritance.push_back(std::move(base));
+            }
 			for(LpyParsing::ModDeclarationList::const_iterator itmod = modules.first.begin(); 
 				 itmod != modules.first.end(); ++itmod){
 				ModuleClassPtr mod;
@@ -1602,39 +1559,17 @@ LpyParsing::parse_moddeclaration_line(std::string::const_iterator& beg,
 								 std::string::const_iterator endpos,
 								 char delim)
 {
-  ModLineDeclaration result;
-  std::string::const_iterator _it = beg;
-  result.first = LpyParsing::parse_moddeclist(_it,endpos,delim);
-  MetaModDeclaration metainfo;
-  std::string scalevalue;
-  if (_it != endpos && *_it == ':') {
-	  while (_it != endpos && *_it != delim && *_it != '\n' && *_it != '#') {
-		  ++_it;
-		  std::string key;
-		  while ((*_it == ' ' || *_it == '\t' || *_it == '\n')&& *_it != delim)++_it;
-		  std::string::const_iterator _keybeg = _it;
-		  while ((isalnum(*_it) || *_it == '_')&& *_it != delim)++_it;
-		  key = std::string(_keybeg,_it);
-		  while ((*_it == ' ' || *_it == '\t' || *_it == '\n')&& *_it != delim)++_it;
-		  if (_it == endpos || *_it == delim || *_it != '=')
-			  LsysSyntaxError("Invalid module attribute in module declaration ('=' missing).");
-		  else _it++;
-		  while ((*_it == ' ' || *_it == '\t' || *_it == '\n')&& *_it != delim)++_it;
-		  std::string::const_iterator _valbeg = _it;
-		  while(_it != endpos && *_it != ',' && *_it != '\n' && *_it != '#' && *_it != delim) {
-			  if (*_it == '[' || *_it == '(' || *_it == '{' || *_it == '\'' || *_it == '"') _it = next_token(_it,endpos);
-			  else ++_it;
-		  }
-		  if (_valbeg != _it){
-			  std::string value = std::string(_valbeg,_it);
-			  metainfo[key] = value;
-		  }
-		  else metainfo[key] = "";
-	  }
-  }
-  result.second = metainfo;
-  beg = _it;
-  return result;
+    auto modules = LpyParsing::parse_moddeclist(beg, endpos, delim);
+    if (beg == endpos) return {std::move(modules), {}};
+    try {
+        const std::string_view source(&*beg, endpos - beg);
+        auto parsed = syntax::parseModuleMetadata(source, source, delim);
+        beg += parsed.end;
+        return {std::move(modules), std::move(parsed.metadata)};
+    } catch (const std::runtime_error& error) {
+        LsysSyntaxError(error.what());
+    }
+    return {};
 }
 
 

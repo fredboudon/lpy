@@ -24,9 +24,15 @@ struct SourceModule {
     std::vector<Arg> arguments;
 };
 
+struct SourceModuleLine {
+    std::size_t line;
+    std::vector<core::syntax::ModuleDeclaration> modules;
+    core::syntax::ModuleMetadata metadata;
+};
+
 struct SourceModel {
     std::vector<SourceModule<double>> axiom;
-    std::vector<core::syntax::ModuleDeclaration> modules;
+    std::vector<SourceModuleLine> moduleLines;
     std::size_t iterations = 1;
     std::vector<SourceBlock> declarations;
     std::vector<SourceRule> rules;

@@ -36,7 +36,6 @@
 #include <string>
 #include <vector>
 #include <plantgl/tool/util_types.h>
-#include <plantgl/tool/util_hashmap.h>
 
 LPY_BEGIN_NAMESPACE
 
@@ -113,7 +112,7 @@ public:
 	static inline ModNameList parse_modlist(std::string modules)
 		{ std::string::const_iterator it = modules.begin(); return parse_modlist(it, modules.end()); }
 
-	typedef pgl_hash_map_string<std::string> MetaModDeclaration;
+	using MetaModDeclaration = core::syntax::ModuleMetadata;
 	typedef std::pair<ModDeclarationList,MetaModDeclaration> ModLineDeclaration;
 	static ModLineDeclaration parse_moddeclaration_line(std::string::const_iterator& beg,
 											  std::string::const_iterator endpos,

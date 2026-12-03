@@ -253,6 +253,18 @@ public:
     }
 
     void setBases(ModuleClass& owner, ModuleClassList bases) {
+        auto parameters = bases.empty() ? std::vector<std::string>{} : owner.getParameterNames();
+        const bool mergeParameters = !bases.empty();
+        setBases(owner, std::move(bases), parameters,
+                 [](const ModuleClass&) -> const ModuleClassAttributes* { return nullptr; },
+                 [](const ModuleClass& base) { return base.getParameterNames(); });
+        if (mergeParameters) owner.setParameterNames(parameters);
+    }
+
+    // Loaders can resolve against staged declarations before publishing them.
+    template<class AttributesOf, class ParametersOf>
+    void setBases(const ModuleClass& owner, ModuleClassList bases, std::vector<std::string>& parameters,
+                  AttributesOf attributesOf, ParametersOf parametersOf) {
         std::unordered_map<const ModuleClass*, std::size_t> ids;
         std::vector<const ModuleClass*> pending;
         for (auto it = bases.rbegin(); it != bases.rend(); ++it)
@@ -264,19 +276,17 @@ public:
             if (!base) throw std::invalid_argument("Invalid base module");
             if (base == &owner) throw std::invalid_argument("Cyclic inheritance");
             if (!ids.emplace(base, base->getId()).second) continue;
-            if (inheritedScale == ModuleClass::DEFAULT_SCALE) inheritedScale = base->getScale();
-            const auto inherited = base->getBases();
+            const auto* attributes = attributesOf(*base);
+            if (inheritedScale == ModuleClass::DEFAULT_SCALE)
+                inheritedScale = attributes ? attributes->scale : base->getScale();
+            const auto inherited = attributes ? attributes->bases() : base->getBases();
             for (auto it = inherited.rbegin(); it != inherited.rend(); ++it)
                 pending.push_back(it->get());
         }
 
-        if (!bases.empty()) {
-            auto parameters = owner.getParameterNames();
-            for (const auto& base : bases) {
-                const auto inherited = base->getParameterNames();
-                parameters.insert(parameters.end(), inherited.begin(), inherited.end());
-            }
-            owner.setParameterNames(parameters);
+        for (const auto& base : bases) {
+            const auto inherited = parametersOf(*base);
+            parameters.insert(parameters.end(), inherited.begin(), inherited.end());
         }
         scale = inheritedScale;
         bases_ = std::move(bases);

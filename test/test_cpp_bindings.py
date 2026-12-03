@@ -595,3 +595,65 @@ endlsystem
         result = system.derive()
         assert result[0].name == "SecondAliasTarget" and result[0].getParameter("value") == 2
     assert table.find("ReloadTip") is None
+
+
+def test_module_metadata_shares_classes_and_scopes_attributes(tmp_path):
+    source = """\
+module SharedMetadataBase(weight): scale = 2 + 1
+module SharedMetadataOther(age): scale = 9
+module SharedMetadataChild(length): base = (SharedMetadataBase, SharedMetadataOther)
+module SharedMetadataTip(tip): base = [SharedMetadataChild], scale = 6
+module SharedMetadataResult(total)
+Axiom: SharedMetadataChild(2, 5, 7)
+derivation length: 1
+production:
+SharedMetadataBase(length, weight, age):
+    produce SharedMetadataResult(length + weight + age)
+endlsystem
+"""
+    lpy_model = tmp_path / "metadata.lpy"
+    lcpp_model = tmp_path / "metadata.lcpp"
+    lpy_model.write_text(source)
+    cpp_source = "constexpr int plant_scale() { return 12; }\n" + source.replace(
+        "2 + 1", "plant_scale() // computed in C++"
+    )
+    lcpp_model.write_text(cpp_source)
+
+    python_system = lpy.Lsystem(str(lpy_model))
+    python_context = python_system.context()
+    python_context.options.setSelection("Module inheritance", 1)
+    cpp_system = LsystemCpp(str(lcpp_model))
+    cpp_context = cpp_system.context()
+    table = ModuleClassTable.get()
+
+    def check(system, scale):
+        child = table.find("SharedMetadataChild")
+        base = table.find("SharedMetadataBase")
+        tip = table.find("SharedMetadataTip")
+        assert child.scale == base.scale == scale
+        assert tip.scale == 6 and tip.issubclass(base)
+        assert [module.name for module in child.bases] == ["SharedMetadataBase", "SharedMetadataOther"]
+        assert child.parameterNames == ["length", "weight", "age"]
+        result = system.derive()
+        assert result[0].name == "SharedMetadataResult"
+        assert result[0].getParameter("total") == 14
+        return child.id
+
+    previous = MatchingEngineCpp.isInheritanceModuleMatchingActivated()
+    MatchingEngineCpp.setInheritanceModuleMatchingActivated(True)
+    python_context.makeCurrent()
+    try:
+        identity = check(python_system, 3)
+        with cpp_context:
+            assert check(cpp_system, 12) == identity
+            invalid = tmp_path / "cyclic_metadata.lcpp"
+            invalid.write_text(cpp_source.replace(
+                "Axiom:", "module SharedMetadataBase(weight): base = SharedMetadataTip\nAxiom:"
+            ))
+            with pytest.raises(RuntimeError, match="Cyclic inheritance"):
+                cpp_system.read(str(invalid))
+            assert check(cpp_system, 12) == identity
+        assert check(python_system, 3) == identity
+    finally:
+        python_context.done()
+        MatchingEngineCpp.setInheritanceModuleMatchingActivated(previous)
