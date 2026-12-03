@@ -31,6 +31,7 @@
 #include <iostream>
 #include <boost/python.hpp>
 #include "export_lsystem.h"
+#include "cpp/export_cpp.h"
 #include "moduleclass.h"
 #include "lsyscontext.h"
 #include "lpyrun.h"
@@ -87,5 +88,8 @@ BOOST_PYTHON_MODULE(__lpy_kernel__)
 	export_parser();
     export_StringMatching();
     export_Debugger();
+    export_cpp_modules();
+    export_cpp_patterns();
+    export_cpp_matching();
 	def("cleanLpy",&cleanLpy);
 };

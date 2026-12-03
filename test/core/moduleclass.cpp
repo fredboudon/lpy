@@ -11,8 +11,9 @@ int main()
     using LPY(cpp::ParamModule);
     static_assert(std::is_same_v<ModuleClassTable, LPY(core::ModuleClassTable)>);
     static_assert(std::is_same_v<LPY(cpp::ModuleClass), LPY(core::ModuleClass)>);
+    static_assert(!std::is_default_constructible_v<ModuleClassTable>);
 
-    ModuleClassTable table;
+    auto& table = ModuleClassTable::get();
     const auto base = table.declare("Base");
     base->setParameterNames({"weight"});
     base->setScale(3);
@@ -39,9 +40,8 @@ int main()
     assert(!table.findPrefix(source.begin(), source.end(), length) && length == 0);
     assert(table.declare("BranchTip") == child && child->isActive());
 
-    ModuleClassTable otherTable;
-    const auto unrelated = otherTable.declare("Other");
-    assert(unrelated->getId() == base->getId() && !child->issubclass(unrelated));
+    const auto unrelated = table.declare("Other");
+    assert(unrelated->getId() != base->getId() && !child->issubclass(unrelated));
     bool rejected = false;
     try {
         base->setBases({child});
@@ -51,18 +51,20 @@ int main()
     }
     assert(rejected && !base->hasBaseClasses() && child->issubclass(base));
 
-    auto& commonTable = ModuleClassTable::get();
-    const auto registered = commonTable.declare("Shared");
-    commonTable.alias("SharedAlias", "Shared");
+    assert(&table == &LPY(core::ModuleClassTable)::get());
+    const auto registered = table.declare("Shared");
+    table.alias("SharedAlias", "Shared");
     assert(ParamModule("Shared").getClass() == registered);
     assert(ParamModule("SharedAlias") == ParamModule("Shared"));
 
-    ModuleClassTable scoped;
-    scoped.retainDeclarations(false);
+    const auto existing = table.size();
+    const auto nextId = table.maxId();
+    table.retainDeclarations(false);
     {
-        const auto temporary = scoped.declare("Temporary");
-        assert(scoped.find("Temporary") == temporary);
+        const auto temporary = table.declare("Temporary");
+        assert(table.find("Temporary") == temporary);
     }
-    assert(scoped.empty() && !scoped.find("Temporary"));
-    assert(scoped.declare("Replacement")->getId() == 0);
+    assert(table.size() == existing && !table.find("Temporary"));
+    assert(table.declare("Replacement")->getId() == nextId);
+    table.retainDeclarations(true);
 }

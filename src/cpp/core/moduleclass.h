@@ -317,7 +317,6 @@ class ModuleClassTable final {
 public:
     using Warning = void (*)(const std::string&);
 
-    ModuleClassTable() { IncTracker(ModuleClassTable) }
     ~ModuleClassTable() {
         lifetime_.reset();
         DecTracker(ModuleClassTable)
@@ -481,6 +480,8 @@ public:
     std::size_t maxId() const { return nextId_; }
 
 private:
+    ModuleClassTable() { IncTracker(ModuleClassTable) }
+
     void forgetClass(const ModuleClass& type) {
         const auto forgetName = [&](const std::string& name) {
             const auto found = names_.find(name);
