@@ -1056,7 +1056,7 @@ Lsystem::set( const std::string&   _rules , std::string * pycode,
   if (__context.hasObject(LsysContext::AxiomVariable)){
       if (!axiom_is_function){
           try
-          { __axiom = AxialTree(extract<boost::python::list>(__context.getObject(LsysContext::AxiomVariable))); }
+          { axiom_ = AxialTree(extract<boost::python::list>(__context.getObject(LsysContext::AxiomVariable))); }
           catch(error_already_set const &)
           { 
 		      PyErr_Clear();
@@ -1066,19 +1066,19 @@ Lsystem::set( const std::string&   _rules , std::string * pycode,
       else {
           // Execute function axiom
            __context.func(LsysContext::AxiomVariable);
-           __axiom =  __context.get_nproduction();
+           axiom_ =  __context.get_nproduction();
            __context.reset_nproduction();
       }
   }
   if (__context.hasObject(LsysContext::DerivationLengthVariable)){
       try
-      { __max_derivation = extract<int>(__context.getObject(LsysContext::DerivationLengthVariable)); }
+      { derivationLength_ = extract<int>(__context.getObject(LsysContext::DerivationLengthVariable)); }
       catch(error_already_set const &)
       { 
           PyErr_Clear();
           extract<float> t(__context.getObject(LsysContext::DerivationLengthVariable)); 
           if (t.check()) {
-              __max_derivation = (int)t();
+              derivationLength_ = (int)t();
               LsysWarning("Floating point value is given for derivation Length. Rounding.",filename,max_derivation_lineno); 
           }
           else LsysError("Derivation Length has an invalid value.",filename,max_derivation_lineno); 
@@ -1086,13 +1086,13 @@ Lsystem::set( const std::string&   _rules , std::string * pycode,
   }
   if (__context.hasObject(LsysContext::DecompositionMaxDepthVariable)){
       try
-      { __decomposition_max_depth = extract<int>(__context.getObject(LsysContext::DecompositionMaxDepthVariable)); }
+      { decompositionDepth_ = extract<int>(__context.getObject(LsysContext::DecompositionMaxDepthVariable)); }
       catch(error_already_set const &)
       { 
           PyErr_Clear();
           extract<float> t(__context.getObject(LsysContext::DecompositionMaxDepthVariable)); 
           if (t.check()) {
-              __decomposition_max_depth = (int)t();
+              decompositionDepth_ = (int)t();
               LsysWarning("Floating point value is given for decomposition maximum length. Rounding.",filename,decomposition_max_depth_lineno); 
           }
           else LsysError("Decomposition maximum length has an invalid value.",filename,decomposition_max_depth_lineno); 
@@ -1100,13 +1100,13 @@ Lsystem::set( const std::string&   _rules , std::string * pycode,
   }
   if (__context.hasObject(LsysContext::HomomorphismMaxDepthVariable)){
       try
-      { __interpretation_max_depth = extract<int>(__context.getObject(LsysContext::HomomorphismMaxDepthVariable)); }
+      { interpretationDepth_ = extract<int>(__context.getObject(LsysContext::HomomorphismMaxDepthVariable)); }
       catch(error_already_set const &)
       { 
           PyErr_Clear();
           extract<float> t(__context.getObject(LsysContext::HomomorphismMaxDepthVariable)); 
           if (t.check()) {
-              __interpretation_max_depth = (int)t();
+              interpretationDepth_ = (int)t();
               LsysWarning("Floating point value is given for homomorphism maximum length. Rounding.",filename,homomorphism_max_depth_lineno); 
           }
           else LsysError("Homomorphism maximum length has an invalid value.",filename,homomorphism_max_depth_lineno); 
@@ -1115,7 +1115,7 @@ Lsystem::set( const std::string&   _rules , std::string * pycode,
   __context.check_init_functions();
 
   if (__context.axiomDecompositionEnabled())
-    __axiom = __decompose(__axiom);
+    axiom_ = __decompose(axiom_);
 
   RELEASE_RESSOURCE
 }

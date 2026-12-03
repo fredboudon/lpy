@@ -1,0 +1,277 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+#pragma once
+
+#include "lsysrule.h"
+#include "rulemap.h"
+#include "axialtree_manip.h"
+
+LPY_BEGIN_NAMESPACE
+namespace core {
+
+struct LsystemRuleTypes {
+    enum eRuleType { eProduction, eDecomposition, eInterpretation };
+};
+
+template<class Rule>
+class Lsystem : public LsystemRuleTypes {
+public:
+    using Backend = typename Rule::BackendType;
+    using String = typename Rule::String;
+    using Iterator = typename Rule::Iterator;
+    using IteratorMap = typename Rule::IteratorMap;
+    using Arguments = typename Rule::Arguments;
+    using RuleSet = std::vector<Rule>;
+    using RuleMap = RulePtrMap<Rule>;
+
+    virtual ~Lsystem() = default;
+
+    const String& getAxiom() const { return axiom_; }
+    void setAxiom(const String& axiom) { axiom_ = axiom; }
+    std::size_t derivationLength() const { return derivationLength_; }
+    void setDerivationLength(std::size_t length) { derivationLength_ = length; }
+    std::size_t decompositionMaxDepth() const { return decompositionDepth_; }
+    void setDecompositionMaxDepth(std::size_t depth) { decompositionDepth_ = depth; }
+    std::size_t interpretationMaxDepth() const { return interpretationDepth_; }
+    void setInterpretationMaxDepth(std::size_t depth) { interpretationDepth_ = depth; }
+
+    bool empty() const { return rules_.empty(); }
+    std::size_t nbGroups() const { return rules_.size(); }
+    std::size_t nbRules(eRuleType type, std::size_t group) const {
+        return group < rules_.size() ? rules_[group].getGroup(type).size() : 0;
+    }
+    std::size_t nbTotalRules() const {
+        std::size_t count = 0;
+        for (const auto& group : rules_)
+            count += group.production.size() + group.decomposition.size() + group.interpretation.size();
+        return count;
+    }
+
+    struct RewriteResult {
+        String output;
+        bool matched = false;
+    };
+
+    struct ApplyRule {
+        bool operator()(const Rule& rule, String& destination, const Arguments& captures,
+                        Iterator, Iterator, eDirection direction) const {
+            return rule.applyTo(destination, captures, nullptr, direction);
+        }
+    };
+
+    struct IgnoreIdentity {
+        void operator()(Iterator, const String&) const {}
+    };
+
+    template<class Apply = ApplyRule, class Identity = IgnoreIdentity>
+    static RewriteResult rewriteRange(const String& source, const RuleMap& rules, std::size_t offset,
+                                      std::size_t length, eDirection direction, bool skipCuts, int bracketMapping,
+                                      Apply apply = {}, Identity identity = {}) {
+        RewriteResult result;
+        const auto start = std::min(offset, source.size());
+        const auto count = std::min(length, source.size() - start);
+        if (count == 0) return result;
+        const auto begin = source.begin();
+        const auto end = source.end();
+        const auto first = begin + start;
+        const auto last = first + count;
+        const bool forward = direction == eForward;
+        const auto limit = forward ? last : first == begin ? end : std::prev(first);
+        IteratorMap mappings;
+        auto* map = bracketMapping > 0 ? &mappings : nullptr;
+        if (bracketMapping == 2) endBracket(begin, end, map);
+
+        for (auto current = forward ? first : std::prev(last); current != limit;) {
+            if (forward && skipCuts && current->isCut()) {
+                current = std::min(endBracket(current, end, false), last);
+                continue;
+            }
+            auto next = current;
+            const auto accepts = [&](Iterator candidate) {
+                if (forward) return candidate > current && candidate <= last;
+                return candidate == limit || (candidate >= first && candidate < current);
+            };
+            if (rewriteAt(source, rules, result.output, current, next, map, direction, accepts, apply)) {
+                current = next;
+                result.matched = true;
+            } else {
+                Backend::insert_module(result.output, *current, direction);
+                identity(current, result.output);
+                current = forward ? std::next(current) : current == first ? limit : std::prev(current);
+            }
+        }
+        return result;
+    }
+
+protected:
+    Lsystem() = default;
+
+    struct RuleGroup {
+        const RuleSet& getGroup(eRuleType type) const {
+            switch (type) {
+                case eDecomposition: return decomposition;
+                case eInterpretation: return interpretation;
+                default: return production;
+            }
+        }
+        RuleSet& getGroup(eRuleType type) {
+            switch (type) {
+                case eDecomposition: return decomposition;
+                case eInterpretation: return interpretation;
+                default: return production;
+            }
+        }
+
+        RuleSet production;
+        RuleSet decomposition;
+        RuleSet interpretation;
+    };
+    using RuleGroupList = std::vector<RuleGroup>;
+
+    struct IterationControl {
+        eDirection direction;
+        std::size_t group;
+    };
+
+    virtual String stepProduction(String& source, const RuleMap& production, bool query, bool& matched,
+                                  eDirection direction) = 0;
+
+    void clearDerivation() {
+        axiom_.clear();
+        rules_.clear();
+        derivationLength_ = decompositionDepth_ = interpretationDepth_ = 1;
+        ++ruleRevision_;
+    }
+
+    RuleGroup& ensureGroup(std::size_t group) {
+        if (group >= rules_.size()) rules_.resize(group + 1);
+        return rules_[group];
+    }
+
+    template<class Value>
+    Rule& registerRule(Value&& rule, eRuleType type, std::size_t group) {
+        auto& candidates = ensureGroup(group).getGroup(type);
+        candidates.push_back(std::forward<Value>(rule));
+        ++ruleRevision_;
+        return candidates.back();
+    }
+
+    RuleMap selectRules(eRuleType type, std::size_t group, eDirection direction, bool* hasQuery = nullptr) const {
+        if (hasQuery) *hasQuery = false;
+        if (rules_.empty()) return {};
+        if (group >= rules_.size()) group = 0;
+        typename RuleMap::RulePtrSet selected;
+        const auto select = [&](const RuleSet& candidates) {
+            for (const auto& rule : candidates) {
+                if (!rule.isCompatible(direction)) continue;
+                selected.push_back(&rule);
+                if (hasQuery && rule.hasQuery()) *hasQuery = true;
+            }
+        };
+        select(rules_[group].getGroup(type));
+        if (group != 0) select(rules_.front().getGroup(type));
+        if (selected.empty()) return {};
+        return RuleMap(selected, direction);
+    }
+
+    static RewriteResult recursiveStep(const String& source, const RuleMap& rules, std::size_t depth) {
+        RewriteResult result;
+        const auto end = source.end();
+        for (auto current = source.begin(); current != end;) {
+            if (current->isCut()) {
+                current = endBracket(current, end, false);
+                continue;
+            }
+            String production;
+            auto next = current;
+            if (rewriteAt(source, rules, production, current, next, nullptr, eForward,
+                          [&](Iterator candidate) { return candidate > current && candidate <= end; }, ApplyRule{})) {
+                if (depth > 1) production = recursiveStep(production, rules, depth - 1).output;
+                Backend::insert_production(result.output, production, eForward);
+                current = next;
+                result.matched = true;
+            } else {
+                Backend::insert_module(result.output, *current, eForward);
+                ++current;
+            }
+        }
+        return result;
+    }
+
+    String decomposeString(const String& source, std::size_t group) const {
+        const auto rules = selectRules(eDecomposition, group, eForward);
+        return rules.empty() ? source : recursiveStep(source, rules, decompositionDepth_).output;
+    }
+
+    String partialRewrite(const String& source, std::size_t offset, std::size_t length,
+                          IterationControl state) const {
+        const auto production = selectRules(eProduction, state.group, state.direction);
+        auto result = rewriteRange(source, production, offset, length, state.direction, false, 1);
+        return decomposeString(result.output, state.group);
+    }
+
+    template<class Before, class After>
+    std::size_t deriveSteps(String& source, std::size_t count, bool stopOnNoMatch, bool previouslyInterpreted,
+                            Before before, After after) {
+        bool matched = true;
+        bool productionQueries = false;
+        RuleMap production;
+        RuleMap decomposition;
+        IterationControl previous{eForward, 0};
+        std::size_t revision = 0;
+        using Matching = typename Rule::Matching;
+        bool inheritance = false;
+        std::size_t index = 0;
+        for (; (matched || !stopOnNoMatch) && index < count; ++index) {
+            const auto state = before(source, index);
+            const bool inherit = Matching::isInheritanceModuleMatchingActivated();
+            if (index == 0 || state.direction != previous.direction || state.group != previous.group ||
+                revision != ruleRevision_ || inherit != inheritance) {
+                production = selectRules(eProduction, state.group, state.direction, &productionQueries);
+                // Decomposition traverses each production forward.
+                decomposition = selectRules(eDecomposition, state.group, eForward);
+                previous = state;
+                revision = ruleRevision_;
+                inheritance = inherit;
+            }
+            if (!production.empty()) {
+                source = stepProduction(source, production, productionQueries && !previouslyInterpreted,
+                                        matched, state.direction);
+                previouslyInterpreted = false;
+            }
+            if (!decomposition.empty()) {
+                auto decomposed = recursiveStep(source, decomposition, decompositionDepth_);
+                source = std::move(decomposed.output);
+                matched = matched || decomposed.matched;
+                previouslyInterpreted = false;
+            }
+            if (!after(source, index)) break;
+        }
+        return index;
+    }
+
+    String axiom_;
+    RuleGroupList rules_;
+    std::size_t derivationLength_ = 1;
+    std::size_t decompositionDepth_ = 1;
+    std::size_t interpretationDepth_ = 1;
+    std::size_t ruleRevision_ = 0;
+
+private:
+    template<class Accept, class Apply>
+    static bool rewriteAt(const String& source, const RuleMap& rules, String& destination, Iterator current,
+                          Iterator& next, IteratorMap* map, eDirection direction, Accept accept, Apply apply) {
+        for (const auto* rule : rules[current->getClassId()]) {
+            Arguments captures;
+            auto candidate = current;
+            if (rule->match(source, current, destination, candidate, captures, map, direction) &&
+                accept(candidate) && apply(*rule, destination, captures, current, candidate, direction)) {
+                next = candidate;
+                return true;
+            }
+        }
+        return false;
+    }
+};
+
+} // namespace core
+LPY_END_NAMESPACE

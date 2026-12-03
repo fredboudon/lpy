@@ -1,0 +1,124 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+#include "cpp/lsystem.h"
+
+#include <cassert>
+#include <type_traits>
+
+namespace {
+using LPY(cpp::Lsystem);
+using LPY(cpp::LsysRule);
+using LPY(cpp::MatchArguments);
+using LPY(cpp::MatchModule);
+using LPY(cpp::ModuleString);
+using LPY(cpp::PatternArgument);
+using LPY(cpp::PatternModule);
+using LPY(cpp::PatternValue);
+
+MatchModule numbered(const char* name, std::int64_t value)
+{
+    MatchModule module(name);
+    module.append(value);
+    return module;
+}
+
+std::int64_t value(const MatchModule& module)
+{ return std::get<std::int64_t>(module.getAt(0)); }
+
+PatternModule capture(const char* name, const char* variable)
+{
+    PatternModule pattern(name);
+    pattern.append(PatternArgument::capture(variable));
+    return pattern;
+}
+
+LsysRule rename(const char* input, const char* output)
+{
+    return LsysRule({capture(input, "value")}, [output](const MatchArguments& arguments) {
+        return ModuleString{numbered(output, std::get<std::int64_t>(std::get<PatternValue>(arguments[0].value)))};
+    });
+}
+
+void derive_and_decompose()
+{
+    Lsystem system;
+    system.setAxiom({numbered("SysA", 3), numbered("SysA", 5)});
+    system.addProductionRule(rename("SysA", "SysB"));
+    system.addProductionRule(rename("SysD", "SysE"));
+    system.addDecompositionRule(rename("SysB", "SysC"));
+    system.addDecompositionRule(rename("SysC", "SysD"));
+    system.setDecompositionMaxDepth(2);
+    system.setDerivationLength(2);
+    for (const auto direction : {LPY(eForward), LPY(eBackward)}) {
+        system.setDirection(direction);
+        assert((system.derive(1) == ModuleString{numbered("SysD", 3), numbered("SysD", 5)}));
+        assert((system.derive() == ModuleString{numbered("SysE", 3), numbered("SysE", 5)}));
+    }
+    assert((system.decompose({numbered("SysB", 3)}) == ModuleString{numbered("SysD", 3)}));
+    assert(system.nbTotalRules() == 4 && system.nbRules(Lsystem::eProduction, 9) == 0);
+}
+
+void prioritize_group_and_fall_back_after_decline()
+{
+    Lsystem system;
+    system.setAxiom({numbered("SysP", 0), numbered("SysP", 1)});
+    system.addProductionRule(rename("SysP", "SysFallback"));
+    system.addProductionRule(LsysRule({capture("SysP", "value")}, [](const MatchArguments& arguments)
+                                                        -> std::optional<ModuleString> {
+        if (std::get<std::int64_t>(std::get<PatternValue>(arguments[0].value)) == 0) return std::nullopt;
+        return ModuleString{};
+    }), 2);
+    system.setGroup(2);
+    assert((system.derive(1) == ModuleString{numbered("SysFallback", 0)}));
+    system.setGroup(99);
+    assert((system.derive(1) == ModuleString{numbered("SysFallback", 0), numbered("SysFallback", 1)}));
+}
+
+void derive_with_new_contexts()
+{
+    Lsystem system;
+    LsysRule::Patterns left;
+    left.predecessor = {capture("SysP", "value")};
+    left.newLeft = {capture("SysAnchor", "anchor")};
+    system.addProductionRule(LsysRule(left, [](const MatchArguments&) { return ModuleString{numbered("SysLeft", 12)}; }));
+    LsysRule::Patterns right;
+    right.predecessor = {capture("SysP", "value")};
+    right.newRight = {capture("SysAnchor", "anchor")};
+    system.addProductionRule(LsysRule(right, [](const MatchArguments&) { return ModuleString{numbered("SysRight", 21)}; }));
+    const auto anchor = numbered("SysAnchor", 1);
+    const auto predecessor = numbered("SysP", 2);
+    const auto forward = system.derive({anchor, predecessor}, 1);
+    assert(forward.size() == 2 && forward.back().name() == "SysLeft" && value(forward.back()) == 12);
+    system.setDirection(LPY(eBackward));
+    const auto backward = system.derive({predecessor, anchor}, 1);
+    assert(backward.size() == 2 && backward.front().name() == "SysRight" && value(backward.front()) == 21);
+}
+
+void enforce_partial_bounds_and_forward_cut()
+{
+    Lsystem system;
+    const ModuleString source{MatchModule("SysA"), MatchModule("SysB"), MatchModule("SysC")};
+    system.addProductionRule(LsysRule({PatternModule("SysA"), PatternModule("SysB")}, [](const MatchArguments&) {
+        return ModuleString{MatchModule("SysPair")};
+    }));
+    assert((system.partial_derivation(source, 0, 1) == ModuleString{MatchModule("SysA")}));
+    assert((system.partial_derivation(source, 0, 2) == ModuleString{MatchModule("SysPair")}));
+    assert(system.partial_derivation(source, 99, 2).empty());
+    system.setDirection(LPY(eBackward));
+    assert((system.partial_derivation(source, 1, 1) == ModuleString{MatchModule("SysB")}));
+
+    system.setDirection(LPY(eForward));
+    const ModuleString branch{MatchModule("SysA"), MatchModule("["), MatchModule("%"), MatchModule("SysB"),
+                              MatchModule("]"), MatchModule("SysC")};
+    assert((system.derive(branch, 1) == ModuleString{MatchModule("SysA"), MatchModule("["),
+                                                   MatchModule("]"), MatchModule("SysC")}));
+}
+} // namespace
+
+int main()
+{
+    static_assert(std::is_abstract_v<LPY(core::Lsystem)<LsysRule>>);
+    derive_and_decompose();
+    prioritize_group_and_fall_back_after_decline();
+    derive_with_new_contexts();
+    enforce_partial_bounds_and_forward_cut();
+}

@@ -118,3 +118,13 @@ def test_python_rule_process_preserves_the_predecessor_when_the_body_declines():
         ]
     finally:
         context.done()
+
+
+def test_partial_derivation_keeps_predecessors_within_the_requested_range():
+    for direction in ("forward", "backward"):
+        system = Lsystem()
+        system.setCode(f"{direction}()\nAxiom: AB\nproduction:\nAB --> C\n")
+        assert str(system.partial_derivation(system.axiom, 0, 1)) == "A"
+        assert str(system.partial_derivation(system.axiom, 1, 1)) == "B"
+        assert str(system.partial_derivation(system.axiom, 0, 2)) == "C"
+        assert not system.partial_derivation(system.axiom, 99, 1)

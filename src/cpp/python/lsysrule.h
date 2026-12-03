@@ -35,6 +35,7 @@
 #include "patternstring.h"
 #include "matching.h"
 #include "../core/lsysrule.h"
+#include "../core/rulemap.h"
 #include "../argcollector.h"
 #include "../paramproduction.h"
 #include "../lstringmatcher.h"
@@ -183,25 +184,7 @@ typedef std::vector<const LsysRule *> RulePtrSet;
 
 /*---------------------------------------------------------------------------*/
 
-class RulePtrMap {
-public:
-	typedef std::vector<RulePtrSet> RulePtrSetMap;
-
-	RulePtrMap();
-	RulePtrMap(const RulePtrSet& rules, eDirection direction = eForward);
-
-	inline const RulePtrSet& operator[](size_t id) const
-	{ return (id < __maxsmb?__map[id]:__defaultset); }
-	inline bool empty() const {  return __nbrules == 0; }
-	inline size_t size() const { return __nbrules; }
-
-protected:
-	RulePtrSetMap __map;
-	RulePtrSet __defaultset;
-	size_t __nbrules;
-	size_t __maxsmb;
-
-};
+using RulePtrMap = core::RulePtrMap<LsysRule>;
 
 /*---------------------------------------------------------------------------*/
 

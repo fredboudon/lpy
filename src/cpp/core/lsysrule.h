@@ -22,6 +22,7 @@ struct RulePatterns {
 template<class Backend>
 class LsysRule {
 public:
+    using BackendType = Backend;
     using String = typename Backend::String;
     using Iterator = typename String::const_iterator;
     using Pattern = typename Backend::Pattern;

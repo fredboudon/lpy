@@ -1,3 +1,5 @@
+import pytest
+
 from openalea.lpy import *
 
 class MDebugger(LpyDebugger):
@@ -49,6 +51,31 @@ def test_debugger_backward():
     d = MDebugger()
     l.setDebugger(d)
     l.iterate()
+
+@pytest.mark.parametrize("direction", ["forward", "backward"])
+@pytest.mark.parametrize("ignore_error", [False, True])
+def test_derivation_debugger_can_propagate_or_skip_a_failed_body(direction, ignore_error):
+    errors = []
+
+    class ErrorDebugger(LpyDebugger):
+        def begin(self, source, direction):
+            pass
+
+        def error_match(self, begin, end, destination, rule, args, trace):
+            errors.append((begin, end, trace[1].args))
+            return ignore_error
+
+    system = Lsystem()
+    system.set(f"{direction}()\nAxiom: A\nproduction:\nA: raise RuntimeError('failed body')\nA --> B\n")
+    debugger = ErrorDebugger()
+    system.setDebugger(debugger)
+    if ignore_error:
+        assert str(system.derive(1)) == "B"
+    else:
+        with pytest.raises(RuntimeError, match="failed body"):
+            system.derive(1)
+    assert errors == [(0, 1, ("failed body",))]
+
 
 if __name__ == '__main__':
     test_debugger()
