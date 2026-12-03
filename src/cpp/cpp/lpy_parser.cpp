@@ -339,7 +339,7 @@ SourceRule readRule(Text source, Text layout, const syntax::RuleNode& node,
                     std::size_t& line, SourceModel& model)
 {
     if (node.header.end == node.body.begin || node.bodyKind != syntax::RuleBody::Code || node.isStatic)
-        throw std::runtime_error("expected a production rule header ending in ':'");
+        throw std::runtime_error("expected a rule header ending in ':'");
     const auto end = syntax::lineEnd(layout, node.body.begin);
     if (end >= node.body.end || !trim(layout.substr(node.body.begin, end - node.body.begin)).empty())
         throw std::runtime_error("expected an indented C++ rule body after ':'");
@@ -388,11 +388,7 @@ public:
 
     void operator()(const syntax::GroupNode& group) { model.groups.push_back(block(group.expression)); }
     void operator()(const syntax::EndGroupNode&) {}
-
-    void operator()(const syntax::SectionNode& section)
-    {
-        if (section.kind == syntax::RuleSection::Interpretation) unsupported();
-    }
+    void operator()(const syntax::SectionNode&) {}
 
     void operator()(const syntax::NumericDirectiveNode& numeric)
     {
