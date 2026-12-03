@@ -83,7 +83,7 @@ ModuleArguments readModuleArguments(std::string_view source, std::size_t open, S
     return {source.size(), lastComma};
 }
 
-enum class ProductionCommand { Produce, Nproduce };
+enum class ProductionCommand { Produce, Nproduce, MakeString };
 enum class ProductionTerminator { Newline, SemicolonOrNewline };
 
 struct TranslatedProduction {
@@ -92,6 +92,8 @@ struct TranslatedProduction {
 };
 
 LPY_API std::size_t skipHorizontalSpace(std::string_view source, std::size_t position, std::size_t limit);
+LPY_API std::optional<ProductionCommand> productionCommandAt(std::string_view source, std::size_t position);
+LPY_API std::string_view productionKeyword(ProductionCommand command);
 
 // readModule advances past one module and returns the data needed by emit.
 // skipComment returns its end, or its input offset for ordinary source.
@@ -100,16 +102,16 @@ std::optional<TranslatedProduction> translateProduction(
     std::string_view layout, std::size_t start, ProductionTerminator terminator,
     ReadModule readModule, SkipComment skipComment, Emit emit)
 {
-    if (start >= layout.size()) return std::nullopt;
-    const auto command = layout[start] == 'n' ? ProductionCommand::Nproduce : ProductionCommand::Produce;
-    const std::string_view keyword = command == ProductionCommand::Nproduce ? "nproduce" : "produce";
-    if (matchKeyword(layout, start, keyword).empty()) return std::nullopt;
+    const auto command = productionCommandAt(layout, start);
+    if (!command) return std::nullopt;
+    const auto keyword = productionKeyword(*command);
     const auto afterKeyword = start + keyword.size();
-    if ((start && layout[start - 1] == '_') ||
-        (afterKeyword < layout.size() && layout[afterKeyword] == '_')) return std::nullopt;
     auto cursor = skipHorizontalSpace(layout, afterKeyword, layout.size());
     const bool wrapped = cursor < layout.size() && layout[cursor] == '(';
-    const bool semicolon = terminator == ProductionTerminator::SemicolonOrNewline;
+    const bool expression = *command == ProductionCommand::MakeString;
+    const bool semicolonSyntax = terminator == ProductionTerminator::SemicolonOrNewline;
+    if (expression && semicolonSyntax && !wrapped) return std::nullopt;
+    const bool semicolon = semicolonSyntax && !expression;
     if (semicolon && !wrapped && cursor == afterKeyword && cursor < layout.size() &&
         layout[cursor] != '\n' && layout[cursor] != ';') return std::nullopt;
     const char delimiter = wrapped ? ')' : '\n';
@@ -145,7 +147,7 @@ std::optional<TranslatedProduction> translateProduction(
         if (skipHorizontalSpace(layout, cursor, end) != end)
             throw std::runtime_error("expected end of line after " + std::string(keyword));
     }
-    return TranslatedProduction{emit(command, modules, lines), semicolon ? lastModuleEnd : cursor};
+    return TranslatedProduction{emit(*command, modules, lines), semicolon ? lastModuleEnd : cursor};
 }
 
 } // namespace core::syntax

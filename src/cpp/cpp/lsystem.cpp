@@ -34,7 +34,9 @@ void writeSource(std::ostream& output, const SourceModel& model)
     output << R"cpp(
 #include <cstddef>
 #include <initializer_list>
+#include <string>
 #include <string_view>
+#include <vector>
 
 #ifdef _WIN32
 #define LPY_EXPORT extern "C" __declspec(dllexport)
@@ -44,6 +46,12 @@ void writeSource(std::ostream& output, const SourceModel& model)
 
 namespace {
 using Emit = void (*)(void*, const char*, std::size_t, const double*, std::size_t) noexcept;
+
+struct LpyModule {
+    std::string name;
+    std::vector<double> args;
+};
+using LpyString = std::vector<LpyModule>;
 
 struct Producer {
     void* output;
@@ -57,8 +65,12 @@ struct Producer {
         else applied = true;
     }
     void operator()(std::string_view name, std::initializer_list<double> arguments = {}) {
+        append(name, arguments.begin(), arguments.size());
+    }
+
+    void append(std::string_view name, const double* arguments, std::size_t count) {
         applied = true;
-        emit(output, name.data(), name.size(), arguments.begin(), arguments.size());
+        emit(output, name.data(), name.size(), arguments, count);
     }
 };
 }
@@ -69,6 +81,10 @@ struct Producer {
         output << "LPY_EXPORT int " << ruleSymbol(index)
                << "(const double* args, void* output, Emit emit) noexcept {\n"
                << "    Producer lpy_produce{output, emit};\n"
+               << "    [[maybe_unused]] const auto nsproduce = [&](const LpyString& modules) {\n"
+               << "        for (const auto& module : modules)\n"
+               << "            lpy_produce.append(module.name, module.args.data(), module.args.size());\n"
+               << "    };\n"
                << "    try {\n"
                << "        auto body = [&](";
         for (std::size_t slot = 0; slot < rule.captures.size(); ++slot) {

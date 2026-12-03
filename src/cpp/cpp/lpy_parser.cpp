@@ -159,47 +159,76 @@ double number(const std::string& text)
     return value;
 }
 
-std::string translateBody(Text source, Text layout, std::size_t& line)
+enum class TranslationScope { Rule, Expressions };
+
+bool isUnqualified(Text layout, std::size_t position)
 {
-    std::ostringstream result;
-    for (std::size_t start = 0; start < layout.size();) {
-        auto end = syntax::lineEnd(layout, start);
-        const auto first = syntax::skipHorizontalSpace(layout, start, end);
+    while (position && (layout[position - 1] == ' ' || layout[position - 1] == '\t')) --position;
+    if (position && layout[position - 1] == '.') return false;
+    return position < 2 || (layout.substr(position - 2, 2) != "::" && layout.substr(position - 2, 2) != "->");
+}
+
+std::string translateCpp(Text source, Text layout, std::size_t& line, TranslationScope scope)
+{
+    std::string result;
+    std::size_t copied = 0;
+    for (auto pos = layout.find_first_of("mnp"); pos != Text::npos; pos = layout.find_first_of("mnp", pos + 1)) {
+        const auto command = syntax::productionCommandAt(layout, pos);
+        if (!command) continue;
+        if (*command == syntax::ProductionCommand::MakeString) {
+            if (!isUnqualified(layout, pos)) continue;
+        } else {
+            if (scope == TranslationScope::Expressions) continue;
+            const auto open = pos ? layout.rfind('\n', pos - 1) : Text::npos;
+            const auto start = open == Text::npos ? 0 : open + 1;
+            if (!trim(layout.substr(start, pos - start)).empty()) continue;
+        }
+
+        line += std::count(layout.begin() + copied, layout.begin() + pos, '\n');
+        result.append(source.substr(copied, pos - copied));
+        copied = pos;
         const auto production = syntax::translateProduction(
-            layout, first, syntax::ProductionTerminator::SemicolonOrNewline,
-            [&](std::size_t& pos) { return readModule(source, layout, pos); },
-            [](std::size_t pos, char) { return pos; },
-            [](syntax::ProductionCommand command, const std::vector<ModuleToken>& modules,
-               std::size_t sourceLines) {
-                const bool terminal = command == syntax::ProductionCommand::Produce;
+            layout, pos, syntax::ProductionTerminator::SemicolonOrNewline,
+            [&](std::size_t& offset) { return readModule(source, layout, offset); },
+            [](std::size_t offset, char) { return offset; },
+            [&](syntax::ProductionCommand operation, const std::vector<ModuleToken>& modules,
+                std::size_t sourceLines) {
+                const bool expression = operation == syntax::ProductionCommand::MakeString;
+                const bool terminal = operation == syntax::ProductionCommand::Produce;
                 std::ostringstream code;
-                code << "do { ";
-                if (modules.empty()) code << (terminal ? "lpy_produce(); " : "lpy_produce(\"\"); ");
-                for (const auto& module : modules)
-                    code << "lpy_produce(" << std::quoted(module.name) << ", {" << module.arguments << "}); ";
+                code << (expression ? "LpyString{" : "do { ");
+                if (!expression && modules.empty())
+                    code << (terminal ? "lpy_produce(); " : "lpy_produce(\"\"); ");
+                const char* separator = "";
+                for (const auto& module : modules) {
+                    std::string arguments;
+                    if (!module.arguments.empty()) {
+                        const auto offset = module.arguments.data() - source.data();
+                        auto argumentLine = line + std::count(layout.begin() + pos, layout.begin() + offset, '\n');
+                        arguments = translateCpp(module.arguments, layout.substr(offset, module.arguments.size()),
+                                                 argumentLine, TranslationScope::Expressions);
+                    }
+                    code << separator << (expression ? "{" : "lpy_produce(")
+                         << std::quoted(module.name) << ", {" << arguments << (expression ? "}}" : "}); ");
+                    separator = expression ? ", " : "";
+                }
                 if (terminal) code << "return; ";
-                code << "} while (false);";
-                auto result = code.str();
-                const auto generatedLines = static_cast<std::size_t>(std::count(result.begin(), result.end(), '\n'));
-                if (generatedLines < sourceLines) result.append(sourceLines - generatedLines, '\n');
-                return result;
+                code << (expression ? "}" : "} while (false);");
+                auto generated = code.str();
+                const auto generatedLines = static_cast<std::size_t>(std::count(generated.begin(), generated.end(), '\n'));
+                if (generatedLines < sourceLines) generated.append(sourceLines - generatedLines, '\n');
+                return generated;
             });
         if (production) {
-            end = syntax::lineEnd(layout, production->end);
-            result << source.substr(start, first - start) << production->code
-                   << source.substr(production->end, end - production->end);
-        } else {
-            result << source.substr(start, end - start);
+            result += production->code;
+            line += std::count(layout.begin() + pos, layout.begin() + production->end, '\n');
+            copied = production->end;
+            pos = copied - 1;
         }
-        line += std::count(layout.begin() + start, layout.begin() + end, '\n');
-        if (end < layout.size()) {
-            result << '\n';
-            ++line;
-            ++end;
-        }
-        start = end;
     }
-    return result.str();
+    result.append(source.substr(copied));
+    line += std::count(layout.begin() + copied, layout.end(), '\n');
+    return result;
 }
 
 SourceRule readRule(Text source, Text layout, std::size_t& line)
@@ -225,7 +254,7 @@ SourceRule readRule(Text source, Text layout, std::size_t& line)
     if (layout.find_first_not_of(" \t\r\n", body) == Text::npos)
         throw std::runtime_error("expected an indented C++ rule body after ':'");
     const auto firstLine = ++line;
-    auto code = translateBody(source.substr(body), layout.substr(body), line);
+    auto code = translateCpp(source.substr(body), layout.substr(body), line, TranslationScope::Rule);
     return {module.name, std::move(captures), {firstLine, std::move(code)}};
 }
 
@@ -307,6 +336,10 @@ SourceModel readModel(const std::string& filename)
         }
         if (!axiomSeen) throw std::runtime_error("missing Axiom directive");
         if (model.rules.empty()) throw std::runtime_error("expected at least one production rule");
+        for (auto& block : model.declarations) {
+            line = block.firstLine;
+            block.code = translateCpp(block.code, cppLayout(block.code), line, TranslationScope::Expressions);
+        }
     } catch (const std::exception& error) {
         throw std::runtime_error("line " + std::to_string(line) + ": " + error.what());
     }

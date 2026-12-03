@@ -372,3 +372,43 @@ endlsystem
     assert [(module.name, module.args) for module in result] == [
         ("B", [3]), ("C", [4]), ("D", [2]), ("E", [1]), ("F", []), ("H", []), ("", []),
     ]
+
+
+@pytest.mark.parametrize(
+    "loader, suffix, helper, body",
+    [
+        (lpy.Lsystem, ".lpy", """\
+def build(x):
+    return makestring(
+        B(x + 1) C(x * 2)
+    )
+""", """\
+    sample = build(x)
+    unused = makestring D(99)
+    nsproduce(makestring())
+    nsproduce(sample)
+    produce E(sample[0].args[0])
+"""),
+        (LsystemCpp, ".lcpp", """\
+auto build(double x) {
+    return makestring(
+        B(x + 1) C(x * 2)
+    );
+}
+""", """\
+    const auto sample = build(x);
+    const auto unused = makestring(D(99));
+    nsproduce(makestring());
+    nsproduce(sample);
+    produce E(sample[0].args[0])
+"""),
+    ],
+)
+def test_makestring_builds_a_value_before_producing_it(tmp_path, loader, suffix, helper, body):
+    model = tmp_path / ("construct-string" + suffix)
+    model.write_text(helper + "Axiom: A(2)\nderivation length: 1\nproduction:\nA(x):\n" + body + "endlsystem\n")
+    system = loader(str(model))
+    result = system.derive()
+    assert [(module.name, module.args) for module in result] == [
+        ("B", [3]), ("C", [4]), ("E", [3]),
+    ]

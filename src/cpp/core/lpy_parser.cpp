@@ -56,6 +56,32 @@ std::size_t skipHorizontalSpace(std::string_view source, std::size_t position, s
     return std::min(source.find_first_not_of(" \t\r", position), limit);
 }
 
+std::string_view productionKeyword(ProductionCommand command)
+{
+    switch (command) {
+    case ProductionCommand::Produce: return "produce";
+    case ProductionCommand::Nproduce: return "nproduce";
+    case ProductionCommand::MakeString: return "makestring";
+    }
+    return {};
+}
+
+std::optional<ProductionCommand> productionCommandAt(std::string_view source, std::size_t position)
+{
+    if (position >= source.size() || (position && source[position - 1] == '_')) return std::nullopt;
+    ProductionCommand command;
+    switch (source[position]) {
+    case 'p': command = ProductionCommand::Produce; break;
+    case 'n': command = ProductionCommand::Nproduce; break;
+    case 'm': command = ProductionCommand::MakeString; break;
+    default: return std::nullopt;
+    }
+    const auto keyword = matchKeyword(source, position, productionKeyword(command));
+    if (keyword.empty()) return std::nullopt;
+    const auto end = position + keyword.size();
+    return end < source.size() && source[end] == '_' ? std::nullopt : std::optional{command};
+}
+
 RuleExtent readRule(std::string_view layout)
 {
     auto end = lineEnd(layout, 0);

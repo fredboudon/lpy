@@ -264,6 +264,7 @@ using ParsedModule = std::pair<size_t, std::string>;
 using SourceIterator = std::string::const_iterator;
 
 static ParsedModule parseAModule(SourceIterator& pos, SourceIterator end, bool production, int lineno);
+static std::string emitPythonLstring(const std::vector<ParsedModule>& modules);
 static std::string emitParametricProduction(const std::vector<ParsedModule>& modules,
                                             std::size_t sourceLines, size_t* pprod_id = nullptr);
 
@@ -294,7 +295,7 @@ static std::size_t skipLstringComment(std::string_view source, std::size_t pos, 
 static std::optional<syntax::TranslatedProduction> translatePythonProduction(
     SourceIterator begin, SourceIterator pos, SourceIterator end, int lineno)
 {
-    if (*pos != 'p' && *pos != 'n') return std::nullopt;
+    if (*pos != 'p' && *pos != 'n' && *pos != 'm') return std::nullopt;
     const std::string_view source(&*begin, end - begin);
     try {
         return syntax::translateProduction(
@@ -309,6 +310,12 @@ static std::optional<syntax::TranslatedProduction> translatePythonProduction(
             },
             [&](std::size_t offset, char delimiter) { return skipLstringComment(source, offset, delimiter, lineno); },
             [](syntax::ProductionCommand command, const std::vector<ParsedModule>& modules, std::size_t lines) {
+                if (command == syntax::ProductionCommand::MakeString) {
+                    auto result = emitPythonLstring(modules);
+                    const auto generatedLines = static_cast<std::size_t>(std::count(result.begin(), result.end(), '\n'));
+                    if (generatedLines < lines) result.append(lines - generatedLines, '\n');
+                    return "AxialTree(" + result + ")";
+                }
                 const auto prefix = command == syntax::ProductionCommand::Produce ? "return pproduce" : "pproduce";
                 return prefix + emitParametricProduction(modules, lines);
             });
@@ -447,6 +454,18 @@ Lsystem::set( const std::string&   _rules , std::string * pycode,
   }
 
   if (initpos != std::string::npos) endpycode = rules.begin()+initpos;
+
+  const auto translateHostProduction = [&]() {
+    const auto production = translatePythonProduction(begcode, _it, endpycode, lineno);
+    if (!production) return false;
+    code.append(beg, _it);
+    code += production->code;
+    const auto end = begcode + production->end;
+    lineno += std::count(_it, end, '\n');
+    _it = beg = end;
+    toendlineA(_it,endpycode);
+    return true;
+  };
 
   const auto readRule = [&]() {
     beg = _it;
@@ -598,21 +617,10 @@ Lsystem::set( const std::string&   _rules , std::string * pycode,
 			beg = _it;
 			toendlineA(_it,endpycode);
 		  }
-		  else if(has_keyword_pattern(_it,begcode,endpycode,"makestring")){
-			code += std::string(beg,_it2) + "AxialTree(";
-		    while(_it != endpycode && (*_it == ' ' || *_it == '\t') )++_it;
-		    char endproduction = '\n';
-		    if(*_it == '(') { endproduction = ')'; ++_it; }
-			if(_it!=endpycode){
-			  code += LpyParsing::lstring2py(_it,endpycode,endproduction,lineno);
-			  if(_it!=endpycode)_it++;
-			}
-			code += ')';
-            if (endproduction == '\n') code += '\n';
-			beg = _it;
-			toendlineA(_it,endpycode);
-		  }
-          else {if(_it!=endpycode)++_it; toendlineA(_it,endpycode); }
+		  else if (!translateHostProduction()) {
+            if (_it != endpycode) ++_it;
+            toendlineA(_it,endpycode);
+          }
 		  break;
 		case 'u':
 		  _it2 = _it;
@@ -648,15 +656,10 @@ Lsystem::set( const std::string&   _rules , std::string * pycode,
 				mode = 0;
 			// }
 		  }
-		  else if(const auto production = translatePythonProduction(begcode, _it, endpycode, lineno)){
-            code += std::string(beg, _it2);
-            code += production->code;
-            const auto end = begcode + production->end;
-            lineno += std::count(_it, end, '\n');
-            _it = beg = end;
+		  else if (!translateHostProduction()) {
+            if (_it != endpycode) ++_it;
             toendlineA(_it,endpycode);
           }
-		  else { if(_it!=endpycode)++_it; toendlineA(_it,endpycode); }
 		  break;
 		case 'd':
 		  _it2 = _it;
@@ -1200,21 +1203,6 @@ LsysRule::getCoreCode() {
         llineno += std::count(_it, end, '\n');
         _lastit = _it = end;
     }
-	else if(*_it == 'm' && std::distance<std::string::const_iterator>(_it,_end)> 10){
-	  if(std::string(_it,_it+10) == "makestring"){
-		 definition.insert(definition.end(),_lastit,_it);
-		 _it += 10;
-		 while(_it != _end && (*_it == ' ' || *_it == '\t') )++_it;
-		 char endproduction = '\n';
-		 if(*_it == '(') { endproduction = ')'; ++_it; }
-		 definition += "AxialTree(";
-         definition += LpyParsing::lstring2py(_it,_end,endproduction,lineno==-1?lineno:lineno+llineno);
-         definition += ')';
- 		 if (endproduction == ')') ++_it;
-		 _lastit = _it;
-      }
-      else _it++;
-    }
     else if (has_keyword_pattern(_it,_beg,_end,"InLeftContext") || has_keyword_pattern(_it,_beg,_end,"InRightContext")){
 		definition.insert(definition.end(),_lastit,_cit);
 		while(_it != _end && (*_it == ' ' || *_it == '\t') )++_it;
@@ -1347,8 +1335,14 @@ std::string LpyParsing::lstring2py(const std::string& lcode)
 std::string LpyParsing::lstring2py( std::string::const_iterator& beg,
 								    std::string::const_iterator endpos,
 								    char delim, int lineno, int * nbModules){
+  const auto modules = parselstring(beg, endpos, delim, lineno, true);
+  if (nbModules) *nbModules = modules.size();
+  return emitPythonLstring(modules);
+}
+
+static std::string emitPythonLstring(const std::vector<ParsedModule>& parsedstring)
+{
   std::string result("[");
-  std::vector<std::pair<size_t,std::string> > parsedstring = parselstring(beg, endpos, delim, lineno,true);
   bool first = true;
   for(std::vector<std::pair<size_t,std::string> >::const_iterator it = parsedstring.begin();
 	  it != parsedstring.end(); ++it){
@@ -1366,7 +1360,6 @@ std::string LpyParsing::lstring2py( std::string::const_iterator& beg,
 		}
   } // end for
   result += "]";
-  if(nbModules) *nbModules = parsedstring.size();
   return result;
 }
 
