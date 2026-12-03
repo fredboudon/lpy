@@ -37,6 +37,8 @@ LsysRule rule_at(const Lsystem& system, Py_ssize_t position, Py_ssize_t group)
 void export_cpp_lsystem()
 {
     bp::class_<Lsystem, boost::noncopyable>("LsystemCpp")
+        .def(bp::init<const std::string&>(bp::arg("filename")))
+        .def("read", &Lsystem::read, bp::arg("filename"))
         .add_property("axiom", axiom, set_axiom)
         .add_property("filename", &Lsystem::getFilename, &Lsystem::setFilename)
         .add_property("derivationLength", &Lsystem::derivationLength, &Lsystem::setDerivationLength)

@@ -36,7 +36,7 @@
 #include <plantgl/scenegraph/pgl_version.h>
 
 #include "moduleclass.h"
-#include "lpy_parser.h"
+#include "python/lpy_parser.h"
 
 using namespace boost::python;
 #define bp boost::python

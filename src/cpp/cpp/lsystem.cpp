@@ -1,0 +1,219 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+#include "lsystem.h"
+#include "lpy_parser.h"
+
+#include <QFileInfo>
+#include <QLibrary>
+#include <QProcess>
+#include <QTemporaryDir>
+
+#include <exception>
+#include <filesystem>
+#include <fstream>
+#include <type_traits>
+
+LPY_BEGIN_NAMESPACE
+namespace cpp {
+namespace {
+
+using detail::SourceBlock;
+using detail::SourceModel;
+
+std::string ruleSymbol(std::size_t index) { return "lpy_rule_" + std::to_string(index); }
+
+void writeBlock(std::ostream& output, const SourceBlock& block)
+{
+    output << "#line " << block.firstLine << " \"model.lcpp\"\n" << block.code;
+    if (block.code.empty() || block.code.back() != '\n') output << '\n';
+    output << "#line 1 \"lpy-generated.cpp\"\n";
+}
+
+void writeSource(std::ostream& output, const SourceModel& model)
+{
+    // The shared library exchanges only numbers and byte spans with LPy.
+    output << R"cpp(
+#include <cstddef>
+#include <initializer_list>
+#include <string_view>
+
+#ifdef _WIN32
+#define LPY_EXPORT extern "C" __declspec(dllexport)
+#else
+#define LPY_EXPORT extern "C" __attribute__((visibility("default")))
+#endif
+
+namespace {
+using Emit = void (*)(void*, const char*, std::size_t, const double*, std::size_t) noexcept;
+
+struct Producer {
+    void* output;
+    Emit emit;
+    bool applied = false;
+
+    void operator()() { applied = true; }
+    void operator()(std::string_view name, std::initializer_list<double> arguments = {}) {
+        applied = true;
+        emit(output, name.data(), name.size(), arguments.begin(), arguments.size());
+    }
+};
+}
+)cpp";
+    for (const auto& block : model.declarations) writeBlock(output, block);
+    for (std::size_t index = 0; index < model.rules.size(); ++index) {
+        const auto& rule = model.rules[index];
+        output << "LPY_EXPORT int " << ruleSymbol(index)
+               << "(const double* args, void* output, Emit emit) noexcept {\n"
+               << "    Producer lpy_produce{output, emit};\n"
+               << "    try {\n"
+               << "        auto body = [&](";
+        for (std::size_t slot = 0; slot < rule.captures.size(); ++slot) {
+            if (slot) output << ", ";
+            output << "double " << rule.captures[slot];
+        }
+        output << ") {\n";
+        writeBlock(output, rule.body);
+        output << "        };\n        body(";
+        for (std::size_t slot = 0; slot < rule.captures.size(); ++slot) {
+            if (slot) output << ", ";
+            output << "args[" << slot << ']';
+        }
+        output << ");\n        return lpy_produce.applied;\n    } catch (...) { return -1; }\n}\n";
+    }
+}
+
+using Emit = void (*)(void*, const char*, std::size_t, const double*, std::size_t) noexcept;
+using CompiledBody = int (*)(const double*, void*, Emit) noexcept;
+
+class CompiledModel {
+public:
+    explicit CompiledModel(const SourceModel& model)
+    {
+        if (!directory_.isValid()) throw std::runtime_error("cannot create temporary build directory");
+        const auto source = directory_.filePath("model.cpp");
+#if defined(Q_OS_WIN)
+        const auto target = directory_.filePath("model.dll");
+#elif defined(Q_OS_MACOS)
+        const auto target = directory_.filePath("model.dylib");
+#else
+        const auto target = directory_.filePath("model.so");
+#endif
+        {
+            std::ofstream output(std::filesystem::u8path(source.toUtf8().constData()));
+            writeSource(output, model);
+            output.close();
+            if (!output) throw std::runtime_error("cannot write generated C++");
+        }
+
+        auto compiler = qEnvironmentVariable("CXX");
+        if (compiler.isEmpty()) {
+#ifdef _MSC_VER
+            compiler = "cl";
+#else
+            compiler = "c++";
+#endif
+        }
+        const auto name = QFileInfo(compiler).completeBaseName().toLower();
+        const bool msvc = name == "cl" || name == "clang-cl";
+        const QStringList arguments = msvc
+            ? QStringList{"/nologo", "/std:c++17", "/EHsc", "/LD", source, "/Fe:" + target}
+            : QStringList{"-std=c++17", "-shared", "-fPIC", "-fvisibility=hidden", source, "-o", target};
+        QProcess process;
+        process.setWorkingDirectory(directory_.path());
+        process.setProcessChannelMode(QProcess::MergedChannels);
+        process.start(compiler, arguments);
+        if (!process.waitForStarted())
+            throw std::runtime_error("cannot start C++ compiler '" + compiler.toStdString() +
+                                     "': " + process.errorString().toStdString());
+        if (!process.waitForFinished(-1) || process.exitStatus() != QProcess::NormalExit || process.exitCode() != 0)
+            throw std::runtime_error("C++ compilation failed:\n" + process.readAll().toStdString());
+
+        library_.setFileName(target);
+        if (!library_.load()) throw std::runtime_error(library_.errorString().toStdString());
+    }
+
+    ~CompiledModel() { library_.unload(); }
+
+    CompiledBody body(std::size_t index)
+    {
+        const auto symbol = ruleSymbol(index);
+        auto address = library_.resolve(symbol.c_str());
+        if (!address) throw std::runtime_error(library_.errorString().toStdString());
+        return reinterpret_cast<CompiledBody>(address);
+    }
+
+private:
+    QTemporaryDir directory_;
+    QLibrary library_;
+};
+
+struct Production {
+    ModuleString modules;
+    std::exception_ptr error;
+};
+
+void emitModule(void* output, const char* name, std::size_t length,
+                const double* values, std::size_t count) noexcept
+{
+    auto& production = *static_cast<Production*>(output);
+    if (production.error) return;
+    try {
+        if (!length) throw std::invalid_argument("produce needs a nonempty module name");
+        MatchModule module(std::string(name, length));
+        for (std::size_t index = 0; index < count; ++index) module.append(values[index]);
+        production.modules.push_back(std::move(module));
+    } catch (...) {
+        production.error = std::current_exception();
+    }
+}
+
+double numericCapture(const MatchValue& argument)
+{
+    const auto* scalar = std::get_if<PatternValue>(&argument.value);
+    if (!scalar) throw std::invalid_argument("C++ rule requires numeric captures");
+    return std::visit([](const auto& value) -> double {
+        if constexpr (std::is_arithmetic_v<std::decay_t<decltype(value)>>) return static_cast<double>(value);
+        else throw std::invalid_argument("C++ rule requires numeric captures");
+    }, *scalar);
+}
+
+} // namespace
+
+void Lsystem::read(const std::string& filename)
+{
+    try {
+        const auto source = detail::readModel(filename);
+        const auto compiled = std::make_shared<CompiledModel>(source);
+        Lsystem loaded;
+        loaded.setFilename(filename);
+        loaded.setAxiom(source.axiom);
+        loaded.setDerivationLength(source.iterations);
+        for (std::size_t index = 0; index < source.rules.size(); ++index) {
+            const auto& rule = source.rules[index];
+            PatternModule predecessor(rule.predecessor);
+            for (const auto& parameter : rule.captures)
+                predecessor.append(PatternArgument::capture(parameter));
+            const auto body = compiled->body(index);
+            const auto location = filename + ":" + std::to_string(rule.body.firstLine);
+            loaded.addProductionRule(LsysRule({predecessor},
+                [compiled, body, location](const MatchArguments& arguments) -> std::optional<ModuleString> {
+                    std::vector<double> numbers;
+                    numbers.reserve(arguments.size());
+                    for (const auto& argument : arguments) numbers.push_back(numericCapture(argument));
+                    Production output;
+                    const int applied = body(numbers.data(), &output, emitModule);
+                    if (output.error) std::rethrow_exception(output.error);
+                    if (applied < 0) throw std::runtime_error(location + ": exception in C++ rule body");
+                    if (!applied) return std::nullopt;
+                    return std::move(output.modules);
+                }, index));
+        }
+        loaded.ruleRevision_ = ruleRevision_ + 1;
+        Base::operator=(loaded);
+        context_.clear();
+    } catch (const std::exception& error) {
+        throw std::runtime_error(filename + ": " + error.what());
+    }
+}
+
+} // namespace cpp
+LPY_END_NAMESPACE

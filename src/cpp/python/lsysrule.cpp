@@ -30,7 +30,7 @@
 
 #include "lsysrule.h"
 #include "matching.h"
-#include "../lpy_parser.h"
+#include "lpy_parser.h"
 #include "../lsyscontext.h"
 #include "../tracker.h"
 #include "../argcollector_core.h"

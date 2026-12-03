@@ -30,7 +30,7 @@
 
 #include "axialtree.h"
 #include "patternstring.h"
-#include "lpy_parser.h"
+#include "python/lpy_parser.h"
 #include "tracker.h"
 #include "matching.h"
 #include <plantgl/python/pyseq_iterator.h>

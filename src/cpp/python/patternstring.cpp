@@ -30,7 +30,7 @@
 
 
 #include "patternstring.h"
-#include "../lpy_parser.h"
+#include "lpy_parser.h"
 #include "../tracker.h"
 
 LPY_USING_NAMESPACE

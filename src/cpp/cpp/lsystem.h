@@ -11,6 +11,10 @@ class Lsystem : public core::Lsystem<LsysRule> {
     using Base = core::Lsystem<LsysRule>;
 
 public:
+    Lsystem() = default;
+    explicit Lsystem(const std::string& filename) { read(filename); }
+    LPY_API void read(const std::string& filename);
+
     void addRule(LsysRule rule, eRuleType type = eProduction, std::size_t group = 0) {
         rule.setGroupId(group);
         registerRule(std::move(rule), type, group);

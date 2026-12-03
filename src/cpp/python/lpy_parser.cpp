@@ -31,6 +31,7 @@
 #include "lsystem.h"
 #include "matching.h"
 #include "lpy_parser.h"
+#include "../core/lpy_parser.h"
 #include <plantgl/tool/util_string.h>
 #include <plantgl/python/extract_list.h>
 #include <QtCore/QFileInfo>
@@ -39,6 +40,7 @@ using namespace boost::python;
 TOOLS_USING_NAMESPACE
 PGL_USING_NAMESPACE
 LPY_USING_NAMESPACE
+namespace syntax = LPY(core::syntax);
 
 /*---------------------------------------------------------------------------*/
 
@@ -91,25 +93,24 @@ inline bool
 has_keyword_pattern(std::string::const_iterator& pos,
 	                std::string::const_iterator beg,
 	                std::string::const_iterator end,
-			        const std::string& pattern){
-  size_t s = pattern.size();
-  if (std::distance(pos,end) < s) return false;
-  std::string::const_iterator res = pos+s;
-  if ((std::string(pos,pos+s) == pattern)  && 
-	  ( (pos==beg) || !isalnum(*(pos-1)) )  && 
-	  ( (res==end) || !isalnum(*(res)) )
-	 ){
-	pos=res;
-	return true;
-  }
-  else return false;
+			        std::string_view pattern){
+  if (beg == end) return false;
+  const std::string_view source(&*beg, std::distance(beg, end));
+  const auto match = syntax::matchKeyword(source, std::distance(beg, pos), pattern);
+  pos += match.size();
+  return !match.empty();
 }
 
 inline bool
-has_keyword_pattern(const std::string& src,
-			std::string::const_iterator& pos,
-			const std::string& pattern){
- return has_keyword_pattern(pos,src.begin(),src.end(),pattern);
+has_directive(std::string::const_iterator& pos, std::string::const_iterator beg,
+              std::string::const_iterator end, syntax::Directive kind)
+{
+    if (beg == end) return false;
+    const auto token = syntax::readDirective(std::string_view(&*beg, std::distance(beg, end)),
+                                            std::distance(beg, pos));
+    if (token.kind != kind) return false;
+    pos += token.length;
+    return true;
 }
 
 /*---------------------------------------------------------------------------*/
@@ -259,6 +260,65 @@ float LpyParsing::getFormatVersion(std::string::const_iterator& it, std::string:
 
 #define WindowSpecificEndline 13
 
+using ParsedModule = std::pair<size_t, std::string>;
+using SourceIterator = std::string::const_iterator;
+
+static ParsedModule parseAModule(SourceIterator& pos, SourceIterator end, bool production, int lineno);
+static std::string emitParametricProduction(const std::vector<ParsedModule>& modules,
+                                            std::size_t sourceLines, size_t* pprod_id = nullptr);
+
+static std::size_t pythonStringEnd(std::string_view source, std::size_t start)
+{
+    const char quote = source[start];
+    const bool triple = start + 2 < source.size() && source[start + 1] == quote && source[start + 2] == quote;
+    const auto delimiter = source.substr(start, triple ? 3 : 1);
+    for (auto pos = start + delimiter.size(); pos < source.size(); ++pos) {
+        if (source[pos] == '\\' && pos + 1 < source.size()) ++pos;
+        else if (source.substr(pos, delimiter.size()) == delimiter) return pos + delimiter.size();
+    }
+    return source.size();
+}
+
+static std::size_t skipLstringComment(std::string_view source, std::size_t pos, char delimiter, int lineno)
+{
+    if (source[pos] != '#') return pos;
+    if (LsysContext::current()->warnWithSharpModule()) {
+        const auto next = syntax::skipHorizontalSpace(source, pos + 1, source.size());
+        if (next < source.size() && source[next] == '(')
+            LsysSyntaxError("Found symbol '#' after Lstring. Considered as begining of comments in Lpy (Compatibility pb with cpfg). Use '_' instead.", "", lineno);
+        LsysWarning("Found symbol '#' after Lstring. Considered as begining of comments", "", lineno);
+    }
+    return std::min(syntax::lineEnd(source, pos), std::min(source.find(delimiter, pos + 1), source.size()));
+}
+
+static std::optional<syntax::TranslatedProduce> translatePythonProduce(
+    SourceIterator begin, SourceIterator pos, SourceIterator end, int lineno)
+{
+    if (*pos != 'p') return std::nullopt;
+    const std::string_view source(&*begin, end - begin);
+    try {
+        return syntax::translateProduce(
+            source, pos - begin, syntax::ProduceTerminator::Newline,
+            [&](std::size_t& offset) {
+                auto modulePos = begin + offset;
+                if (*modulePos == '(' || *modulePos == ')')
+                    LsysSyntaxError(std::string("Found module named  '") + *modulePos + "'", "", lineno);
+                auto module = parseAModule(modulePos, end, true, lineno);
+                offset = modulePos - begin;
+                return module;
+            },
+            [&](std::size_t offset, char delimiter) { return skipLstringComment(source, offset, delimiter, lineno); },
+            [](const std::vector<ParsedModule>& modules, std::size_t lines) {
+                return "return pproduce" + emitParametricProduction(modules, lines);
+            });
+    } catch (const std::runtime_error& error) {
+        LsysSyntaxError(error.what(), "", lineno);
+    }
+    return std::nullopt;
+}
+
+/*---------------------------------------------------------------------------*/
+
 size_t LsysContext::initialiseFrom(const std::string& _lcode)
 {
 	ContextMaintainer c(this);
@@ -387,6 +447,16 @@ Lsystem::set( const std::string&   _rules , std::string * pycode,
 
   if (initpos != std::string::npos) endpycode = rules.begin()+initpos;
 
+  const auto readRule = [&]() {
+    beg = _it;
+    const auto extent = syntax::readRule(std::string_view(&*_it, std::distance(_it, endpycode)));
+    for (const auto line : extent.unindentedBlankLines)
+      LsysWarning("IndentationWarning: missing indent.", filename, lineno + line);
+    _it += extent.length;
+    lineno += extent.newlines;
+    rule.assign(beg, _it);
+  };
+
   while(_it!=endpycode){
 	// printf("******'%c' %i\n",*_it,std::distance(begcode,_it));
 	switch(mode){
@@ -409,7 +479,7 @@ Lsystem::set( const std::string&   _rules , std::string * pycode,
 		case 'a':
 		case 'A':
 		  _it2 = _it;
-		  if((has_keyword_pattern(_it,begcode,endpycode,"Axiom") || has_keyword_pattern(_it,begcode,endpycode,"axiom")) && 
+		  if(has_directive(_it,begcode,endpycode,syntax::Directive::Axiom) &&
 			 (_it2 == rules.begin() || *(_it2-1) == '\n')){
             code += std::string(beg,_it2);
 			beg = _it;
@@ -438,7 +508,7 @@ Lsystem::set( const std::string&   _rules , std::string * pycode,
 		  break;
 		case 'n':
 		  _it2 = _it;
-          if(has_keyword_pattern(_it,begcode,endpycode,"nproduce")){
+          if(has_keyword_pattern(_it,begcode,endpycode,syntax::Nproduce)){
     		code += std::string(beg,_it2);
 			code += "pproduce";
 		    while(_it != endpycode && (*_it == ' ' || *_it == '\t') )++_it;
@@ -455,7 +525,7 @@ Lsystem::set( const std::string&   _rules , std::string * pycode,
 		  break;
 		case 'm':
 		  _it2 = _it;
-          if(has_keyword_pattern(_it,begcode,endpycode,"module")){
+          if(has_directive(_it,begcode,endpycode,syntax::Directive::Module)){
             code+=std::string(beg,_it2);
 			LpyParsing::ModLineDeclaration modules = LpyParsing::parse_moddeclaration_line(_it,endpycode);
 			int scale = ModuleClass::DEFAULT_SCALE;
@@ -562,7 +632,7 @@ Lsystem::set( const std::string&   _rules , std::string * pycode,
 		  break;
 		case 'u':
 		  _it2 = _it;
-          if(has_keyword_pattern(_it,begcode,endpycode,"undeclare")){
+          if(has_directive(_it,begcode,endpycode,syntax::Directive::Undeclare)){
             code+=std::string(beg,_it2);
 			LpyParsing::ModNameList modules = LpyParsing::parse_modlist(_it,endpycode,false);
 			code+=" # "+std::string(_it2,_it);
@@ -579,7 +649,7 @@ Lsystem::set( const std::string&   _rules , std::string * pycode,
 		  break;
 		case 'p':
 		  _it2 = _it;
-		  if(has_keyword_pattern(_it,begcode,endpycode,"production")){
+		  if(has_directive(_it,begcode,endpycode,syntax::Directive::Production)){
 			// printf("-'%c' '%c'\n",*(_it2-1),*_it);
 			/*if ((_it2 != begcode && *(_it2-1) != '\n') || (_it == *_it != ' ' && *_it != ':' && *_it != '\t')){
 				// We are not in the production statement
@@ -593,25 +663,19 @@ Lsystem::set( const std::string&   _rules , std::string * pycode,
 				mode = 0;
 			// }
 		  }
-		  else if(has_keyword_pattern(_it,begcode,endpycode,"produce")){
-			  // LsysWarning("Cannot use 'produce' outside production body. Use 'nproduce' instead.",filename,lineno);
-			code += std::string(beg,_it2);
-			code += "return pproduce";
-		    while(_it != endpycode && (*_it == ' ' || *_it == '\t') )++_it;
-		    char endproduction = '\n';
-			if(*_it == '(') { endproduction = ')'; ++_it; }
-			if(_it!=endpycode){
-			  code += LpyParsing::lstring2pyparam(_it,endpycode,endproduction,lineno);
-			  if (endproduction == ')') ++_it;
-			}
-			beg = _it;
-			toendlineA(_it,endpycode);
-		  }
+		  else if(const auto production = translatePythonProduce(begcode, _it, endpycode, lineno)){
+            code += std::string(beg, _it2);
+            code += production->code;
+            const auto end = begcode + production->end;
+            lineno += std::count(_it, end, '\n');
+            _it = beg = end;
+            toendlineA(_it,endpycode);
+          }
 		  else { if(_it!=endpycode)++_it; toendlineA(_it,endpycode); }
 		  break;
 		case 'd':
 		  _it2 = _it;
-		  if(has_keyword_pattern(_it,begcode,endpycode,"derivation length")){
+		  if(has_directive(_it,begcode,endpycode,syntax::Directive::DerivationLength)){
             code+=std::string(beg,_it2);
 			beg = _it;
 			while( _it!=endpycode && (*_it)!=':' && (*_it)!='\n')
@@ -635,7 +699,7 @@ Lsystem::set( const std::string&   _rules , std::string * pycode,
 		  break;
 		case 'l':
 		  _it2 = _it;
-		  if(has_keyword_pattern(_it,begcode,endpycode,"lpyimport")){
+		  if(has_directive(_it,begcode,endpycode,syntax::Directive::LpyImport)){
             code+=std::string(beg,_it2);
 			beg = _it;
 			if(_it!=endpycode){
@@ -659,7 +723,7 @@ Lsystem::set( const std::string&   _rules , std::string * pycode,
 		  break;
 		case 'c':
 		  _it2 = _it;
-		  if(has_keyword_pattern(_it,begcode,endpycode,"consider")){
+		  if(has_directive(_it,begcode,endpycode,syntax::Directive::Consider)){
             code+=std::string(beg,_it2);
 			beg = _it;
 			while( _it!=endpycode && (*_it)!=':' && (*_it)!='\n')
@@ -680,14 +744,14 @@ Lsystem::set( const std::string&   _rules , std::string * pycode,
 		  break;
 		case 'e':
           _it2 = _it;
-		  if(has_keyword_pattern(_it,begcode,endpycode,"endlsystem")){
+		  if(has_directive(_it,begcode,endpycode,syntax::Directive::EndLsystem)){
             LsysParserSyntaxError("endlsystem found before production statement.");
 		  }
           else toendlineA(_it,endpycode);
 		  break;
 		case 'i':
 		  _it2 = _it;
-		  if(has_keyword_pattern(_it,begcode,endpycode,"ignore")){
+		  if(has_directive(_it,begcode,endpycode,syntax::Directive::Ignore)){
             code+=std::string(beg,_it2);
 			beg = _it;
 			while( _it!=endpycode && (*_it)!=':' && (*_it)!='\n')
@@ -745,7 +809,7 @@ Lsystem::set( const std::string&   _rules , std::string * pycode,
 		switch(*_it){
 		case 'e':
           _it2 = _it;
-		  if(has_keyword_pattern(_it,begcode,endpycode,"endlsystem")){
+		  if(has_directive(_it,begcode,endpycode,syntax::Directive::EndLsystem)){
 			if(!rule.empty()){
               PROCESS_RULE(rule,code,addedcode,mode,group,currentConsider)
 			}
@@ -754,7 +818,7 @@ Lsystem::set( const std::string&   _rules , std::string * pycode,
 			mode = -1;
             beg = _it;
 		  }
-		  else if(has_keyword_pattern(_it,begcode,endpycode,"endgroup")){
+		  else if(has_directive(_it,begcode,endpycode,syntax::Directive::EndGroup)){
 			if(!rule.empty()){
               PROCESS_RULE(rule,code,addedcode,mode,group,currentConsider)
 			}
@@ -767,9 +831,7 @@ Lsystem::set( const std::string&   _rules , std::string * pycode,
 			if(!rule.empty()){
               PROCESS_RULE(rule,code,addedcode,mode,group,currentConsider)
 			}
-			beg = _it;
-			toendline(_it,endpycode);
-			rule += std::string(beg,_it);
+			readRule();
 		  }
 		  break;
 		case 'd':
@@ -777,7 +839,7 @@ Lsystem::set( const std::string&   _rules , std::string * pycode,
               PROCESS_RULE(rule,code,addedcode,mode,group,currentConsider)
 		  }
 		  _it2 = _it;
-		  if(mode == 0 && has_keyword_pattern(_it,begcode,endpycode,"derivation length")){
+		  if(mode == 0 && has_directive(_it,begcode,endpycode,syntax::Directive::DerivationLength)){
 			while( _it!=endpycode && (*_it)!=':' && (*_it)!='\n')
 			  _it++;
 			if(_it!=endpycode && (*_it)==':'){
@@ -793,7 +855,7 @@ Lsystem::set( const std::string&   _rules , std::string * pycode,
 			}
             else LsysParserSyntaxError("Cannot find ':' after derivation length");
 		  }
-		  else if(has_keyword_pattern(_it,begcode,endpycode,"decomposition")){
+		  else if(has_directive(_it,begcode,endpycode,syntax::Directive::Decomposition)){
 			mode = 1;
 			toendlineC(_it,endpycode);
             code+='#'+std::string(_it2,_it);
@@ -805,9 +867,7 @@ Lsystem::set( const std::string&   _rules , std::string * pycode,
             LsysParserWarning("a python function is declared inside production section. Switching to python mode.");
 		  }
 		  else {
-			beg = _it;
-			toendline(_it,endpycode);
-			rule += std::string(beg,_it);
+			readRule();
 		  }
 		  break;
 		case 'h':
@@ -815,16 +875,14 @@ Lsystem::set( const std::string&   _rules , std::string * pycode,
             PROCESS_RULE(rule,code,addedcode,mode,group,currentConsider)
 		  }
 		  _it2 = _it;
-          if(has_keyword_pattern(_it,begcode,endpycode,"homomorphism")){
+          if(has_directive(_it,begcode,endpycode,syntax::Directive::Homomorphism)){
 			toendlineC(_it,endpycode);
             code+="# "+std::string(_it2,_it);
 			beg = _it;
 			mode = 2;
 		  }
 		  else {
-			beg = _it;
-			toendline(_it,endpycode);
-			rule += std::string(beg,_it);
+			readRule();
 		  }
 		  break;
 		case 'g':
@@ -832,7 +890,7 @@ Lsystem::set( const std::string&   _rules , std::string * pycode,
               PROCESS_RULE(rule,code,addedcode,mode,group,currentConsider)
 		  }
 		  _it2 = _it;
-		  if(has_keyword_pattern(_it,begcode,endpycode,"group")){
+		  if(has_directive(_it,begcode,endpycode,syntax::Directive::Group)){
             beg = _it;
 			while( _it!=endpycode && (*_it)!=':' && (*_it)!='\n')
 			  _it++;
@@ -854,9 +912,7 @@ Lsystem::set( const std::string&   _rules , std::string * pycode,
             else LsysParserSyntaxError("Cannot find value and ':' after group");
 		  }
 		  else {
-			beg = _it;
-			toendline(_it,endpycode);
-			rule += std::string(beg,_it);
+			readRule();
 		  }
 		  break;
 		case 'p':
@@ -864,16 +920,14 @@ Lsystem::set( const std::string&   _rules , std::string * pycode,
             PROCESS_RULE(rule,code,addedcode,mode,group,currentConsider)
 		  }
 		  _it2 = _it;
-		  if(has_keyword_pattern(_it,begcode,endpycode,"production")){
+		  if(has_directive(_it,begcode,endpycode,syntax::Directive::Production)){
 			toendlineC(_it,endpycode);
             code+="# "+std::string(_it2,_it);
 			beg = _it;
 			mode = 0;
 		  }
 		  else {
-			beg = _it;
-			toendline(_it,endpycode);
-			rule += std::string(beg,_it);
+			readRule();
 		  }
 		  break;
 		case 'm':
@@ -881,7 +935,7 @@ Lsystem::set( const std::string&   _rules , std::string * pycode,
             PROCESS_RULE(rule,code,addedcode,mode,group,currentConsider)
 		  }
 		  _it2 = _it;
-		  if((mode == 1||mode == 2) && has_keyword_pattern(_it,begcode,endpycode,"maximum depth")){
+		  if((mode == 1||mode == 2) && has_directive(_it,begcode,endpycode,syntax::Directive::MaximumDepth)){
 			while( _it!=endpycode && (*_it)!=':' && (*_it)!='\n')_it++;
 			if(_it!=endpycode && (*_it)==':'){
 			  _it++;
@@ -913,9 +967,7 @@ Lsystem::set( const std::string&   _rules , std::string * pycode,
             else LsysParserSyntaxError("Cannot find ':' after maximum depth");
 		  }
 		  else {
-			beg = _it;
-			toendline(_it,endpycode);
-			rule += std::string(beg,_it);
+			readRule();
 		  }
 		  break;
 		case 'c':
@@ -923,7 +975,7 @@ Lsystem::set( const std::string&   _rules , std::string * pycode,
             PROCESS_RULE(rule,code,addedcode,mode,group,currentConsider)
 		  }
 		  _it2 = _it;
-		  if(has_keyword_pattern(_it,begcode,endpycode,"consider")){
+		  if(has_directive(_it,begcode,endpycode,syntax::Directive::Consider)){
 			while( _it!=endpycode && (*_it)!=':' && (*_it)!='\n')_it++;
 			if(_it!=endpycode && (*_it)==':'){
 			  _it++;
@@ -939,9 +991,7 @@ Lsystem::set( const std::string&   _rules , std::string * pycode,
             else LsysParserSyntaxError("Cannot find ':' after consider");
 		  }
 		  else {
-			beg = _it;
-			toendline(_it,endpycode);
-			rule += std::string(beg,_it);
+			readRule();
 		  }
 		  break;
 		case 'i':
@@ -949,7 +999,7 @@ Lsystem::set( const std::string&   _rules , std::string * pycode,
             PROCESS_RULE(rule,code,addedcode,mode,group,currentConsider)
 		  }
 		  _it2 = _it;
-		  if(has_keyword_pattern(_it,begcode,endpycode,"ignore")){
+		  if(has_directive(_it,begcode,endpycode,syntax::Directive::Ignore)){
 			while( _it!=endpycode && (*_it)!=':' && (*_it)!='\n')_it++;
 			if(_it!=endpycode && (*_it)==':'){
 			  _it++;
@@ -967,16 +1017,14 @@ Lsystem::set( const std::string&   _rules , std::string * pycode,
 			}
             else LsysParserSyntaxError("Cannot find ':' after ignore");
 		  }
-		  if(has_keyword_pattern(_it,begcode,endpycode,"interpretation")){
+		  if(has_directive(_it,begcode,endpycode,syntax::Directive::Interpretation)){
 			toendlineC(_it,endpycode);
             code+="# "+std::string(_it2,_it);
 			beg = _it;
 			mode = 2;
 		  }
 		  else {
-			beg = _it;
-			toendline(_it,endpycode);
-			rule += std::string(beg,_it);
+			readRule();
 		  }
 		  break;
 		case '#': // python comments before rules
@@ -989,40 +1037,24 @@ Lsystem::set( const std::string&   _rules , std::string * pycode,
 		  break;
 		case ' ':
 		case '\t':
-		  if(rule.empty())
-              LsysParserSyntaxError("IndentationError: unexpected indent.");
-		  beg = _it;
-		  toendline(_it,endpycode);
-		  rule += std::string(beg,_it);
-		  break;
+          LsysParserSyntaxError("IndentationError: unexpected indent.");
+          break;
 #ifndef _WIN32
-		case WindowSpecificEndline: // Window end line style
+		case WindowSpecificEndline:
 #endif
-		case '\n':		  
-		  if(!rule.empty()){
-			  beg = _it;
-			  size_t newlineno = lineno;
-			  while(_it != endpycode && *_it == '\n') {++newlineno; ++_it; }
-			  if (_it != endpycode && (*_it == ' ' || *_it == '\t')){
-				  LsysParserWarning("IndentationWarning: missing indent.");
-				  rule +=  std::string(beg,_it); 
-			  }
-			  else { 
-				PROCESS_RULE(rule,code,addedcode,mode,group,currentConsider)
-				code += std::string(beg,_it);
-			  }
-			  lineno = newlineno;
-		  }
-		  else { code += *_it; ++lineno; ++_it; }
-          // std::cerr << lineno << ':' << std::distance<std::string::const_iterator>(rules.begin(),_it)  << std::endl;
+		case '\n':
+          if(!rule.empty()){
+              PROCESS_RULE(rule,code,addedcode,mode,group,currentConsider)
+          }
+          code += *_it;
+          ++lineno;
+          ++_it;
           break;
 		default:
 		  if(!rule.empty()){
             PROCESS_RULE(rule,code,addedcode,mode,group,currentConsider)
 		  }
-		  beg = _it;
-		  toendline(_it,endpycode);
-		  rule += std::string(beg,_it);
+		  readRule();
 		  break;
 		}
 	  break;
@@ -1123,57 +1155,18 @@ Lsystem::set( const std::string&   _rules , std::string * pycode,
 /*---------------------------------------------------------------------------*/
 
 void LsysRule::set( const std::string& rule ){
-  std::string::const_iterator endheader = rule.begin();
-  std::string::const_iterator startcode = endheader;
-  bool foundendheader = false;
-  bool arrow = false;
-  std::string staticarrowtxt = "-static->";
-  std::string staticmarkertxt = "@static";
-  bool staticrule = false;
-  // count number of lines
-  __codelength = 0;
-  for(std::string::const_iterator it = rule.begin(); it != rule.end(); ++it)
-	  if (*it == '\n') ++__codelength;
-  // identify header
-  while(endheader != rule.end() && !foundendheader){
-	  if(*endheader==':') { 
-		  foundendheader = true; 
-		  startcode = endheader+1; 
-		  std::string::const_iterator marker = startcode;
-		  while (marker!= rule.end() && (*marker == ' ' || *marker == '\t'))++marker;
-		  if(distance(marker,rule.end())>=staticmarkertxt.size() && std::string(marker,marker+staticmarkertxt.size()) == staticmarkertxt){
-			startcode = marker+staticmarkertxt.size();
-			staticrule = true;
-		  }
-	  }
-	  else if(*endheader=='-' && (endheader==rule.begin()|| *(endheader-1)!='-' )){
-		  if(distance(endheader,rule.end())>=2 && *(endheader+1) == '-' && *(endheader+2) == '>'){
-			foundendheader = true;
-			arrow = true;
-			startcode = endheader+3;
-		  }
-		  else if (distance(endheader,rule.end())>=staticarrowtxt.size() && std::string(endheader,endheader+staticarrowtxt.size()) == staticarrowtxt){
-			foundendheader = true;
-			arrow = true;
-			staticrule = true;
-			startcode = endheader+staticarrowtxt.size();
-		  }
-		  else endheader++;
-      } 
-      else endheader++;
-  }
-  if(endheader == rule.end()){
-	LsysError("Ill-formed Rule : unfound delimiter ':' in "+rule,"",lineno);
-  }
-  // identify successor code
-  if (arrow)__definition = " --> "+std::string(startcode,rule.end());
-  else __definition =  std::string(startcode,rule.end());
-  // parse header
-  std::string header(rule.begin(),endheader);
+  __codelength = std::count(rule.begin(), rule.end(), '\n');
+  const auto parsed = syntax::splitRule(rule);
+  if (parsed.end == rule.size())
+    LsysError("Ill-formed Rule : unfound delimiter ':' in " + rule, "", lineno);
+  __definition = rule.substr(parsed.body);
+  if (parsed.kind == syntax::RuleBody::Successor)
+    __definition.insert(0, " --> ");
+  const auto header = rule.substr(0, parsed.end);
   parseHeader(header);
   refreshQueryFlag();
   // check variables
-  if(staticrule) setStatic();
+  if(parsed.isStatic) setStatic();
   else {
 	if (LsysContext::current()->optimizationLevel >= 2)
 		keepOnlyRelevantVariables();
@@ -1196,18 +1189,11 @@ LsysRule::getCoreCode() {
 	std::string::const_iterator _cit = _it;
 	if (*_it == '\n') { ++llineno; _it++;}
 	else if (*_it == '#') { while(_it != _end && *_it != '\n') _it++; }
-	else if (*_it == '\'') 
-	{ 
-	  _it++;  
-	  while(_it != _end && *_it != '\'') { if (*_it == '\n') { ++llineno; } _it++; } 
-	  if (_it != _end) _it++;  
-	}
-	else if (*_it == '"') 
-	{ 
-		_it++;  
-		while(_it != _end && *_it != '"') { if (*_it == '\n') { ++llineno; } _it++; } 
-	    if (_it != _end) _it++;  
-	}
+	else if (*_it == '\'' || *_it == '"') {
+        const auto end = _beg + pythonStringEnd(__definition, _it - _beg);
+        llineno += std::count(_it, end, '\n');
+        _it = end;
+    }
 	else if (*_it == '-' && std::distance<std::string::const_iterator>(_it,_end)> 3){
 	  if(std::string(_it,_it+3) == "-->"){
 		definition.insert(definition.end(),_lastit,_it);
@@ -1222,21 +1208,13 @@ LsysRule::getCoreCode() {
 	  }
 	  else _it++;
 	}
-	else if (has_keyword_pattern(_it,_beg,_end,"produce") ) {
-		// if (*_it == 'p' && std::distance<std::string::const_iterator>(_it,_end)> 7 && (_it == _beg || !isalnum(*(_it-1)) && *(_it-1) != '_')){
-	    // if(std::string(_it,_it+7) == "produce"){
-		definition.insert(definition.end(),_lastit,_cit);
-		while(_it != _end && (*_it == ' ' || *_it == '\t') )++_it;
-		char endproduction = '\n';
-		if(*_it == '(') { endproduction = ')'; ++_it; }
-		definition += "return ";
-		definition += "pproduce";
-		definition += LpyParsing::lstring2pyparam(_it,_end,endproduction,lineno==-1?lineno:lineno+llineno);
-		if (endproduction == ')') ++_it;
-		_lastit = _it;
-	  // }
-	  // else _it++;
-	}
+	else if (const auto production = translatePythonProduce(_beg, _it, _end, lineno == -1 ? lineno : lineno + llineno)) {
+        definition.insert(definition.end(), _lastit, _cit);
+        definition += production->code;
+        const auto end = _beg + production->end;
+        llineno += std::count(_it, end, '\n');
+        _lastit = _it = end;
+    }
 	else if(*_it == 'm' && std::distance<std::string::const_iterator>(_it,_end)> 10){
 	  if(std::string(_it,_it+10) == "makestring"){
 		 definition.insert(definition.end(),_lastit,_it);
@@ -1425,9 +1403,15 @@ std::string LpyParsing::lstring2pyparam( std::string::const_iterator& beg,
 								    std::string::const_iterator endpos,
 								    char delim, int lineno,
 									size_t * pprod_id){
+  const auto initial = beg;
+  const auto parsed = parselstring(beg, endpos, delim, lineno, true);
+  return emitParametricProduction(parsed, std::count(initial, beg, '\n'), pprod_id);
+}
+
+static std::string emitParametricProduction(const std::vector<ParsedModule>& parsedstring,
+                                            std::size_t nbInitialLine, size_t* pprod_id)
+{
   std::string result;
-  std::string::const_iterator initbeg = beg;
-  std::vector<std::pair<size_t,std::string> > parsedstring = parselstring(beg, endpos, delim, lineno,true);
   ParametricProductionPtr pprod = ParametricProduction::create();
   if(parsedstring.empty()){ 
 	  pprod->append_module_type("None");
@@ -1443,9 +1427,9 @@ std::string LpyParsing::lstring2pyparam( std::string::const_iterator& beg,
 			  else {
 				  pprod->append_module_type(it->first);
 				  if (!it->second.empty()) {
-					  std::vector<std::string> args = parse_arguments(it->second);
+					  std::vector<std::string> args = LpyParsing::parse_arguments(it->second);
 					  for(std::vector<std::string>::const_iterator itArg = args.begin(); itArg != args.end(); ++itArg){
-						  if(isAConstant(*itArg)){
+						  if(LpyParsing::isAConstant(*itArg)){
 							  pprod->append_module_value(LsysContext::current()->evaluate(*itArg));
 						  }
 						  else {
@@ -1467,7 +1451,6 @@ std::string LpyParsing::lstring2pyparam( std::string::const_iterator& beg,
   LsysContext::current()->add_pproduction(pprod);
   size_t id = pprod->pid();
   if(pprod_id) *pprod_id = id;
-  size_t nbInitialLine = std::count(initbeg,beg,'\n');
   size_t nbResultLine = std::count(result.begin(),result.end(),'\n');
   std::string complementcode;
   for(;nbResultLine < nbInitialLine; ++nbResultLine) complementcode += '\n';
@@ -1479,7 +1462,7 @@ std::string LpyParsing::lstring2pyparam( std::string::const_iterator& beg,
 /*---------------------------------------------------------------------------*/
 
 
-std::pair<size_t,std::string>
+static ParsedModule
 parseAModule( std::string::const_iterator& _it,
 			  std::string::const_iterator endpos,
 			  bool production,
@@ -1531,27 +1514,18 @@ parseAModule( std::string::const_iterator& _it,
 			}
 		}
 		if(_it != endpos && *_it == '('){
-			// look for parameters
-			++_it;
-			if(_it == endpos) LsysSyntaxError("Invalid syntax in AxialTree","",lineno);
-			_it2 = _it;
-			std::string::const_iterator lastcoma = _it2;
-			int parenthesis = 0;
-			while(_it != endpos && (*_it != ')' || parenthesis > 0)){
-				switch(*_it){
-					case ')': parenthesis--; break;
-					case '(': parenthesis++; break;
-					case '#': while(_it != endpos && *_it != '\n')++_it;break;
-					case '"': while(_it != endpos && *_it != '"')++_it;break;
-					case '\'': while(_it != endpos && *_it != '\'')++_it;break;
-					case ',': lastcoma = _it;break;
-					default: break;
-				}
-				++_it;
-				if(_it == endpos)
-					LsysSyntaxError("Invalid syntax in AxialTree","",lineno);
-			}
-			if(_it != endpos)_it++;
+            const std::string_view source(&*_it, endpos - _it);
+            const auto args = syntax::readModuleArguments(source, 0, [&](std::size_t offset) {
+                const auto ch = source[offset];
+                if (ch == '#') return syntax::lineEnd(source, offset);
+                if (ch == '"' || ch == '\'') return pythonStringEnd(source, offset);
+                return offset;
+            });
+            if (args.close == source.size())
+                LsysSyntaxError("Invalid syntax in AxialTree", "", lineno);
+            _it2 = _it + 1;
+            auto lastcoma = _it + args.lastComma;
+            _it += args.close + 1;
 			bool without_unpacking = true;
 			if(lastcoma!= endpos && production){
 				// Simulation of unpacking of arguments
@@ -1590,15 +1564,10 @@ LpyParsing::parselstring( std::string::const_iterator& beg,
   std::string::const_iterator _it = beg;
   while(_it != endpos && (*_it == ' ' || *_it == '\t'))_it++;
   while(_it != endpos && *_it != delim){
-	if(*_it == '#') {// skip comments
-		++_it;
-		if(LsysContext::current()->warnWithSharpModule()){
-		    while(_it != endpos && (*_it == ' ' || *_it == '\t'))++_it;
-			if(_it != endpos && *_it == '(') LsysSyntaxError("Found symbol '#' after Lstring. Considered as begining of comments in Lpy (Compatibility pb with cpfg). Use '_' instead.","",lineno);
-			else LsysWarning("Found symbol '#' after Lstring. Considered as begining of comments","",lineno);
-		}
-		while(_it != endpos && *_it != '\n' && *_it != delim)++_it;
-	}
+    if (*_it == '#') {
+        const std::string_view source(&*_it, endpos - _it);
+        _it += skipLstringComment(source, 0, delim, lineno);
+    }
 	else if(*_it == '(')
 		LsysSyntaxError("Found module named  '('","",lineno);
 	else if(*_it == ')')

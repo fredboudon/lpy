@@ -240,3 +240,105 @@ def test_cpp_rule_body_failure_leaves_the_context_reusable():
         system.derive()
     assert LsysContextCpp.current() is None
     assert [module.name for module in system.derive()] == ["CppRuleRetried"]
+
+
+def test_cpp_lsystem_loads_compiled_rule_and_uses_shared_derivation(tmp_path):
+    model = tmp_path / "croissance native.lcpp"
+    model.write_text(r"""
+#include <algorithm>
+constexpr auto preamble = R"lpy(
+production:
+Axiom: Z
+)lpy";
+
+Axiom: A(1.5) X
+derivation length: 3
+production:
+A(x):
+    const auto text = R"lpy(
+produce Z
+endlsystem
+)lpy";
+    // produce Z
+    if (x < 0) return;
+    if (x > 10)
+        produce
+    for (int i = 0; i < 2; ++i) {
+        x = grow(x);
+    }
+    produce A(std::max(x, 0.0)) /* comment starts on the production line
+       and ends on the next one */
+endlsystem
+
+double grow(double value) { return value + 1; }
+""")
+    system = LsystemCpp(str(model))
+    assert system.filename == str(model)
+    assert system.derivationLength == 3
+    assert [(m.name, m.args) for m in system.axiom] == [("A", [1.5]), ("X", [])]
+    assert system.nbProductionRules() == 1
+    assert [(m.name, m.args) for m in system.derive()] == [("A", [7.5]), ("X", [])]
+    assert [(m.name, m.args) for m in system.derive([MatchModuleCpp("A", [-1])], 1)] == [
+        ("A", [-1]),
+    ]
+    assert len(system.derive([MatchModuleCpp("A", [11])], 1)) == 0
+
+    # A copy of the native rule also keeps its compiled body callable.
+    rule = system.productionRule()
+    assert rule.match(system.axiom) == (1, [1.5])
+    system.clear()
+    assert rule.apply([3])[0].args == [5.0]
+    system.read(str(model))
+    assert system.derive(1)[0].args == [3.5]
+
+
+def test_cpp_lsystem_reports_compile_errors_and_keeps_current_model(tmp_path):
+    model = tmp_path / "invalid.lcpp"
+    model.write_text("""\
+Axiom: A(2)
+production:
+A(x):
+    produce A(undeclared_identifier)
+""")
+    system = LsystemCpp()
+    system.axiom = [MatchModuleCpp("X")]
+    with pytest.raises(RuntimeError, match=r"(?s)invalid\.lcpp.*C\+\+ compilation failed.*undeclared_identifier"):
+        system.read(str(model))
+    assert [m.name for m in system.derive()] == ["X"]
+
+
+def test_cpp_lsystem_reads_indented_rules_and_adjacent_successor_modules(tmp_path):
+    model = tmp_path / "successors.lcpp"
+    model.write_bytes(
+        b"axiom: A(1) X\r\n"
+        b"production:\r\n"
+        b"A(x):\r\n"
+        b"\tconst double next = x + 1;\r\n"
+        b"\r\n"
+        b"\tproduce A(next) B(sizeof(\"(\"));\r\n"
+        b"X:\r\n"
+        b"\tproduce Y"
+    )
+    system = LsystemCpp(str(model))
+    assert system.nbProductionRules() == 2
+    assert [(m.name, m.args) for m in system.derive()] == [("A", [2]), ("B", [2]), ("Y", [])]
+
+
+@pytest.mark.parametrize("loader, suffix", [(lpy.Lsystem, ".lpy"), (LsystemCpp, ".lcpp")])
+def test_produce_translates_the_same_multiline_successor_in_both_backends(tmp_path, loader, suffix):
+    model = tmp_path / ("shared-production" + suffix)
+    model.write_text("""\
+Axiom: A(2)
+derivation length: 1
+production:
+A(x):
+    produce (
+        A((x + 1))B(x * 2)
+    )
+endlsystem
+""")
+    system = loader(str(model))
+    result = system.derive()
+    assert [(module.name, module.args) for module in result] == [
+        ("A", [3]), ("B", [4]),
+    ]

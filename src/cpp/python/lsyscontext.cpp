@@ -31,7 +31,7 @@
 #include "lsyscontext.h"
 #include "lsysrule.h"
 #include "matching.h"
-#include "../lpy_parser.h"
+#include "lpy_parser.h"
 #include "../compilation.h"
 #include "../tracker.h"
 #include <plantgl/version.h>
