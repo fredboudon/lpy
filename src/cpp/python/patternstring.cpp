@@ -30,25 +30,25 @@
 
 
 #include "patternstring.h"
-#include "lpy_parser.h"
-#include "tracker.h"
+#include "../lpy_parser.h"
+#include "../tracker.h"
 
 LPY_USING_NAMESPACE
 
 /*---------------------------------------------------------------------------*/
 
 
-PatternString::PatternString() : BaseType(){  IncTracker(PatternString) }
-PatternString::PatternString(const PatternModule& m ) : BaseType(){ IncTracker(PatternString) append(m); }
-PatternString::PatternString(const_iterator beg, const_iterator end) : BaseType(beg,end) { IncTracker(PatternString) }
+PatternString::PatternString() : PatternBase(){  IncTracker(PatternString) }
+PatternString::PatternString(const PatternModule& m ) : PatternBase(){ IncTracker(PatternString) append(m); }
+PatternString::PatternString(const_iterator beg, const_iterator end) : PatternBase(beg,end) { IncTracker(PatternString) }
 
 PatternString::~PatternString() { DecTracker(PatternString) }
 
-PatternString::PatternString(const PatternString& s) : BaseType(s) {  IncTracker(PatternString) }
+PatternString::PatternString(const PatternString& s) : PatternBase(s) {  IncTracker(PatternString) }
 
 
 
-PatternString::PatternString(const std::string& s, int lineno) : BaseType() {
+PatternString::PatternString(const std::string& s, int lineno) : PatternBase() {
   IncTracker(PatternString)
   std::vector<std::pair<size_t,std::string> > parsedstring = LpyParsing::parselstring(s,lineno);
   reserve(parsedstring.size());
@@ -59,72 +59,28 @@ PatternString::PatternString(const std::string& s, int lineno) : BaseType() {
 }
 
 std::vector<std::string> PatternString::getVarNames() const
-{
-  std::vector<std::string> res;
-  for(const_iterator _it = begin(); _it !=end(); ++_it){
-	std::vector<std::string> modvar = _it->getVarNames();
-	res.insert(res.end(),modvar.begin(),modvar.end());
-  }
-  return res;
-}
-	
-size_t PatternString::getVarNb() const {  
-  size_t res = 0;
-  for(const_iterator _it = begin(); _it !=end(); ++_it){
-	res += _it->getVarNb();
-  }
-  return res;
-}
+{ return PatternBase::getVarNames(); }
+
+size_t PatternString::getVarNb() const
+{ return PatternBase::getVarNb(); }
 
 void PatternString::setUnnamedVariables()
-{
-  for(iterator _it = begin(); _it !=end(); ++_it){
-	_it->setUnnamedVariables();
-  }
-}
+{ PatternBase::setUnnamedVariables(); }
 
-void PatternString::setUnnamedVariable(size_t idvar)
-{
-  size_t count = 0;
-  for(iterator _it = begin(); _it !=end(); ++_it){
-	size_t l = _it->getVarNb();
-	if(count + l > idvar) {
-	   _it->setUnnamedVariable(idvar - count);
-	   break;
-	}
-  }
-}
+void PatternString::setUnnamedVariable(size_t capture)
+{ PatternBase::setUnnamedVariable(capture); }
 
 std::vector<size_t> PatternString::getFirstClassId() const
-{
-	if(empty())return std::vector<size_t>();
-	else return getAt(0).getFirstClassId();
-}
+{ return PatternBase::getFirstClassId(); }
 
 std::vector<size_t> PatternString::getLastClassId() const
-{
-	if(empty())return std::vector<size_t>();
-	else return getAt(size()-1).getLastClassId();
-}
+{ return PatternBase::getLastClassId(); }
 
+std::string PatternString::str() const
+{ return PatternBase::str(); }
 
-std::string PatternString::str() const{
-  std::string str;
-  for(ModuleList::const_iterator _it = const_begin();
-	  _it != const_end(); _it++)
-		 str += _it->str();
-  return str;
-}
-
-std::string PatternString::repr() const{
-  std::string str = "PatternString(";
-  for(ModuleList::const_iterator _it = const_begin();
-	  _it != const_end(); _it++)
-		 str += _it->repr();
-  str +=')';
-  return str;
-}
-
+std::string PatternString::repr() const
+{ return PatternBase::repr(); }
 
 /*---------------------------------------------------------------------------*/
 
@@ -155,7 +111,7 @@ const PatternString& PatternStringManager::get_pattern(size_t pid)
 	{
 		return __patterns[pid];
 	}
-	else 
+	else
 	{
 		std::string msg("Cannot find parametric production ");
 		msg += TOOLS(number(pid));

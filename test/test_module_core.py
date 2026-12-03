@@ -1,6 +1,15 @@
 import pytest
 
-from openalea.lpy import LsysVar, Lsystem, Module, ModuleClass, ModuleClassTable, ParamModule, PatternModule
+from openalea.lpy import (
+    LsysVar,
+    Lsystem,
+    Module,
+    ModuleClass,
+    ModuleClassTable,
+    ParamModule,
+    PatternModule,
+    PatternString,
+)
 
 
 def test_module_keeps_registered_identity_and_bracket_kind():
@@ -79,6 +88,11 @@ def test_pattern_module_traverses_nested_captures():
         pattern = PatternModule("or(A(value),x(B(child),1,2))")
         assert list(pattern.varnames()) == ["value", "child"]
         assert pattern.getVarNb() == 2
+        pattern_string = PatternString("A(a)or(B(b),x(C(c)D(d),1,2))E(e)")
+        assert list(pattern_string.varnames()) == ["a", "b", "c", "d", "e"]
+        assert pattern_string.getVarNb() == 5
+        assert str(PatternString("AB")) == "AB"
+        assert repr(PatternString("AB")) == "PatternString(AB)"
     finally:
         context.done()
     variable = LsysVar("*rest")
