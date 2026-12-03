@@ -82,6 +82,99 @@ void appendFragment(SyntaxTree& tree, SourceSpan source, bool trivia)
     tree.nodes.emplace_back(HostCodeNode{source, trivia});
 }
 
+bool isUnqualified(std::string_view layout, std::size_t position)
+{
+    while (position && (layout[position - 1] == ' ' || layout[position - 1] == '\t')) --position;
+    if (position && layout[position - 1] == '.') return false;
+    return position < 2 || (layout.substr(position - 2, 2) != "::" && layout.substr(position - 2, 2) != "->");
+}
+
+std::optional<ProductionNode> productionNode(std::string_view layout, std::size_t start, std::size_t line,
+                                             HostSyntax host, CodeScope scope)
+{
+    const bool semicolon = host == HostSyntax::Braced;
+    const bool staticArrow = layout.substr(start, 9) == "-static->";
+    const bool successor = !semicolon && scope == CodeScope::Rule &&
+                           (layout.substr(start, 3) == "-->" || staticArrow);
+    auto command = successor ? std::optional{ProductionCommand::Produce} : productionCommandAt(layout, start);
+    if (!command) return std::nullopt;
+    const bool expression = *command == ProductionCommand::MakeString;
+    if (semicolon && !expression) {
+        if (scope != CodeScope::Rule) return std::nullopt;
+        const auto open = start ? layout.rfind('\n', start - 1) : std::string_view::npos;
+        const auto lineStart = open == std::string_view::npos ? 0 : open + 1;
+        if (!trim(layout.substr(lineStart, start - lineStart)).empty()) return std::nullopt;
+    } else if (semicolon && !isUnqualified(layout, start)) {
+        return std::nullopt;
+    }
+
+    const auto keyword = successor ? (staticArrow ? std::string_view("-static->") : std::string_view("-->"))
+                                   : productionKeyword(*command);
+    const auto afterKeyword = start + keyword.size();
+    const auto first = skipHorizontalSpace(layout, afterKeyword, layout.size());
+    const bool wrapped = !successor && first < layout.size() && layout[first] == '(';
+    if (semicolon && expression && !wrapped) return std::nullopt;
+    if (semicolon && !wrapped && first == afterKeyword && first < layout.size() &&
+        layout[first] != '\n' && layout[first] != ';') return std::nullopt;
+
+    const auto operandStart = wrapped ? first + 1 : first;
+    auto operandEnd = operandStart;
+    if (wrapped) {
+        operandEnd = readModuleArguments(layout, first).close;
+        if (operandEnd == layout.size())
+            throw std::runtime_error("missing ')' at the end of " + std::string(keyword));
+    } else {
+        std::size_t depth = 0;
+        for (; operandEnd < layout.size(); ++operandEnd) {
+            const auto ch = layout[operandEnd];
+            if (!depth && (ch == '\n' || (semicolon && ch == ';'))) break;
+            if (ch == '(') ++depth;
+            else if (ch == ')' && depth) --depth;
+        }
+    }
+
+    auto end = wrapped ? operandEnd + 1 : operandEnd;
+    if (semicolon && !expression) {
+        const auto lineLimit = lineEnd(layout, end);
+        const auto next = skipHorizontalSpace(layout, end, lineLimit);
+        const auto last = layout.substr(operandStart, operandEnd - operandStart).find_last_not_of(" \t\r\n");
+        operandEnd = last == std::string_view::npos ? operandStart : operandStart + last + 1;
+        if (next < lineLimit && layout[next] == ';') end = next + 1;
+        else if (!wrapped) end = last == std::string_view::npos ? afterKeyword : operandEnd;
+        if (skipHorizontalSpace(layout, end, lineLimit) != lineLimit)
+            throw std::runtime_error("expected end of line after " + std::string(keyword));
+    }
+    return ProductionNode{{start, end, line}, {operandStart, operandEnd, line}, *command, successor, wrapped};
+}
+
+std::optional<ContextQueryNode> contextQueryNode(std::string_view source, std::string_view layout,
+                                                std::size_t start, std::size_t line)
+{
+    const auto left = matchKeyword(layout, start, contextQueryKeyword(ContextSide::Left));
+    const auto side = left.empty() ? ContextSide::Right : ContextSide::Left;
+    const auto word = left.empty() ? matchKeyword(layout, start, contextQueryKeyword(side)) : left;
+    if (word.empty() || (start && layout[start - 1] == '_')) return std::nullopt;
+    const auto afterKeyword = start + word.size();
+    if (afterKeyword < layout.size() && layout[afterKeyword] == '_') return std::nullopt;
+    const auto open = skipHorizontalSpace(layout, afterKeyword, layout.size());
+    if (open == layout.size() || layout[open] != '(')
+        throw std::runtime_error("expected '(' after " + std::string(word));
+    const auto args = readModuleArguments(layout, open);
+    if (args.close == layout.size())
+        throw std::runtime_error("missing ')' at the end of " + std::string(word));
+    const auto split = std::min(args.close, args.lastTopLevelComma);
+    ContextQueryNode query{{start, args.close + 1, line}, {open + 1, split, line}, {}, side};
+    if (split != args.close) {
+        const auto captures = trim(source.substr(split + 1, args.close - split - 1));
+        if (!captures.empty()) {
+            const auto begin = static_cast<std::size_t>(captures.data() - source.data());
+            const auto captureLine = line + std::count(layout.begin() + start, layout.begin() + begin, '\n');
+            query.captures = SourceSpan{begin, begin + captures.size(), captureLine};
+        }
+    }
+    return query;
+}
+
 } // namespace
 
 ModuleNode Parser::moduleDeclaration(SourceSpan input, std::size_t argumentsBegin,
@@ -97,15 +190,66 @@ ModuleNode Parser::moduleDeclaration(SourceSpan input, std::size_t argumentsBegi
             std::move(declarations.modules), std::move(parsed.metadata)};
 }
 
-RuleNode Parser::rule(std::size_t start, std::size_t line) const
+CodeBody Parser::code(SourceSpan span, HostSyntax host, CodeScope scope) const
+{
+    CodeBody body{span, {}};
+    const auto source = source_.substr(0, span.end);
+    const auto layout = layout_.substr(0, span.end);
+    auto copied = span.begin;
+    auto copiedLine = span.line;
+    auto scanned = span.begin;
+    auto line = span.line;
+    const auto appendHost = [&](std::size_t end) {
+        if (end > copied) body.nodes.emplace_back(HostCodeNode{{copied, end, copiedLine}});
+    };
+    for (auto pos = layout.find_first_of("Imnp-", copied); pos != std::string_view::npos;
+         pos = layout.find_first_of("Imnp-", pos + 1)) {
+        if (host == HostSyntax::Braced && layout[pos] == 'I' && !isUnqualified(layout, pos))
+            continue;
+        // The layout keeps the comment marker for file parsing, but its contents are masked.
+        line += std::count(layout.begin() + scanned, layout.begin() + pos, '\n');
+        scanned = pos;
+        std::optional<CodeNode> node;
+        try {
+            if (layout[pos] == 'I') {
+                if (auto query = contextQueryNode(source, layout, pos, line)) node = std::move(*query);
+            } else if (auto production = productionNode(layout, pos, line, host, scope)) {
+                node = std::move(*production);
+            }
+        } catch (const std::runtime_error& error) {
+            throw ParseError(error.what(), line);
+        }
+        if (!node) continue;
+        const auto end = std::visit([](const auto& value) { return value.source.end; }, *node);
+        appendHost(pos);
+        body.nodes.push_back(std::move(*node));
+        line += std::count(layout.begin() + pos, layout.begin() + end, '\n');
+        copiedLine = line;
+        copied = end;
+        scanned = end;
+        pos = end - 1;
+    }
+    appendHost(span.end);
+    return body;
+}
+
+RuleNode Parser::rule(std::size_t start, std::size_t line, HostSyntax host) const
 {
     auto extent = readRule(layout_.substr(start));
     const auto firstLineEnd = lineEnd(layout_, start);
-    const auto header = splitRule(layout_.substr(start, firstLineEnd - start));
     const auto end = start + extent.length;
+    const auto header = splitRule(host == HostSyntax::Braced ? layout_.substr(start, firstLineEnd - start)
+                                                             : source_.substr(start, extent.length));
+    auto bodyStart = start + (header.kind == RuleBody::Successor ? header.end : header.body);
+    auto bodyLine = line + std::count(layout_.begin() + start, layout_.begin() + bodyStart, '\n');
+    if (host == HostSyntax::Braced && firstLineEnd < end) {
+        bodyStart = firstLineEnd + 1;
+        bodyLine = line + 1;
+    }
     return {{start, end, line}, {start, start + header.end, line},
             {start + header.body, end, line}, header.kind, header.isStatic,
-            extent.newlines, std::move(extent.unindentedBlankLines)};
+            extent.newlines, std::move(extent.unindentedBlankLines),
+            code({bodyStart, end, bodyLine}, host, CodeScope::Rule)};
 }
 
 SyntaxTree Parser::parse(ParseOptions options) const
@@ -206,7 +350,7 @@ SyntaxTree Parser::parse(ParseOptions options) const
                 appendFragment(tree, span, true);
             } else {
                 if (isIndented(visible)) throw std::runtime_error("unexpected indentation before rule");
-                auto node = main.rule(start, line);
+                auto node = main.rule(start, line, options.host);
                 start = node.source.end;
                 line += node.newlines;
                 tree.nodes.emplace_back(std::move(node));
@@ -215,6 +359,8 @@ SyntaxTree Parser::parse(ParseOptions options) const
             line += std::count(program.begin() + start, program.begin() + next, '\n');
             start = next;
         }
+    } catch (const ParseError&) {
+        throw;
     } catch (const std::invalid_argument& error) {
         throw ParseError(error.what(), line, true);
     } catch (const std::runtime_error& error) {

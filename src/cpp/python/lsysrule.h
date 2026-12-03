@@ -47,6 +47,8 @@ class PglMutex;
 
 LPY_BEGIN_NAMESPACE
 
+namespace core::syntax { struct RuleNode; struct CodeBody; }
+
 
 namespace python {
 
@@ -142,6 +144,7 @@ public:
 
 	std::string getCode() ;
 	std::string getCoreCode() ;
+    std::string getCoreCode(const core::syntax::RuleNode& node, const std::string& source);
 	std::string getCallerCode() const;
 
 	void setStatic();
@@ -168,6 +171,7 @@ protected:
     std::optional<AxialTree> execute(const ArgList* arguments) const override;
 
 private:
+    std::string getCoreCode(const core::syntax::CodeBody& body, const std::string& source, bool successorPrefix);
     void __precall_function( size_t nbargs = 0 ) const;
     void __precall_function( size_t nbargs,  const ArgList& obj ) const;
     boost::python::object __call_function( size_t nbargs,  const ArgList& obj ) const;

@@ -39,6 +39,10 @@ int after = 3;
     assert(rule.header.text(source) == "Tip(value)");
     assert(rule.body.text(source) == "\n    produce Branch(value + increment)\n");
     assert(rule.source.line == 11);
+    const auto& produce = std::get<syntax::ProductionNode>(rule.code.nodes.at(1));
+    assert(produce.command == syntax::ProductionCommand::Produce);
+    assert(produce.operand.text(source) == "Branch(value + increment)");
+    assert(produce.source.line == 12);
     assert(std::get<syntax::HostCodeNode>(nodes[8]).trivia);
     assert(std::get<syntax::DirectiveNode>(nodes[9]).kind == syntax::Directive::EndLsystem);
     assert(std::get<syntax::HostCodeNode>(nodes[10]).source.text(source) == "int after = 3;\n");
@@ -50,4 +54,32 @@ int after = 3;
         next = span.end;
     }
     assert(next == source.size());
+
+    const std::string mixed = R"lpy(value = makestring(A(x))
+if InLeftContext(A(left), captured) and InRightContext(B(right)):
+    nproduce B(left)
+    produce A(right)
+)lpy";
+    const auto body = syntax::Parser(mixed, mixed).code(
+        {0, mixed.size(), 1}, syntax::HostSyntax::Indented, syntax::CodeScope::Rule);
+    std::vector<std::string_view> operations;
+    next = 0;
+    for (const auto& node : body.nodes) {
+        const auto span = std::visit([](const auto& entry) { return entry.source; }, node);
+        assert(span.begin == next);
+        next = span.end;
+        if (const auto* operation = std::get_if<syntax::ProductionNode>(&node)) {
+            operations.push_back(syntax::productionKeyword(operation->command));
+        } else if (const auto* query = std::get_if<syntax::ContextQueryNode>(&node)) {
+            operations.push_back(syntax::contextQueryKeyword(query->side));
+            assert(query->source.line == 2);
+            if (query->side == syntax::ContextSide::Left) {
+                assert(query->pattern.text(mixed) == "A(left)");
+                assert(query->captures && query->captures->text(mixed) == "captured");
+            } else assert(!query->captures);
+        }
+    }
+    assert(next == mixed.size());
+    assert((operations == std::vector<std::string_view>{
+        "makestring", "InLeftContext", "InRightContext", "nproduce", "produce"}));
 }

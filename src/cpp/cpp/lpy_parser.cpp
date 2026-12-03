@@ -182,86 +182,67 @@ std::vector<SourceModule<PatternArgument>> readQueryPattern(Text source, Text la
     return pattern;
 }
 
-enum class TranslationScope { Rule, Expressions };
-
-bool isUnqualified(Text layout, std::size_t position)
-{
-    while (position && (layout[position - 1] == ' ' || layout[position - 1] == '\t')) --position;
-    if (position && layout[position - 1] == '.') return false;
-    return position < 2 || (layout.substr(position - 2, 2) != "::" && layout.substr(position - 2, 2) != "->");
-}
-
-std::string translateCpp(Text source, Text layout, std::size_t& line, TranslationScope scope,
-                         SourceModel& model)
+std::string lowerCppBody(Text source, Text layout, const syntax::CodeBody& body,
+                         std::size_t& line, SourceModel& model)
 {
     std::string result;
-    std::size_t copied = 0;
-    for (auto pos = layout.find_first_of("Imnp"); pos != Text::npos; pos = layout.find_first_of("Imnp", pos + 1)) {
-        const auto command = syntax::productionCommandAt(layout, pos);
-        if (layout[pos] == 'I' || command == syntax::ProductionCommand::MakeString) {
-            if (!isUnqualified(layout, pos)) continue;
-        } else {
-            if (!command || scope == TranslationScope::Expressions) continue;
-            const auto open = pos ? layout.rfind('\n', pos - 1) : Text::npos;
-            const auto start = open == Text::npos ? 0 : open + 1;
-            if (!trim(layout.substr(start, pos - start)).empty()) continue;
+    for (const auto& entry : body.nodes) {
+        const auto span = std::visit([](const auto& node) { return node.source; }, entry);
+        line = span.line;
+        if (const auto* host = std::get_if<syntax::HostCodeNode>(&entry)) {
+            result.append(host->source.text(source));
+            continue;
         }
 
-        line += std::count(layout.begin() + copied, layout.begin() + pos, '\n');
-        result.append(source.substr(copied, pos - copied));
-        copied = pos;
-        const auto replacement = layout[pos] == 'I'
-            ? syntax::translateContextQuery(source, layout, pos, syntax::NoToken{},
-                [&](const syntax::ContextQuerySyntax& query) {
-                    const auto id = model.queries.size();
-                    model.queries.push_back(readQueryPattern(query.pattern, query.patternLayout, model));
-                    std::ostringstream code;
-                    code << "lpy_query(" << (query.side == syntax::ContextSide::Left ? "true" : "false") << ", " << id;
-                    if (query.captures) code << ", &(" << *query.captures << ')';
-                    code << ')';
-                    return code.str();
-                })
-            : syntax::translateProduction(
-            layout, pos, syntax::ProductionTerminator::SemicolonOrNewline,
-            [&](std::size_t& offset) { return readModule(source, layout, offset, model); },
-            [](std::size_t offset, char) { return offset; },
-            [&](syntax::ProductionCommand operation, const std::vector<ModuleToken>& modules,
-                std::size_t sourceLines) {
-                const bool expression = operation == syntax::ProductionCommand::MakeString;
-                const bool terminal = operation == syntax::ProductionCommand::Produce;
-                std::ostringstream code;
-                code << (expression ? "LpyString{" : "do { ");
-                if (!expression && modules.empty())
-                    code << (terminal ? "lpy_produce(); " : "lpy_produce(\"\"); ");
-                const char* separator = "";
-                for (const auto& module : modules) {
-                    std::string arguments;
-                    if (!module.arguments.empty()) {
-                        const auto offset = module.arguments.data() - source.data();
-                        auto argumentLine = line + std::count(layout.begin() + pos, layout.begin() + offset, '\n');
-                        arguments = translateCpp(module.arguments, layout.substr(offset, module.arguments.size()),
-                                                 argumentLine, TranslationScope::Expressions, model);
-                    }
-                    code << separator << (expression ? "{" : "lpy_produce(")
-                         << std::quoted(module.name) << ", {" << arguments << (expression ? "}}" : "}); ");
-                    separator = expression ? ", " : "";
+        std::ostringstream code;
+        bool padInsideCall = false;
+        if (const auto* query = std::get_if<syntax::ContextQueryNode>(&entry)) {
+            const auto id = model.queries.size();
+            model.queries.push_back(readQueryPattern(query->pattern.text(source), query->pattern.text(layout), model));
+            code << "lpy_query(" << (query->side == syntax::ContextSide::Left ? "true" : "false") << ", " << id;
+            if (query->captures) code << ", &(" << query->captures->text(source) << ')';
+            code << ')';
+            padInsideCall = true;
+        } else {
+            const auto& production = std::get<syntax::ProductionNode>(entry);
+            const bool expression = production.command == syntax::ProductionCommand::MakeString;
+            const bool terminal = production.command == syntax::ProductionCommand::Produce;
+            const auto operand = production.operand.text(source);
+            const auto operandLayout = production.operand.text(layout);
+            auto pos = operandLayout.find_first_not_of(" \t\r\n");
+            code << (expression ? "LpyString{" : "do { ");
+            if (!expression && pos == Text::npos) code << (terminal ? "lpy_produce(); " : "lpy_produce(\"\"); ");
+            const char* separator = "";
+            while (pos != Text::npos) {
+                const auto module = readModule(operand, operandLayout, pos, model);
+                std::string arguments;
+                if (!module.arguments.empty()) {
+                    const auto begin = static_cast<std::size_t>(module.arguments.data() - source.data());
+                    const auto startLine = span.line + std::count(layout.begin() + span.begin, layout.begin() + begin, '\n');
+                    const syntax::SourceSpan argument{begin, begin + module.arguments.size(), startLine};
+                    const auto nested = syntax::Parser(source, layout).code(
+                        argument, syntax::HostSyntax::Braced, syntax::CodeScope::Host);
+                    arguments = lowerCppBody(source, layout, nested, line, model);
                 }
-                if (terminal) code << "return; ";
-                code << (expression ? "}" : "} while (false);");
-                auto generated = code.str();
-                const auto generatedLines = static_cast<std::size_t>(std::count(generated.begin(), generated.end(), '\n'));
-                if (generatedLines < sourceLines) generated.append(sourceLines - generatedLines, '\n');
-                return generated;
-            });
-        if (replacement) {
-            result += replacement->code;
-            line += std::count(layout.begin() + pos, layout.begin() + replacement->end, '\n');
-            copied = replacement->end;
-            pos = copied - 1;
+                code << separator << (expression ? "{" : "lpy_produce(")
+                     << std::quoted(module.name) << ", {" << arguments << (expression ? "}}" : "}); ");
+                separator = expression ? ", " : "";
+                pos = operandLayout.find_first_not_of(" \t\r\n", pos);
+            }
+            if (terminal) code << "return; ";
+            code << (expression ? "}" : "} while (false);");
         }
+
+        const auto original = span.text(source);
+        auto generated = code.str();
+        const auto missingLines = std::count(original.begin(), original.end(), '\n') -
+                                  std::count(generated.begin(), generated.end(), '\n');
+        if (missingLines > 0) {
+            if (padInsideCall) generated.insert(generated.size() - 1, missingLines, '\n');
+            else generated.append(missingLines, '\n');
+        }
+        result += generated;
     }
-    result.append(source.substr(copied));
-    line += std::count(layout.begin() + copied, layout.end(), '\n');
     return result;
 }
 
@@ -288,9 +269,8 @@ SourceRule readRule(Text source, Text layout, const syntax::RuleNode& node,
     const auto body = layout.substr(end + 1, node.body.end - end - 1);
     if (body.find_first_not_of(" \t\r\n") == Text::npos)
         throw std::runtime_error("expected an indented C++ rule body after ':'");
-    const auto firstLine = ++line;
-    auto code = translateCpp(source.substr(end + 1, body.size()), body, line, TranslationScope::Rule, model);
-    return {module.name, std::move(captures), {firstLine, std::move(code)}};
+    auto code = lowerCppBody(source, layout, node.code, line, model);
+    return {module.name, std::move(captures), {node.code.source.line, std::move(code)}};
 }
 
 } // namespace
@@ -363,9 +343,13 @@ SourceModel readModel(const std::string& filename)
         if (model.rules.empty()) throw std::runtime_error("expected at least one production rule");
         for (auto& block : model.declarations) {
             line = block.firstLine;
-            block.code = translateCpp(block.code, cppLayout(block.code), line, TranslationScope::Expressions, model);
+            const auto hostLayout = cppLayout(block.code);
+            const auto code = syntax::Parser(block.code, hostLayout).code(
+                {0, block.code.size(), line}, syntax::HostSyntax::Braced, syntax::CodeScope::Host);
+            block.code = lowerCppBody(block.code, hostLayout, code, line, model);
         }
-    } catch (const std::exception& error) {
+    } catch (const syntax::ParseError& error) {
+        throw std::runtime_error("line " + std::to_string(error.line) + ": " + error.what());    } catch (const std::exception& error) {
         throw std::runtime_error("line " + std::to_string(line) + ": " + error.what());
     }
     return model;

@@ -690,3 +690,37 @@ endlsystem
     invalid_model.write_text(base + host + child + alias + rules)
     with pytest.raises((ValueError, RuntimeError), match="Undefined base class 'OrderedAlias'"):
         loader(str(invalid_model))
+
+
+@pytest.mark.parametrize(
+    "loader, suffix, body",
+    [
+        (lpy.Lsystem, ".lpy", """\
+    decoy = "produce G"
+    captured = {}
+    if InLeftContext(A(left), captured) and InRightContext(C(right), captured):
+        sample = makestring(D(x))
+        nproduce E(captured["left"])
+        nsproduce(sample)
+        produce F(captured["right"])
+"""),
+        (LsystemCpp, ".lcpp", """\
+    const auto decoy = "produce G";
+    LpyCaptures captured;
+    if (InLeftContext(A(left), captured) && InRightContext(C(right), captured)) {
+        const auto sample = makestring(D(x));
+        nproduce E(captured.at("left"));
+        nsproduce(sample);
+        produce F(captured.at("right"));
+    }
+"""),
+    ],
+)
+def test_rule_body_preserves_host_code_and_lpy_operation_order(tmp_path, loader, suffix, body):
+    model = tmp_path / ("mixed-rule-body" + suffix)
+    model.write_text("Axiom: A(2)B(3)C(7)\nderivation length: 1\nproduction:\nB(x):\n" + body + "endlsystem\n")
+    system = loader(str(model))
+    result = system.derive()
+    assert [(module.name, module.args) for module in result] == [
+        ("A", [2]), ("E", [2]), ("D", [3]), ("F", [7]), ("C", [7]),
+    ]

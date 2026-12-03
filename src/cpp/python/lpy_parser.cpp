@@ -253,66 +253,6 @@ static std::size_t skipLstringComment(std::string_view source, std::size_t pos, 
     return std::min(syntax::lineEnd(source, pos), std::min(source.find(delimiter, pos + 1), source.size()));
 }
 
-static std::optional<syntax::TranslatedCode> translatePythonProduction(
-    SourceIterator begin, SourceIterator pos, SourceIterator end, int lineno)
-{
-    if (*pos != 'p' && *pos != 'n' && *pos != 'm') return std::nullopt;
-    const std::string_view source(&*begin, end - begin);
-    try {
-        return syntax::translateProduction(
-            source, pos - begin, syntax::ProductionTerminator::Newline,
-            [&](std::size_t& offset) {
-                auto modulePos = begin + offset;
-                if (*modulePos == '(' || *modulePos == ')')
-                    LsysSyntaxError(std::string("Found module named  '") + *modulePos + "'", "", lineno);
-                auto module = parseAModule(modulePos, end, true, lineno);
-                offset = modulePos - begin;
-                return module;
-            },
-            [&](std::size_t offset, char delimiter) { return skipLstringComment(source, offset, delimiter, lineno); },
-            [](syntax::ProductionCommand command, const std::vector<ParsedModule>& modules, std::size_t lines) {
-                if (command == syntax::ProductionCommand::MakeString) {
-                    auto result = emitPythonLstring(modules);
-                    const auto generatedLines = static_cast<std::size_t>(std::count(result.begin(), result.end(), '\n'));
-                    if (generatedLines < lines) result.append(lines - generatedLines, '\n');
-                    return "AxialTree(" + result + ")";
-                }
-                const auto prefix = command == syntax::ProductionCommand::Produce ? "return pproduce" : "pproduce";
-                return prefix + emitParametricProduction(modules, lines);
-            });
-    } catch (const std::runtime_error& error) {
-        LsysSyntaxError(error.what(), "", lineno);
-    }
-    return std::nullopt;
-}
-
-static std::optional<syntax::TranslatedCode> translatePythonContextQuery(
-    SourceIterator begin, SourceIterator pos, SourceIterator end, int lineno)
-{
-    if (*pos != 'I') return std::nullopt;
-    const std::string_view source(&*begin, end - begin);
-    try {
-        return syntax::translateContextQuery(source, source, pos - begin,
-            [&](std::size_t offset) {
-                const auto ch = source[offset];
-                if (ch == '#') return syntax::lineEnd(source, offset);
-                if (ch == '"' || ch == '\'') return pythonStringEnd(source, offset);
-                return offset;
-            },
-            [&](const syntax::ContextQuerySyntax& query) {
-                const PatternString pattern(std::string(query.pattern), lineno);
-                const auto id = PatternStringManager::get().register_pattern(pattern);
-                auto code = "p" + std::string(syntax::contextQueryKeyword(query.side)) + "(" + TOOLS(number)(id);
-                if (query.captures) code += ", " + std::string(*query.captures);
-                else LsysWarning("No parameter dictionnay found in arguments. ", "", lineno);
-                return code + ")";
-            });
-    } catch (const std::runtime_error& error) {
-        LsysSyntaxError(error.what(), "", lineno);
-    }
-    return std::nullopt;
-}
-
 static std::string pythonLayout(std::string_view source)
 {
     std::string layout(source);
@@ -332,30 +272,66 @@ static std::string pythonLayout(std::string_view source)
     return layout;
 }
 
-static std::string translatePythonHost(const std::string& source, std::string_view layout, syntax::SourceSpan span)
+static syntax::CodeBody parsePythonBody(const std::string& source, std::string_view layout,
+                                       syntax::SourceSpan span, syntax::CodeScope scope, bool knownLines = true)
+{
+    try {
+        return syntax::Parser(source, layout).code(span, syntax::HostSyntax::Indented, scope);
+    } catch (const syntax::ParseError& error) {
+        LsysSyntaxError(error.what(), "", knownLines ? static_cast<int>(error.line) : -1);
+    }
+    return {span, {}};
+}
+
+static std::string lowerPythonBody(const std::string& source, const syntax::CodeBody& body,
+                                    bool knownLines = true, bool* staticSuccessor = nullptr)
 {
     std::string code;
-    auto copied = span.begin;
-    auto lineno = static_cast<int>(span.line);
-    for (auto pos = layout.find_first_of("mnpI", copied); pos < span.end;
-         pos = layout.find_first_of("mnpI", pos + 1)) {
-        const auto start = source.cbegin() + pos;
-        const auto end = source.cbegin() + span.end;
-        lineno += std::count(layout.begin() + copied, layout.begin() + pos, '\n');
-        code.append(source, copied, pos - copied);
-        copied = pos;
-        const auto translated = layout[pos] == 'I'
-            ? translatePythonContextQuery(source.cbegin(), start, end, lineno)
-            : translatePythonProduction(source.cbegin(), start, end, lineno);
-        if (translated) {
-            code += translated->code;
-            lineno += std::count(layout.begin() + pos, layout.begin() + translated->end, '\n');
-            copied = translated->end;
-            pos = copied - 1;
+    for (const auto& entry : body.nodes) {
+        if (const auto* host = std::get_if<syntax::HostCodeNode>(&entry)) {
+            code.append(host->source.text(source));
+        } else if (const auto* production = std::get_if<syntax::ProductionNode>(&entry)) {
+            const int line = knownLines ? static_cast<int>(production->source.line) : -1;
+            auto begin = source.cbegin() + production->operand.begin;
+            const auto end = source.cbegin() + production->operand.end;
+            const auto modules = LpyParsing::parselstring(begin, end, production->wrapped ? '\0' : '\n', line, true);
+            const auto original = production->source.text(source);
+            const auto sourceLines = std::count(original.begin(), original.end(), '\n');
+            if (production->command == syntax::ProductionCommand::MakeString) {
+                auto value = emitPythonLstring(modules);
+                const auto missingLines = sourceLines - std::count(value.begin(), value.end(), '\n');
+                if (missingLines > 0) value.append(missingLines, '\n');
+                code += "AxialTree(" + value + ")";
+            } else {
+                size_t id;
+                const auto prefix = production->command == syntax::ProductionCommand::Produce ? "return pproduce" : "pproduce";
+                code += prefix + emitParametricProduction(modules, sourceLines, &id);
+                if (staticSuccessor && production->successor && !ParametricProduction::get(id)->hasArgs())
+                    *staticSuccessor = true;
+            }
+        } else {
+            const auto& query = std::get<syntax::ContextQueryNode>(entry);
+            const int line = knownLines ? static_cast<int>(query.source.line) : -1;
+            const PatternString pattern(std::string(query.pattern.text(source)), line);
+            const auto id = PatternStringManager::get().register_pattern(pattern);
+            auto call = "p" + std::string(syntax::contextQueryKeyword(query.side)) + "(" + TOOLS(number)(id);
+            if (query.captures) {
+                call += ", ";
+                call.append(query.captures->text(source));
+            } else LsysWarning("No parameter dictionnay found in arguments. ", "", line);
+            const auto original = query.source.text(source);
+            const auto missingLines = std::count(original.begin(), original.end(), '\n') -
+                                      std::count(call.begin(), call.end(), '\n');
+            if (missingLines > 0) call.append(missingLines, '\n');
+            code += call + ')';
         }
     }
-    code.append(source, copied, span.end - copied);
     return code;
+}
+
+static std::string translatePythonHost(const std::string& source, std::string_view layout, syntax::SourceSpan span)
+{
+    return lowerPythonBody(source, parsePythonBody(source, layout, span, syntax::CodeScope::Host));
 }
 
 static void appendPythonComment(std::string& code, std::string_view source)
@@ -557,7 +533,7 @@ Lsystem::set( const std::string&   _rules , std::string * pycode,
           for (const auto offset : rule->unindentedBlankLines)
               LsysWarning("IndentationWarning: missing indent.", filename, lineno + offset);
           auto& compiled = __addRule(std::string(original), mode, group, lineno, currentConsider);
-          code += compiled.getCoreCode();
+          code += compiled.getCoreCode(*rule, rules);
           addedcode += compiled.getCallerCode();
       } else {
           const auto& directive = std::get<syntax::DirectiveNode>(entry);
@@ -761,59 +737,33 @@ void LsysRule::set( const std::string& rule ){
 
 /*---------------------------------------------------------------------------*/
 
-std::string 
-LsysRule::getCoreCode() {
+std::string LsysRule::getCoreCode()
+{
+    const auto layout = pythonLayout(__definition);
+    const auto firstLine = lineno < 0 ? 1u : static_cast<std::size_t>(lineno);
+    const auto body = parsePythonBody(__definition, layout, {0, layout.size(), firstLine},
+                                      syntax::CodeScope::Rule, lineno >= 0);
+    return getCoreCode(body, __definition, false);
+}
+
+std::string LsysRule::getCoreCode(const syntax::RuleNode& node, const std::string& source)
+{
+    return getCoreCode(node.code, source, node.bodyKind == syntax::RuleBody::Successor);
+}
+
+std::string LsysRule::getCoreCode(const syntax::CodeBody& body, const std::string& source, bool successorPrefix)
+{
+  bool staticSuccessor = false;
+  auto definition = lowerPythonBody(source, body, lineno >= 0, &staticSuccessor);
+  if (staticSuccessor && LsysContext::current()->optimizationLevel >= 1) setStatic();
+  if (successorPrefix) definition.insert(0, " ");
+
   std::stringstream res;
-  int llineno = 0;
-  std::string definition;
-  std::string::const_iterator _beg = __definition.begin();
-  std::string::const_iterator _end = __definition.end();
-  std::string::const_iterator _lastit = __definition.begin();
-  std::string::const_iterator _it = _lastit;
-  while( _it != _end){
-	std::string::const_iterator _cit = _it;
-	if (*_it == '\n') { ++llineno; _it++;}
-	else if (*_it == '#') { while(_it != _end && *_it != '\n') _it++; }
-	else if (*_it == '\'' || *_it == '"') {
-        const auto end = _beg + pythonStringEnd(__definition, _it - _beg);
-        llineno += std::count(_it, end, '\n');
-        _it = end;
-    }
-	else if (*_it == '-' && std::distance<std::string::const_iterator>(_it,_end)> 3){
-	  if(std::string(_it,_it+3) == "-->"){
-		definition.insert(definition.end(),_lastit,_it);
-		_it += 3;
-		size_t pprod_id;
-		definition += "return ";
-		definition += "pproduce";
-		definition += LpyParsing::lstring2pyparam(_it,_end,'\n',lineno==-1?lineno:lineno+llineno,&pprod_id);
-		_lastit = _it;
-		if (LsysContext::current()->optimizationLevel >= 1 &&!ParametricProduction::get(pprod_id)->hasArgs()) 
-			setStatic();
-	  }
-	  else _it++;
-	}
-	else if (const auto production = translatePythonProduction(_beg, _it, _end, lineno == -1 ? lineno : lineno + llineno)) {
-        definition.insert(definition.end(), _lastit, _cit);
-        definition += production->code;
-        const auto end = _beg + production->end;
-        llineno += std::count(_it, end, '\n');
-        _lastit = _it = end;
-    }
-    else if (const auto query = translatePythonContextQuery(_beg, _it, _end, lineno == -1 ? lineno : lineno + llineno)) {
-        definition.insert(definition.end(), _lastit, _cit);
-        definition += query->code;
-        const auto end = _beg + query->end;
-        llineno += std::count(_it, end, '\n');
-        _lastit = _it = end;
-    }
-	else _it++;
-  }
-  if(_lastit!=_it)definition += std::string(_lastit,_it);
-  if(definition.empty()) res << "\t\tpass\n";
+  if (definition.empty()) res << "\t\tpass\n";
   else {
-	res << definition;
-	if (*(_end-1) != '\t' && *(_end-1) != '\n') res << "\n";
+    res << definition;
+    const auto original = body.source.text(source);
+    if (!original.empty() && original.back() != '\t' && original.back() != '\n') res << "\n";
   }
   std::stringstream head;
   head << "def " << functionName() << "(";

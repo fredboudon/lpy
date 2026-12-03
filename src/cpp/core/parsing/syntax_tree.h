@@ -21,6 +21,28 @@ struct HostCodeNode {
     bool trivia = false;
 };
 
+struct ProductionNode {
+    SourceSpan source;
+    SourceSpan operand;
+    ProductionCommand command;
+    bool successor = false;
+    bool wrapped = false;
+};
+
+struct ContextQueryNode {
+    SourceSpan source;
+    SourceSpan pattern;
+    std::optional<SourceSpan> captures;
+    ContextSide side;
+};
+
+using CodeNode = std::variant<HostCodeNode, ProductionNode, ContextQueryNode>;
+
+struct CodeBody {
+    SourceSpan source;
+    std::vector<CodeNode> nodes;
+};
+
 struct DirectiveNode {
     SourceSpan source;
     Directive kind;
@@ -43,6 +65,7 @@ struct RuleNode {
     bool isStatic;
     std::size_t newlines;
     std::vector<std::size_t> unindentedBlankLines;
+    CodeBody code;
 };
 
 struct InitialisationNode {
@@ -56,6 +79,7 @@ struct SyntaxTree {
 };
 
 enum class HostSyntax { Braced, Indented };
+enum class CodeScope { Rule, Host };
 
 struct ParseOptions {
     HostSyntax host = HostSyntax::Braced;
@@ -82,7 +106,8 @@ public:
     SyntaxTree parse(ParseOptions options = {}) const;
     ModuleNode moduleDeclaration(SourceSpan input, std::size_t argumentsBegin,
                                  bool allowVariadicParameters = false, char delimiter = '\n') const;
-    RuleNode rule(std::size_t start, std::size_t line) const;
+    RuleNode rule(std::size_t start, std::size_t line, HostSyntax host = HostSyntax::Braced) const;
+    CodeBody code(SourceSpan span, HostSyntax host, CodeScope scope) const;
 
 private:
     std::string_view source_;
