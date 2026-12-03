@@ -37,19 +37,6 @@ LPY_USING_NAMESPACE
 
 /*---------------------------------------------------------------------------*/
 
-bool Module::isConsidered(const ConsiderFilterPtr filter) const
-{ 
-	if(is_null_ptr(filter)) return true;
-	return filter->isConsidered(*this); 
-}
-
-bool Module::isIgnored(const ConsiderFilterPtr filter) const
-{ 
-	if(is_null_ptr(filter)) return false;
-	return filter->isIgnored(*this); 
-}
-
-
 /*---------------------------------------------------------------------------*/
 
 /*

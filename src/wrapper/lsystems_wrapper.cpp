@@ -54,7 +54,7 @@ void cleanLpy()
     std::cerr << "****** pre-cleaning *******" << std::endl;
     Tracker::printReport();
 #endif
-    ModuleClassTable::clearModuleClasses ();
+    python::clearModuleClasses();
     ViewerApplication::exit ();
     GlobalContext::cleanup();
     LsysContext::cleanContexts();
@@ -69,6 +69,7 @@ void cleanLpy()
 BOOST_PYTHON_MODULE(__lpy_kernel__)
 {
     Lpy_Initialize();
+    python::initializeModuleClasses();
     
 	export_Options();
 	export_ModuleClass();

@@ -51,51 +51,32 @@ typedef RCPtr<ModulePyProperty> ModulePyPropertyPtr;
 
 /*---------------------------------------------------------------------------*/
 
-class ModuleClass;
-typedef RCPtr<ModuleClass> ModuleClassPtr;
-typedef std::vector<ModuleClassPtr> ModuleClassList;
+using core::ModuleClass;
+using core::ModuleClassPtr;
+using core::ModuleClassList;
 
-
-/// Module Virtual Table
-class LPY_API ModuleVTable : public TOOLS(RefCountObject),
-                               private core::ModuleClassAttributes<ModuleClass, ModuleClass*> {
-    using Attributes = core::ModuleClassAttributes<ModuleClass, ModuleClass*>;
+class LPY_API ModuleVTable : public core::ModuleClassAttributes,
+                              public std::enable_shared_from_this<ModuleVTable> {
 public:
-	typedef pgl_hash_map_string<ModulePropertyPtr> PropertyMap;
-	friend class ModuleClass;
-	
-	ModuleVTable(ModuleClassPtr owner = ModuleClassPtr(), ModuleClassPtr base = ModuleClassPtr());
-	~ModuleVTable();
+    static void ensure(ModuleClass& owner);
 
-	ModulePropertyPtr getProperty(const std::string& name) const;
-	void setProperty(ModulePropertyPtr prop);
-	bool removeProperty(const std::string& name);
+    explicit ModuleVTable(const ModuleClassPtr& owner);
+    ~ModuleVTable();
 
-	using Attributes::scale;
+    ModulePropertyPtr getProperty(const std::string& name) const;
+    void setProperty(ModulePropertyPtr prop);
+    bool removeProperty(const std::string& name);
 
-	inline ModuleClassPtr getModuleClass() const { return __owner; }
-	inline void setModuleClass(ModuleClassPtr mclass) { __owner = mclass; }
+    void activate();
+    void desactivate();
 
-    ModuleClassList getBases() const { return {bases().begin(), bases().end()}; }
-    using Attributes::hasBaseClasses;
-    using Attributes::getAllBaseIds;
-
-    void setBase(ModuleClassPtr mclass);
-    void setBases(const ModuleClassList& mclasses);
-
-	bool issubclass(const ModuleClassPtr& mclass) const;
-
-	void activate();
-	void desactivate(); 
-
-protected:
-	PropertyMap __propertymap;
-	ModuleClass * __owner;
-
+private:
+    pgl_hash_map_string<ModulePropertyPtr> properties_;
+    std::weak_ptr<ModuleClass> owner_;
 };
 
-typedef RCPtr<ModuleVTable> ModuleVTablePtr;
-typedef std::vector<ModuleVTablePtr> ModuleVTableList;
+using ModuleVTablePtr = std::shared_ptr<ModuleVTable>;
+using ModuleVTableList = std::vector<ModuleVTablePtr>;
 
 /*---------------------------------------------------------------------------*/
 

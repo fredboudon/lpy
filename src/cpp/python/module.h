@@ -46,76 +46,15 @@ LPY_BEGIN_NAMESPACE
 class ConsiderFilter;
 typedef RCPtr<ConsiderFilter> ConsiderFilterPtr;
 
-namespace python {
-
-struct ModuleTraits {
-    using Identity = ModuleClassPtr;
-    static const std::string& name(const Identity& type) { return type->name; }
-    static bool same(const Identity& lhs, const Identity& rhs) { return lhs == rhs; }
-
-    static bool is(const Identity& type, core::ModuleKind kind) {
-        switch (kind) {
-        case core::ModuleKind::Symbol: return false;
-        case core::ModuleKind::LeftBracket: return type == ModuleClass::LeftBracket;
-        case core::ModuleKind::RightBracket: return type == ModuleClass::RightBracket;
-        case core::ModuleKind::ExactRightBracket: return type == ModuleClass::ExactRightBracket;
-        case core::ModuleKind::Request:
-            return type == ModuleClass::QueryPosition || type == ModuleClass::QueryHeading ||
-                   type == ModuleClass::QueryUp || type == ModuleClass::QueryLeft ||
-                   type == ModuleClass::QueryRigth || type == ModuleClass::QueryFrame;
-        case core::ModuleKind::Cut: return type == ModuleClass::Cut;
-        case core::ModuleKind::None: return type == ModuleClass::None;
-        case core::ModuleKind::Star: return type == ModuleClass::Star;
-        case core::ModuleKind::Repetition: return type == ModuleClass::RepExp;
-        case core::ModuleKind::Alternative: return type == ModuleClass::Or;
-        case core::ModuleKind::IteratorCapture: return type == ModuleClass::GetIterator;
-        case core::ModuleKind::ModuleCapture: return type == ModuleClass::GetModule;
-        }
-        return false;
-    }
-};
-
-} // namespace python
-
-class LPY_API Module : public core::Module<python::ModuleTraits> {
-    using Base = core::Module<python::ModuleTraits>;
-public:
-  friend class MatchingEngine;
-  friend class MatchingEngineImplementation;
-
-  Module();
-  Module(const std::string& c);
-  Module(size_t classid);
-  Module(const ModuleClassPtr m);
-  Module(const Module&);
-  virtual ~Module();
-
-  void setName(const std::string& name) { setIdentity(ModuleClassTable::get().getClass(name)); }
-  ModuleClassPtr getClass() const { lpyassert(identity() != NULL); return identity(); }
-  size_t getClassId() const { return getClass()->getId(); }
-  bool isinstance(const ModuleClassPtr& mclass) const { return identity()->issubclass(mclass); }
-
-  virtual std::string str() const;
-  const char* c_str() const { return str().c_str(); }
-  virtual std::string repr() const;
-  bool operator==(const Module& other) const { return sameName(other); }
-  bool operator!=(const Module& other) const { return !(*this == other); }
-
-  bool isConsidered(const ConsiderFilterPtr filter) const;
-  bool isIgnored(const ConsiderFilterPtr filter) const;
-  int scale() const { return identity()->getScale(); }
-
-protected:
-  void setClass(size_t cid) { setIdentity(ModuleClassTable::get().find(cid)); }
-};
+using core::Module;
 
 /*---------------------------------------------------------------------------*/
 
 LPY_API extern boost::python::object getFunctionRepr();
 
 template<class Parameter>
-class AbstractParamModule : public core::AbstractParamModule<Parameter, Module> {
-    using Storage = core::AbstractParamModule<Parameter, Module>;
+class AbstractParamModule : public core::AbstractParamModule<Parameter> {
+    using Storage = core::AbstractParamModule<Parameter>;
 
 protected:
     using Storage::__args;
@@ -355,7 +294,7 @@ public:
   bool match(const PatternModule&m, ArgList&) const;
   bool match(const std::string&, size_t nbargs) const;
 
-  inline void interpret(PGL::Turtle& t) { getClass()->interpret(*this,t); }
+  inline void interpret(PGL::Turtle& t) { python::interpretModule(*getClass(), *this, t); }
 
   inline bool operator==(const ParamModule& other) const
   { return BaseType::operator==(other); }

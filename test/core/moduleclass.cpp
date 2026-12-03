@@ -2,12 +2,15 @@
 #include "cpp/module.h"
 
 #include <cassert>
+#include <type_traits>
 
 int main()
 {
     using LPY(core::ModuleKind);
     using LPY(cpp::ModuleClassTable);
     using LPY(cpp::ParamModule);
+    static_assert(std::is_same_v<ModuleClassTable, LPY(core::ModuleClassTable)>);
+    static_assert(std::is_same_v<LPY(cpp::ModuleClass), LPY(core::ModuleClass)>);
 
     ModuleClassTable table;
     const auto base = table.declare("Base");
@@ -47,4 +50,19 @@ int main()
         rejected = true;
     }
     assert(rejected && !base->hasBaseClasses() && child->issubclass(base));
+
+    auto& commonTable = ModuleClassTable::get();
+    const auto registered = commonTable.declare("Shared");
+    commonTable.alias("SharedAlias", "Shared");
+    assert(ParamModule("Shared").getClass() == registered);
+    assert(ParamModule("SharedAlias") == ParamModule("Shared"));
+
+    ModuleClassTable scoped;
+    scoped.retainDeclarations(false);
+    {
+        const auto temporary = scoped.declare("Temporary");
+        assert(scoped.find("Temporary") == temporary);
+    }
+    assert(scoped.empty() && !scoped.find("Temporary"));
+    assert(scoped.declare("Replacement")->getId() == 0);
 }

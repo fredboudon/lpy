@@ -74,10 +74,10 @@ boost::python::object py_predefinedclasses() {
 	return make_list<ModuleClassList>(ModuleClass::getPredefinedClasses())();
 }
 
-PredefinedModuleClass::eCategory py_get_category(ModuleClass * mod)
+ModuleClass::eCategory py_get_category(ModuleClass * mod)
 {
-	if(mod->isPredefined()) return ((PredefinedModuleClass*)mod)->getCategory();
-	else return PredefinedModuleClass::eUserDefined;
+	if(mod->isPredefined()) return mod->getCategory();
+	else return ModuleClass::eUserDefined;
 }
 
 boost::python::object py_getParameterNames(const ModuleClass * mod) {
@@ -98,25 +98,32 @@ boost::python::object py_getBases(const ModuleClass * mod) {
 }
 
 void py_setBases(ModuleClass * mod, boost::python::object bases) {
+	ModuleVTable::ensure(*mod);
 	mod->setBases(extract_vec<ModuleClassPtr>(bases)());
 }
 
+
+void py_setScale(ModuleClass& type, int scale)
+{
+    ModuleVTable::ensure(type);
+    type.setScale(scale);
+}
 
 void export_ModuleClass(){
 
 
 	class_<ModuleClass,ModuleClassPtr,boost::noncopyable>
 	("ModuleClass", no_init)
-	.add_property("name",make_getter(static_cast<std::string ModuleClass::*>(&ModuleClass::name)))
+	.add_property("name",make_getter(&ModuleClass::name))
 	.add_property("id",&ModuleClass::getId)	
 	.add_property("aliases",&py_modaliases)
 	.add_property("documentation",&ModuleClass::getDocumentation)
 	.def("__repr__",&mc_repr)
-	.def("getReferenceCount",&ModuleClass::use_count)
+	.def("getReferenceCount",+[](const ModuleClass& type) { return type.weak_from_this().use_count(); })
 	.def("isPredefined",&ModuleClass::isPredefined)
 	.add_static_property("predefinedClasses",py_predefinedclasses)
-	.add_property("scale",&ModuleClass::getScale,&ModuleClass::setScale)
-	.add_property("category",&ModuleClass::getScale,&ModuleClass::setScale)
+	.add_property("scale",&ModuleClass::getScale,&py_setScale)
+	.add_property("category",&ModuleClass::getScale,&py_setScale)
 	.add_property("bases",&py_getBases,&py_setBases)
 	.add_property("parameterNames",&py_getParameterNames,&py_setParameterNames)
 	.def("getParameterPosition",&ModuleClass::getParameterPosition)
@@ -128,20 +135,20 @@ void export_ModuleClass(){
     .add_static_property("DEFAULT_SCALE",make_getter(&ModuleClass::DEFAULT_SCALE))
 	;
 
-	enum_<PredefinedModuleClass::eCategory>("ModuleCategory")
-		.value("None",PredefinedModuleClass::eNone)
-		.value("Structure",PredefinedModuleClass::eStructure)
-		.value("Rotation",PredefinedModuleClass::eRotation)
-		.value("Position",PredefinedModuleClass::ePosition)
-		.value("Scale",PredefinedModuleClass::eScale)
-		.value("Primitive",PredefinedModuleClass::ePrimitive)
-		.value("Width",PredefinedModuleClass::eWidth)
-		.value("Color",PredefinedModuleClass::eColor)
-	    .value("Tropism",PredefinedModuleClass::eTropism)
-		.value("Request",PredefinedModuleClass::eRequest)
-		.value("StringManipulation",PredefinedModuleClass::eStringManipulation)
-		.value("PatternMatching",PredefinedModuleClass::ePatternMatching)
-		.value("UserDefined",PredefinedModuleClass::eUserDefined)
+	enum_<ModuleClass::eCategory>("ModuleCategory")
+		.value("None",ModuleClass::eNone)
+		.value("Structure",ModuleClass::eStructure)
+		.value("Rotation",ModuleClass::eRotation)
+		.value("Position",ModuleClass::ePosition)
+		.value("Scale",ModuleClass::eScale)
+		.value("Primitive",ModuleClass::ePrimitive)
+		.value("Width",ModuleClass::eWidth)
+		.value("Color",ModuleClass::eColor)
+	    .value("Tropism",ModuleClass::eTropism)
+		.value("Request",ModuleClass::eRequest)
+		.value("StringManipulation",ModuleClass::eStringManipulation)
+		.value("PatternMatching",ModuleClass::ePatternMatching)
+		.value("UserDefined",ModuleClass::eUserDefined)
 		;
 
 	class_<ModuleClassTable,boost::noncopyable>
@@ -155,7 +162,7 @@ void export_ModuleClass(){
 	.def("getClasses",&py_modclasses)
 	.def("getNames",&py_modnames)
 	.def("find",(ModuleClassPtr(ModuleClassTable::*)(const std::string&) const)&ModuleClassTable::find)
-	.def("find",(ModuleClassPtr(ModuleClassTable::*)(size_t) const )&ModuleClassTable::find)
+	.def("find",(ModuleClassPtr(ModuleClassTable::*)(size_t) const )&ModuleClassTable::getClass)
 	.def("remove",(bool(ModuleClassTable::*)(const ModuleClass *))&ModuleClassTable::remove)
 	.def("remove",(bool(ModuleClassTable::*)(const std::string&))&ModuleClassTable::remove)
 	.def("declare",(ModuleClassPtr(ModuleClassTable::*)(const std::string&))&ModuleClassTable::declare)

@@ -4,6 +4,7 @@
 #include <cassert>
 #include <cstdint>
 #include <string>
+#include <type_traits>
 #include <variant>
 
 int main()
@@ -11,9 +12,10 @@ int main()
     using LPY(core::ModuleKind);
     using LPY(cpp::Module);
     using LPY(cpp::ParamModule);
+    static_assert(std::is_same_v<Module, LPY(core::Module)>);
 
     const Module open("[", ModuleKind::LeftBracket);
-    const Module close("]", ModuleKind::ExactRightBracket);
+    const Module close("=]", ModuleKind::ExactRightBracket);
     assert(open.isBracket() && open.isLeftBracket());
     assert(close.isBracket() && close.isExactRightBracket() && !close.isRightBracket());
     assert(Module("?Position").isRequest());

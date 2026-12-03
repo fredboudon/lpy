@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #pragma once
 
-#include "../lpy_config.h"
+#include "moduleclass.h"
 #include <cstddef>
 #include <memory>
 #include <stdexcept>
@@ -12,24 +12,33 @@
 LPY_BEGIN_NAMESPACE
 namespace core {
 
-enum class ModuleKind {
-    Symbol, LeftBracket, RightBracket, ExactRightBracket, Request,
-    Cut, None, Star, Repetition, Alternative, IteratorCapture, ModuleCapture
-};
-
-// Each runtime supplies the identity used by its module registry, or a name
-// for standalone use. The interpretation of module kinds is shared.
-template<class Traits>
 class Module {
 public:
-    using Identity = typename Traits::Identity;
+    Module() : Module(ModuleClassTable::get().getClass("")) {}
+    explicit Module(const std::string& name) : Module(ModuleClassTable::get().getClass(name)) {}
+    Module(const std::string& name, ModuleKind kind)
+        : Module(ModuleClassTable::get().getClass(name, kind)) {}
+    explicit Module(std::size_t id) : Module(ModuleClassTable::get().getClass(id)) {}
+    explicit Module(ModuleClassPtr type) : type_(std::move(type)) {
+        if (!type_) throw std::invalid_argument("Invalid module class");
+        IncTracker(Module)
+    }
+    Module(const Module& other) : Module(other.type_) {}
+    Module& operator=(const Module&) = default;
+    virtual ~Module() { DecTracker(Module) }
 
-    explicit Module(Identity identity) : identity_(std::move(identity)) {}
-
-    const std::string& name() const { return Traits::name(identity_); }
-    bool sameName(const Module& other) const { return Traits::same(identity_, other.identity_); }
+    const std::string& name() const { return type_->name; }
+    void setName(const std::string& name) { type_ = ModuleClassTable::get().getClass(name); }
+    ModuleClassPtr getClass() const { return type_; }
+    std::size_t getClassId() const { return type_->getId(); }
+    int scale() const { return type_->getScale(); }
+    bool isinstance(const ModuleClassPtr& type) const { return type_->issubclass(type); }
+    bool sameName(const Module& other) const { return type_ == other.type_; }
     bool operator==(const Module& other) const { return sameName(other); }
     bool operator!=(const Module& other) const { return !sameName(other); }
+    virtual std::string str() const { return name(); }
+    virtual std::string repr() const { return name(); }
+    const char* c_str() const { return name().c_str(); }
 
     bool isLeftBracket() const { return is(ModuleKind::LeftBracket); }
     bool isRightBracket() const { return is(ModuleKind::RightBracket); }
@@ -47,17 +56,20 @@ public:
     bool isRE() const { return isRepExp() || isOr(); }
     bool isGetIterator() const { return is(ModuleKind::IteratorCapture); }
     bool isGetModule() const { return is(ModuleKind::ModuleCapture); }
+    template<class Filter>
+    bool isIgnored(const Filter& filter) const { return filter && filter->isIgnored(*this); }
+    template<class Filter>
+    bool isConsidered(const Filter& filter) const { return !isIgnored(filter); }
 
 protected:
-    const Identity& identity() const { return identity_; }
-    void setIdentity(Identity identity) { identity_ = std::move(identity); }
+    void setClass(std::size_t id) { type_ = ModuleClassTable::get().getClass(id); }
 
 private:
-    bool is(ModuleKind kind) const { return Traits::is(identity_, kind); }
-    Identity identity_;
+    bool is(ModuleKind kind) const { return type_->kind() == kind; }
+    ModuleClassPtr type_;
 };
 
-template<class Parameter, class Module>
+template<class Parameter>
 class AbstractParamModule : public Module {
 public:
     using Module::Module;

@@ -31,6 +31,7 @@
 
 #include "moduleclass.h"
 #include "module.h"
+#include <unordered_map>
 #include <plantgl/scenegraph/pgl_version.h>
 #include <plantgl/algo/modelling/pglturtle.h>
 
@@ -41,33 +42,44 @@ PGL_USING_NAMESPACE
 
 /*---------------------------------------------------------------------------*/
 
-PredefinedModuleClass::PredefinedModuleClass(const std::string& name, const std::string& doc, eCategory _category):
-ModuleClass(name), documentation(doc), category(_category) 
+namespace {
+
+struct TurtleModule {
+    TurtleModule(std::string name, std::string doc, ModuleClass::eCategory category = ModuleClass::eNone)
+        : name(std::move(name)), doc(std::move(doc)), category(category) {}
+    TurtleModule(std::string name, std::string alias, std::string doc,
+                 ModuleClass::eCategory category = ModuleClass::eNone)
+        : TurtleModule(std::move(name), std::move(doc), category) { this->alias = std::move(alias); }
+
+    virtual ~TurtleModule() = default;
+    virtual void interpret(ParamModule&, PGL::Turtle&) {}
+    std::string name, alias, doc;
+    ModuleClass::eCategory category;
+};
+
+std::unordered_map<const ModuleClass*, std::unique_ptr<TurtleModule>> turtleModules;
+
+ModuleClassPtr registerModule(std::unique_ptr<TurtleModule> renderer)
 {
-	if(category == ePatternMatching) onlyInPattern = true;
-	PredefinedClasses->push_back(this); 
+    auto& table = ModuleClassTable::get();
+    auto type = table.getClass(renderer->name);
+    type->markPredefined(renderer->doc, renderer->category);
+    if (!renderer->alias.empty()) table.alias(renderer->alias, type);
+    ModuleClass::getPredefinedClasses().push_back(type);
+    turtleModules.emplace(type.get(), std::move(renderer));
+    return type;
 }
-
-PredefinedModuleClass::PredefinedModuleClass(const std::string& name, const std::string& alias, const std::string& doc, eCategory _category):
-ModuleClass(name,alias), documentation(doc), category(_category) 
-{ 
-	if(category == ePatternMatching) onlyInPattern = true;
-	PredefinedClasses->push_back(this); 
-}
-
-PredefinedModuleClass::~PredefinedModuleClass() {}
-
 
 #define DeclaredModule(modname) modname##ModuleClass
 #define DeclareModuleEnd };
 
 #define DeclareModuleBegin(modname, doc, category) \
-class DeclaredModule(modname) : public PredefinedModuleClass  { \
+class DeclaredModule(modname) : public TurtleModule  { \
 public: \
-	DeclaredModule(modname) (const std::string& name) :  PredefinedModuleClass(name,doc,category) { } \
-	DeclaredModule(modname) (const std::string& name, const std::string& alias) :  PredefinedModuleClass(name,alias,doc,category) { } \
+	DeclaredModule(modname) (const std::string& name) :  TurtleModule(name,doc,ModuleClass::category) { } \
+	DeclaredModule(modname) (const std::string& name, const std::string& alias) :  TurtleModule(name,alias,doc,ModuleClass::category) { } \
 	~DeclaredModule(modname)() {} \
-	void interpret(ParamModule& m, PGL::Turtle& t)
+	void interpret(ParamModule& m, PGL::Turtle& t) override
 
 #define DeclareSimpleModule(modname,doc,category) DeclareModuleBegin(modname,doc,category) { t.modname(); } DeclareModuleEnd
 #define DeclareModuleReal1(modname,doc,category) \
@@ -1152,154 +1164,126 @@ DeclareModuleBegin(endScreenProjection,"The turtle will create geometry in the w
 DeclareModuleEnd
 
 /*---------------------------------------------------------------------------*/
-std::vector<ModuleClassPtr> * ModuleClass::PredefinedClasses = NULL;
+} // namespace
 
-#define CORE_DEC_PM(MName) ModuleClassPtr ModuleClass::MName;
+namespace python {
 
-PREDEFINED_MODULE_APPLY(CORE_DEC_PM)
-
-
-std::vector<ModuleClassPtr>& ModuleClass::getPredefinedClasses()
+void initializeModuleClasses()
 {
-	if(!ModuleClass::PredefinedClasses) 
-		createPredefinedClasses();
-	return *ModuleClass::PredefinedClasses; 
+    if (!ModuleClass::getPredefinedClasses().empty()) return;
+    auto& table = ModuleClassTable::get();
+    table.retainDeclarations(false);
+
+	ModuleClass::None = registerModule(std::make_unique<TurtleModule>("","None", "None Module."));
+	ModuleClass::LeftBracket = registerModule(std::make_unique<DeclaredModule(push)>("[","SB"));
+	ModuleClass::RightBracket = registerModule(std::make_unique<DeclaredModule(pop)>("]","EB"));
+
+	ModuleClass::ExactRightBracket = registerModule(std::make_unique<TurtleModule>("=]","Match exactly a closing bracket",ModuleClass::ePatternMatching));
+	ModuleClass::F = registerModule(std::make_unique<DeclaredModule(F)>("F"));
+	ModuleClass::f = registerModule(std::make_unique<DeclaredModule(f)>("f"));
+	ModuleClass::nF = registerModule(std::make_unique<DeclaredModule(nF)>("nF"));
+	ModuleClass::X = registerModule(std::make_unique<TurtleModule>("X","MouseIns","Module inserted just before module selected by user in visualisation.",ModuleClass::eStringManipulation));
+	ModuleClass::Cut = registerModule(std::make_unique<TurtleModule>("%","Cut","Cut the remainder of the current branch in the string.",ModuleClass::eStringManipulation));
+	ModuleClass::Star = registerModule(std::make_unique<TurtleModule>("*","any","Used to match any module in rules predecessor. First argument will become name of the module.",ModuleClass::ePatternMatching));
+	ModuleClass::RepExp = registerModule(std::make_unique<TurtleModule>("x","repexp","Used to specify matching of a repetition of modules.",ModuleClass::ePatternMatching));
+	table.alias("all", ModuleClass::RepExp);
+	ModuleClass::Or = registerModule(std::make_unique<TurtleModule>("or","||","Used to specify an alternative matching of modules.",ModuleClass::ePatternMatching));
+	ModuleClass::QueryPosition = registerModule(std::make_unique<DeclaredModule(GetPos)>("?P","GetPos"));
+	ModuleClass::QueryHeading = registerModule(std::make_unique<DeclaredModule(GetHead)>("?H","GetHead"));
+	ModuleClass::QueryUp = registerModule(std::make_unique<DeclaredModule(GetUp)>("?U","GetUp"));
+	ModuleClass::QueryLeft = registerModule(std::make_unique<DeclaredModule(GetLeft)>("?L","GetLeft"));
+	ModuleClass::QueryRigth = registerModule(std::make_unique<DeclaredModule(GetRight)>("?R","GetRight"));
+	ModuleClass::QueryFrame = registerModule(std::make_unique<DeclaredModule(GetFrame)>("?F","GetFrame"));
+	ModuleClass::StartGC = registerModule(std::make_unique<DeclaredModule(startGC)>("@Gc","StartGC"));
+	ModuleClass::EndGC = registerModule(std::make_unique<DeclaredModule(stopGC)>("@Ge","EndGC"));
+	ModuleClass::StartPolygon = registerModule(std::make_unique<DeclaredModule(startPolygon)>("{","BP"));
+	ModuleClass::EndPolygon = registerModule(std::make_unique<DeclaredModule(stopPolygon)>("}","EP"));
+	ModuleClass::PointPolygon = registerModule(std::make_unique<DeclaredModule(polygonPoint)>(".","PP"));
+	ModuleClass::SetPosition = registerModule(std::make_unique<DeclaredModule(MoveTo)>("@M","MoveTo"));
+	ModuleClass::SetPositionRel = registerModule(std::make_unique<DeclaredModule(moveRel)>("MoveRel"));
+	ModuleClass::LineTo = registerModule(std::make_unique<DeclaredModule(lineTo)>("LineTo"));
+	ModuleClass::LineOrientedTo = registerModule(std::make_unique<DeclaredModule(orientedLineTo)>("OLineTo"));
+	ModuleClass::PinPoint = registerModule(std::make_unique<DeclaredModule(pinPoint)>("Pinpoint"));
+	ModuleClass::LineRel = registerModule(std::make_unique<DeclaredModule(lineRel)>("LineRel"));
+	ModuleClass::LineOrientedRel = registerModule(std::make_unique<DeclaredModule( oLineRel )>("OLineRel"));
+	ModuleClass::PinPointRel = registerModule(std::make_unique<DeclaredModule(pinPointRel)>("PinpointRel"));
+    ModuleClass::SetHeading = registerModule(std::make_unique<DeclaredModule(SetHead)>("@R","SetHead"));
+    ModuleClass::EulerAngles = registerModule(std::make_unique<DeclaredModule(eulerAngles)>("EulerAngles"));
+	ModuleClass::Left = registerModule(std::make_unique<DeclaredModule(left)>("+","Left"));
+	ModuleClass::Right = registerModule(std::make_unique<DeclaredModule(right)>("-","Right"));
+	ModuleClass::Up = registerModule(std::make_unique<DeclaredModule(up)>("^","Up"));
+	ModuleClass::Down = registerModule(std::make_unique<DeclaredModule(down)>("&","Down"));
+	ModuleClass::RollL = registerModule(std::make_unique<DeclaredModule(rollL)>("/","RollL"));
+	ModuleClass::RollR = registerModule(std::make_unique<DeclaredModule(rollR)>("\\","RollR"));
+	ModuleClass::iRollL = registerModule(std::make_unique<DeclaredModule(iRollL)>("iRollL"));
+	ModuleClass::iRollR = registerModule(std::make_unique<DeclaredModule(iRollR)>("iRollR"));
+	ModuleClass::TurnAround = registerModule(std::make_unique<DeclaredModule(turnAround)>("|","TurnAround"));
+    ModuleClass::RollToVert = registerModule(std::make_unique<DeclaredModule(rollToVert)>("@v","RollToVert"));
+    ModuleClass::RollToHorizontal = registerModule(std::make_unique<DeclaredModule(rollToHorizontal)>("@h","RollToHorizontal"));
+    ModuleClass::Sphere = registerModule(std::make_unique<DeclaredModule(sphere)>("@O","Sphere"));
+    ModuleClass::Box = registerModule(std::make_unique<DeclaredModule(box)>("@B","Box"));
+    ModuleClass::Quad = registerModule(std::make_unique<DeclaredModule(quad)>("@b","Quad"));
+	ModuleClass::Circle = registerModule(std::make_unique<DeclaredModule(circle)>("@o","Circle"));
+	ModuleClass::Label = registerModule(std::make_unique<DeclaredModule(label)>("@L","Label"));
+	ModuleClass::IncWidth = registerModule(std::make_unique<DeclaredModule(incWidth)>("_","IncWidth"));
+	ModuleClass::DecWidth = registerModule(std::make_unique<DeclaredModule(decWidth)>("!","DecWidth"));
+	ModuleClass::SetWidth = registerModule(std::make_unique<DeclaredModule(setWidth)>("SetWidth"));
+	ModuleClass::IncColor = registerModule(std::make_unique<DeclaredModule(incColor)>(";","IncColor"));
+	ModuleClass::DecColor = registerModule(std::make_unique<DeclaredModule(decColor)>(",","DecColor"));
+    ModuleClass::SetColor = registerModule(std::make_unique<DeclaredModule(setColor)>("SetColor"));
+    ModuleClass::InterpolateColors = registerModule(std::make_unique<DeclaredModule(interpolateColors)>("InterpolateColors"));
+    ModuleClass::TextureBaseColor = registerModule(std::make_unique<DeclaredModule(textureBaseColor)>("TextureBaseColor"));
+    ModuleClass::InterpolateTextureBaseColors = registerModule(std::make_unique<DeclaredModule(interpolateTextureBaseColors)>("InterpolateTextureBaseColors"));
+	ModuleClass::DivScale = registerModule(std::make_unique<DeclaredModule(divScale)>("@Dd","DivScale"));
+	ModuleClass::MultScale = registerModule(std::make_unique<DeclaredModule(multScale)>("@Di","MultScale"));
+	ModuleClass::SetScale = registerModule(std::make_unique<DeclaredModule(scale)>("@D","SetScale"));
+	ModuleClass::Surface = registerModule(std::make_unique<DeclaredModule(surface)>("surface"));
+	ModuleClass::CpfgSurface = registerModule(std::make_unique<DeclaredModule(surface)>("~"));
+	ModuleClass::PglShape = registerModule(std::make_unique<DeclaredModule(pglshape)>("@g","PglShape"));
+    ModuleClass::Frame = registerModule(std::make_unique<DeclaredModule(Frame)>("Frame"));
+    ModuleClass::Arrow = registerModule(std::make_unique<DeclaredModule(Arrow)>("Arrow"));
+	ModuleClass::Elasticity = registerModule(std::make_unique<DeclaredModule(elasticity)>("@Ts","Elasticity"));
+	ModuleClass::ElasticityPerLengthUnit = registerModule(std::make_unique<DeclaredModule(elasticityPerLengthUnit)>("@Te","ElasticityPerLengthUnit"));
+	ModuleClass::Tropism = registerModule(std::make_unique<DeclaredModule(tropism)>("@Tp","Tropism"));
+	ModuleClass::SetContour = registerModule(std::make_unique<DeclaredModule(setcontour)>("SetContour"));
+	ModuleClass::SectionResolution = registerModule(std::make_unique<DeclaredModule(sectionResolution)>("SectionResolution"));
+	ModuleClass::SetGuide = registerModule(std::make_unique<DeclaredModule(setguide)>("SetGuide"));
+	ModuleClass::EndGuide = registerModule(std::make_unique<DeclaredModule(endguide)>("EndGuide"));
+	ModuleClass::Sweep = registerModule(std::make_unique<DeclaredModule(sweep)>("Sweep"));
+	ModuleClass::PositionOnGuide = registerModule(std::make_unique<DeclaredModule(positiononguide)>("PositionOnGuide"));
+	ModuleClass::TextureScale = registerModule(std::make_unique<DeclaredModule(TextureScale)>("TextureScale"));
+	ModuleClass::TextureUScale = registerModule(std::make_unique<DeclaredModule(TextureUScale)>("TextureUScale"));
+	ModuleClass::TextureVScale = registerModule(std::make_unique<DeclaredModule(TextureVScale)>("TextureVScale","TextureVCoeff"));
+	ModuleClass::TextureTranslation = registerModule(std::make_unique<DeclaredModule(TextureTranslation)>("TextureTranslation"));
+	ModuleClass::TextureRotation = registerModule(std::make_unique<DeclaredModule(TextureRotation)>("TextureRotation"));
+	ModuleClass::TextureTransformation = registerModule(std::make_unique<DeclaredModule(TextureTransformation)>("TextureTransformation"));
+	ModuleClass::LeftReflection = registerModule(std::make_unique<DeclaredModule(leftReflection)>("LeftReflection"));
+  ModuleClass::UpReflection = registerModule(std::make_unique<DeclaredModule(upReflection)>("UpReflection"));
+  ModuleClass::HeadingReflection = registerModule(std::make_unique<DeclaredModule(headingReflection)>("HeadingReflection"));
+  ModuleClass::StartScreenProjection = registerModule(std::make_unique<DeclaredModule(startScreenProjection)>("@2D","StartScreenProjection"));
+  ModuleClass::EndScreenProjection = registerModule(std::make_unique<DeclaredModule(endScreenProjection)>("@3D","EndScreenProjection"));
+
+	ModuleClass::GetIterator = registerModule(std::make_unique<TurtleModule>("?I","GetIterator","Request an iterator over the current Lstring.",ModuleClass::ePatternMatching));
+	ModuleClass::GetModule = registerModule(std::make_unique<TurtleModule>("$","GetModule","Request a module of the current Lstring.",ModuleClass::ePatternMatching));
+	ModuleClass::New = registerModule(std::make_unique<TurtleModule>("new","newmodule","Create a new module whose name is given by first argument.",ModuleClass::eStringManipulation));
+    table.setWarningHandler(static_cast<void (*)(const std::string&)>(&LsysWarning));
 }
 
-void ModuleClass::createPredefinedClasses() {
-	if(!ModuleClass::PredefinedClasses)
-		ModuleClass::PredefinedClasses = new ModuleClassList();
-	None = new PredefinedModuleClass("","None", "None Module.");
-	LeftBracket = new DeclaredModule(push)("[","SB");
-	RightBracket = new DeclaredModule(pop)("]","EB");
-	// ExactRightBracket = new DeclaredModule(pop)("=]");
-	ExactRightBracket = new PredefinedModuleClass("=]","Match exactly a closing bracket",PredefinedModuleClass::ePatternMatching);
-	F = new DeclaredModule(F)("F");
-	f = new DeclaredModule(f)("f");
-	nF = new DeclaredModule(nF)("nF");
-	X = new PredefinedModuleClass("X","MouseIns","Module inserted just before module selected by user in visualisation.",PredefinedModuleClass::eStringManipulation); 
-	Cut = new PredefinedModuleClass("%","Cut","Cut the remainder of the current branch in the string.",PredefinedModuleClass::eStringManipulation);
-	Star = new PredefinedModuleClass("*","any","Used to match any module in rules predecessor. First argument will become name of the module.",PredefinedModuleClass::ePatternMatching);
-	RepExp = new PredefinedModuleClass("x","repexp","Used to specify matching of a repetition of modules.",PredefinedModuleClass::ePatternMatching);
-	RepExp->aliases.push_back("all");
-	Or = new PredefinedModuleClass("or","||","Used to specify an alternative matching of modules.",PredefinedModuleClass::ePatternMatching);
-	QueryPosition = new DeclaredModule(GetPos)("?P","GetPos");
-	QueryHeading = new DeclaredModule(GetHead)("?H","GetHead");
-	QueryUp = new DeclaredModule(GetUp)("?U","GetUp");
-	QueryLeft = new DeclaredModule(GetLeft)("?L","GetLeft");
-	QueryRigth = new DeclaredModule(GetRight)("?R","GetRight");
-	QueryFrame = new DeclaredModule(GetFrame)("?F","GetFrame");
-	StartGC = new DeclaredModule(startGC)("@Gc","StartGC");
-	EndGC = new DeclaredModule(stopGC)("@Ge","EndGC");
-	StartPolygon = new DeclaredModule(startPolygon)("{","BP");
-	EndPolygon = new DeclaredModule(stopPolygon)("}","EP");
-	PointPolygon = new DeclaredModule(polygonPoint)(".","PP");
-	SetPosition = new DeclaredModule(MoveTo)("@M","MoveTo");
-	SetPositionRel = new DeclaredModule(moveRel)("MoveRel");
-	LineTo= new DeclaredModule(lineTo)("LineTo");
-	LineOrientedTo= new DeclaredModule(orientedLineTo)("OLineTo");
-	PinPoint= new DeclaredModule(pinPoint)("Pinpoint");
-	LineRel= new DeclaredModule(lineRel)("LineRel");
-	LineOrientedRel = new DeclaredModule( oLineRel )("OLineRel");
-	PinPointRel= new DeclaredModule(pinPointRel)("PinpointRel");
-    SetHeading = new DeclaredModule(SetHead)("@R","SetHead");
-    EulerAngles = new DeclaredModule(eulerAngles)("EulerAngles");
-	Left = new DeclaredModule(left)("+","Left");
-	Right = new DeclaredModule(right)("-","Right");
-	Up = new DeclaredModule(up)("^","Up");
-	Down = new DeclaredModule(down)("&","Down");
-	RollL = new DeclaredModule(rollL)("/","RollL");
-	RollR = new DeclaredModule(rollR)("\\","RollR");
-	iRollL = new DeclaredModule(iRollL)("iRollL");
-	iRollR = new DeclaredModule(iRollR)("iRollR");
-	TurnAround = new DeclaredModule(turnAround)("|","TurnAround");
-    RollToVert = new DeclaredModule(rollToVert)("@v","RollToVert");
-    RollToHorizontal = new DeclaredModule(rollToHorizontal)("@h","RollToHorizontal");
-    Sphere = new DeclaredModule(sphere)("@O","Sphere");
-    Box = new DeclaredModule(box)("@B","Box");
-    Quad = new DeclaredModule(quad)("@b","Quad");
-	Circle = new DeclaredModule(circle)("@o","Circle");
-	Label = new DeclaredModule(label)("@L","Label");
-	IncWidth = new DeclaredModule(incWidth)("_","IncWidth");
-	DecWidth = new DeclaredModule(decWidth)("!","DecWidth");
-	SetWidth = new DeclaredModule(setWidth)("SetWidth");
-	IncColor = new DeclaredModule(incColor)(";","IncColor");
-	DecColor = new DeclaredModule(decColor)(",","DecColor");
-    SetColor = new DeclaredModule(setColor)("SetColor");
-    InterpolateColors = new DeclaredModule(interpolateColors)("InterpolateColors");
-    TextureBaseColor = new DeclaredModule(textureBaseColor)("TextureBaseColor");
-    InterpolateTextureBaseColors = new DeclaredModule(interpolateTextureBaseColors)("InterpolateTextureBaseColors");
-	DivScale = new DeclaredModule(divScale)("@Dd","DivScale");
-	MultScale = new DeclaredModule(multScale)("@Di","MultScale");
-	SetScale = new DeclaredModule(scale)("@D","SetScale");
-	Surface = new DeclaredModule(surface)("surface");
-	CpfgSurface = new DeclaredModule(surface)("~");
-	PglShape = new DeclaredModule(pglshape)("@g","PglShape");
-    Frame = new DeclaredModule(Frame)("Frame");
-    Arrow = new DeclaredModule(Arrow)("Arrow");
-	Elasticity = new DeclaredModule(elasticity)("@Ts","Elasticity");
-	ElasticityPerLengthUnit = new DeclaredModule(elasticityPerLengthUnit)("@Te","ElasticityPerLengthUnit");
-	Tropism = new DeclaredModule(tropism)("@Tp","Tropism");
-	SetContour = new DeclaredModule(setcontour)("SetContour");
-	SectionResolution = new DeclaredModule(sectionResolution)("SectionResolution");
-	SetGuide = new DeclaredModule(setguide)("SetGuide");
-	EndGuide = new DeclaredModule(endguide)("EndGuide");
-	Sweep = new DeclaredModule(sweep)("Sweep");
-	PositionOnGuide = new DeclaredModule(positiononguide)("PositionOnGuide");
-	TextureScale = new DeclaredModule(TextureScale)("TextureScale");
-	TextureUScale = new DeclaredModule(TextureUScale)("TextureUScale");
-	TextureVScale = new DeclaredModule(TextureVScale)("TextureVScale","TextureVCoeff");
-	TextureTranslation = new DeclaredModule(TextureTranslation)("TextureTranslation");
-	TextureRotation = new DeclaredModule(TextureRotation)("TextureRotation");
-	TextureTransformation = new DeclaredModule(TextureTransformation)("TextureTransformation");
-	LeftReflection = new DeclaredModule(leftReflection)("LeftReflection");
-  UpReflection = new DeclaredModule(upReflection)("UpReflection");
-  HeadingReflection = new DeclaredModule(headingReflection)("HeadingReflection");
-  StartScreenProjection = new DeclaredModule(startScreenProjection)("@2D","StartScreenProjection");
-  EndScreenProjection = new DeclaredModule(endScreenProjection)("@3D","EndScreenProjection");
-
-	GetIterator = new PredefinedModuleClass("?I","GetIterator","Request an iterator over the current Lstring.",PredefinedModuleClass::ePatternMatching);
-	GetModule = new PredefinedModuleClass("$","GetModule","Request a module of the current Lstring.",PredefinedModuleClass::ePatternMatching);
-	New = new PredefinedModuleClass("new","newmodule","Create a new module whose name is given by first argument.",PredefinedModuleClass::eStringManipulation);
-}
-
-#define CLEAR_PM(MName) ModuleClass::MName = NULL;
-
-void ModuleClass::clearPredefinedClasses()
+void clearModuleClasses()
 {
-	if (ModuleClass::PredefinedClasses) {
-		ModuleClass::PredefinedClasses->clear();
-		delete ModuleClass::PredefinedClasses;
-		ModuleClass::PredefinedClasses = NULL;
-		PREDEFINED_MODULE_APPLY(CLEAR_PM)
-	}
+    turtleModules.clear();
+    ModuleClass::getPredefinedClasses().clear();
+#define LPY_CLEAR_PREDEFINED(Name) ModuleClass::Name.reset();
+    PREDEFINED_MODULE_APPLY(LPY_CLEAR_PREDEFINED)
+#undef LPY_CLEAR_PREDEFINED
+    ModuleClassTable::get().clear();
 }
 
-/*---------------------------------------------------------------------------*/
-
-
-const char * PredefinedModuleClass::CATEGORY_NAME[] = {
-		"None",
-		"Structure",
-		"Rotation",
-		"Position",
-		"Scale",
-		"Primitive",
-		"Width",
-		"Color",
-	    "Tropism",
-		"Request",
-		"Texture",
-		"String Manipulation",
-		"Pattern Matching",
-		"User Defined"
-};
-
-std::string PredefinedModuleClass::getCategoryName(eCategory cat){
-	assert(cat < eLastCategory);
-	return CATEGORY_NAME[cat];
+void interpretModule(const ModuleClass& type, ParamModule& module, PGL::Turtle& turtle)
+{
+    const auto found = turtleModules.find(&type);
+    if (found != turtleModules.end()) found->second->interpret(module, turtle);
 }
 
-/*---------------------------------------------------------------------------*/
-
+} // namespace python
 LPY_END_NAMESPACE

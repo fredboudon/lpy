@@ -17,71 +17,47 @@ BaseModuleProperty::~BaseModuleProperty() { DecTracker(ModuleProperty) }
 
 /*---------------------------------------------------------------------------*/
 
-ModuleVTable::ModuleVTable(ModuleClassPtr owner, ModuleClassPtr base) : 
-Attributes(ModuleClass::DEFAULT_SCALE), __owner(owner.get())
-{ 
-	LsysContext::current()->__modulesvtables.push_back(ModuleVTablePtr(this));
-	IncTracker(ModuleVTable)
-	if (base) setBase(base);
+void ModuleVTable::ensure(ModuleClass& owner)
+{
+    if (owner.contextAttributes()) return;
+    auto attributes = std::make_shared<ModuleVTable>(owner.shared_from_this());
+    LsysContext::current()->__modulesvtables.push_back(attributes);
+    owner.setContextAttributes(attributes);
+}
+
+ModuleVTable::ModuleVTable(const ModuleClassPtr& owner) : owner_(owner)
+{
+    IncTracker(ModuleVTable)
 }
 
 ModuleVTable::~ModuleVTable() { DecTracker(ModuleVTable) }
 
 ModulePropertyPtr ModuleVTable::getProperty(const std::string& name) const
 {
-	PropertyMap::const_iterator it = __propertymap.find(name);
-	if(it == __propertymap.end()) return it->second;
-	else return ModulePropertyPtr();
+    const auto found = properties_.find(name);
+    return found == properties_.end() ? ModulePropertyPtr{} : found->second;
 }
 
 void ModuleVTable::setProperty(ModulePropertyPtr prop)
 {
-	if(!prop || prop->name.empty())LsysError("Invalid property");
-	__propertymap[prop->name] = prop;
+    if (!prop || prop->name.empty()) LsysError("Invalid property");
+    else properties_[prop->name] = prop;
 }
 
 bool ModuleVTable::removeProperty(const std::string& name)
 {
-	PropertyMap::iterator it = __propertymap.find(name);
-	if(it == __propertymap.end()) return false;
-	else { __propertymap.erase(it); return true; }
+    return properties_.erase(name) != 0;
 }
 
 void ModuleVTable::activate()
 {
-	if(__owner)__owner->__vtable = ModuleVTablePtr(this);
+    if (auto owner = owner_.lock()) owner->setContextAttributes(shared_from_this());
 }
 
 void ModuleVTable::desactivate()
 {
-	if(__owner)__owner->__vtable = ModuleVTablePtr();
+    if (auto owner = owner_.lock(); owner && owner->contextAttributes().get() == this)
+        owner->setContextAttributes({});
 }
-
-void ModuleVTable::setBase(ModuleClassPtr base)
-{
-    setBases({base});
-}
-
-void ModuleVTable::setBases(const ModuleClassList& bases)
-{
-    std::vector<ModuleClass*> rawBases;
-    rawBases.reserve(bases.size());
-    for (const auto& base : bases) rawBases.push_back(base.get());
-    try {
-        Attributes::setBases(*__owner, std::move(rawBases), ModuleClass::DEFAULT_SCALE);
-    }
-    catch (const std::invalid_argument& error) {
-        LsysError(error.what());
-    }
-}
-
-bool ModuleVTable::issubclass(const ModuleClassPtr& type) const
-{
-    return hasBase(type.get());
-}
-
-/*---------------------------------------------------------------------------*/
 
 LPY_END_NAMESPACE
-
-/*---------------------------------------------------------------------------*/

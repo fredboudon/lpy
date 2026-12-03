@@ -677,7 +677,7 @@ RulePtrMap::RulePtrMap(const RulePtrSet& rules, eDirection direction):
 				/* In the case of inheritance, we should find derived classes 
 				   that can match a base pattern */
 				if (MatchingEngine::isInheritanceModuleMatchingActivated() && !derivedclasses.empty()){
-					ModuleClassPtr mclass = ModuleClassTable::get().find(*itid);
+					ModuleClassPtr mclass = ModuleClassTable::get().getClass(*itid);
 					for(ModuleClassList::const_iterator itCl = derivedclasses.begin(); itCl != derivedclasses.end(); ++itCl)
 						if(*itCl != mclass && (*itCl)->issubclass(mclass)){
 							__map[(*itCl)->getId()].push_back(*it);

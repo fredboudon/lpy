@@ -43,43 +43,6 @@
 using namespace boost::python;
 LPY_USING_NAMESPACE
 
-Module::Module() : 
-	Base(ModuleClass::None)
-{ IncTracker(Module) }
-
-Module::Module(const std::string& c) : 
-	Base(ModuleClassTable::get().getClass(c))
-{ IncTracker(Module) }
-
-Module::Module(const Module& m) :
-	Base(m)
-{ IncTracker(Module) }
-
-Module::Module(size_t classid):
-    Base(ModuleClassTable::get().find(classid))
-{ IncTracker(Module) }
-
-Module::Module(const ModuleClassPtr m):
-    Base(m)
-{ IncTracker(Module) }
-
-Module::~Module()
-{ 
-	DecTracker(Module)
-	//  std::cerr << "Delete Module" << std::endl;
-}
-
-
-std::string 
-Module::str() const 
-{ return name(); }
-
-
-std::string 
-Module::repr() const 
-{ return name(); }
-
-
 /*---------------------------------------------------------------------------*/
 
 boost::python::object LPY::getFunctionRepr() { return GlobalContext::getFunctionRepr(); }

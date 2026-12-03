@@ -194,8 +194,7 @@ void LsysContext::currentEvent()
 {
 	for(LsysOptions::iterator it = options.begin(); it != options.end(); ++it)
 		(*it)->activateSelection();
-	for(ModuleClassList::const_iterator it = __modules.begin(); it != __modules.end(); ++it)
-		(*it)->activate();
+	for (const auto& type : __modules) ModuleClassTable::get().activate(type);
 	for(ModuleVTableList::const_iterator it = __modulesvtables.begin(); it != __modulesvtables.end(); ++it)
 		(*it)->activate();
 	for(AliasSet::const_iterator it = __aliases.begin(); it != __aliases.end(); ++it)
@@ -351,7 +350,7 @@ LsysContext::importContext(const LsysContext& other)
 	bool iscurrent = isCurrent();
 	for(ModuleClassList::iterator it = __modules.begin()+nb; it != __modules.end(); ++it)
 	{
-		(*it)->activate(iscurrent);
+		ModuleClassTable::get().activate(*it, iscurrent);
 	}
 
 	add_pproductions(other.get_pproductions());
@@ -517,7 +516,7 @@ LsysContext::declare(const std::string& modules)
 			}
 		}
 		else mod = ModuleClassTable::get().alias(it->name,it->parameters);
-		mod->activate(iscurrent);
+		ModuleClassTable::get().activate(mod, iscurrent);
 	}
 }
 
@@ -527,7 +526,7 @@ void LsysContext::declareModules(const ModuleClassList& other) {
 	bool iscurrent = isCurrent();
 	for(ModuleClassList::iterator it = __modules.begin()+nb; it != __modules.end(); ++it)
 	{
-		(*it)->activate(iscurrent);
+		ModuleClassTable::get().activate(*it, iscurrent);
 	}
 }
 
@@ -551,11 +550,10 @@ LsysContext::undeclare(ModuleClassPtr module)
 	if (it == __modules.end()) LsysError("Cannot undeclare module '"+module->name+"'. Not declared in this scope.");
 	else { 
 			__modules.erase(it); 
-			if(module->__vtable){
-				ModuleVTableList::iterator it = 
-					find(__modulesvtables.begin(),__modulesvtables.end(),module->__vtable);
-				__modulesvtables.erase(it);
-			}
+			if (auto attributes = std::dynamic_pointer_cast<ModuleVTable>(module->contextAttributes())) {
+                const auto entry = std::find(__modulesvtables.begin(), __modulesvtables.end(), attributes);
+                if (entry != __modulesvtables.end()) __modulesvtables.erase(entry);
+            }
 			if (isCurrent())module->desactivate(); 
 		 }
 }
@@ -586,7 +584,7 @@ void LsysContext::setModuleScale(const std::string& modules, int scale)
 			it != moduleclasses.end(); ++it)
 		{
 			ModuleClassPtr mod = ModuleClassTable::get().getClass(*it);
-			if(mod)mod->setScale(scale);
+			if (mod) { ModuleVTable::ensure(*mod); mod->setScale(scale); }
 		}
 	}
 }

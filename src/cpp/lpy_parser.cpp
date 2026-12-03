@@ -531,8 +531,8 @@ Lsystem::set( const std::string&   _rules , std::string * pycode,
 					mod = ModuleClassTable::get().alias(itmod->name,itmod->parameters);
 					__context.declareAlias(itmod->name,mod);
 				}
-				if(scale != ModuleClass::DEFAULT_SCALE)mod->setScale(scale);
-				if(!inheritance.empty())mod->setBases(inheritance);
+				if (scale != ModuleClass::DEFAULT_SCALE) { ModuleVTable::ensure(*mod); mod->setScale(scale); }
+				if (!inheritance.empty()) { ModuleVTable::ensure(*mod); mod->setBases(inheritance); }
 			}
             for(LpyParsing::ModDeclarationList::const_iterator itmod = modules.first.begin(); 
                  itmod != modules.first.end(); ++itmod){
@@ -1494,7 +1494,7 @@ parseAModule( std::string::const_iterator& _it,
 	size_t mod_id;
 	size_t namesize = 0;
 	std::string mod_args;
-	ModuleClassPtr mod = ModuleClassTable::get().parse(_it,endpos,namesize);
+	ModuleClassPtr mod = python::parseModuleClass(_it,endpos,namesize);
 	if (!mod){
 		LsysSyntaxError(std::string("Invalid symbol '")+*_it+"' in AxialTree.","",lineno);
 		// mod = ModuleClassTable::get().declare(*_it); ++_it; 
@@ -1510,7 +1510,7 @@ parseAModule( std::string::const_iterator& _it,
 			if (!production){
 				// parse the rest as if it was a module
 				std::pair<size_t,std::string> res = parseAModule(_it,endpos,production,lineno);
-				ModuleClassPtr lmod = ModuleClassTable::get().find(res.first);
+				ModuleClassPtr lmod = ModuleClassTable::get().getClass(res.first);
 				if (lmod == ModuleClass::GetModule)
 					LsysSyntaxError(std::string("Invalid construction for get module '$")+lmod->name+"'.","",lineno);
 				// args in this case are made of the variable name and the module class name
