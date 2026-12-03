@@ -1,93 +1,78 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #include "cpp/patternmodule.h"
-#include "cpp/patternstring.h"
 
 #include <cassert>
 
-namespace {
-
-struct NativePatternString;
-
-struct NativeVariable : LPY(cpp::PatternVariable) {
-    using PatternVariable::PatternVariable;
-    std::shared_ptr<NativePatternString> pattern;
-    LPY(core::ModuleClassPtr) capturedClass;
-};
-
-struct NativeAccess {
-    static const NativePatternString* subpattern(const NativeVariable& variable) { return variable.pattern.get(); }
-    static NativePatternString* subpattern(NativeVariable& variable) { return variable.pattern.get(); }
-    static std::optional<std::size_t> capturedClassId(const NativeVariable& variable) {
-        if (variable.capturedClass) return variable.capturedClass->getId();
-        return std::nullopt;
-    }
-};
-
-using NativePattern = LPY(cpp::BasicPatternModule)<NativeVariable, NativeAccess>;
-using NativePatternStringBase = LPY(cpp::PatternString)<NativePattern>;
-
-struct NativePatternString : NativePatternStringBase {
-    using NativePatternStringBase::NativePatternStringBase;
-};
-
-} // namespace
-
 int main()
 {
+    using LPY(cpp::PatternArgument);
+    using LPY(cpp::PatternModule);
+    using PatternString = PatternArgument::Subpattern;
     using Names = std::vector<std::string>;
     using Ids = std::vector<std::size_t>;
 
-    NativePattern a("A");
-    a.append(NativeVariable("value"));
-    a.append(NativeVariable("-"));
-    a.append(NativeVariable("*rest"));
-    NativePattern c("C");
-    c.append(NativeVariable("edge"));
-    auto first = std::make_shared<NativePatternString>(NativePatternString{a, c});
-    assert(first->str() == "AC");
-    assert(first->repr() == "PatternString(AC)");
+    PatternModule a("A");
+    a.append(PatternArgument::capture("value"));
+    a.append(PatternArgument::capture("-"));
+    a.append(PatternArgument::capture("*rest"));
+    PatternModule c("C");
+    c.append(PatternArgument::capture("edge"));
+    const PatternString first{a, c};
+    assert(first.str() == "AC");
+    assert(first.repr() == "PatternString(AC)");
 
-    NativePattern b("B");
-    b.append(NativeVariable("**keywords"));
-    auto second = std::make_shared<NativePatternString>(NativePatternString{b});
+    PatternModule b("B");
+    constexpr std::int64_t signedValue = 9007199254740993;
+    constexpr std::uint64_t unsignedValue = 18446744073709551615ULL;
+    b.append(PatternArgument::literal(signedValue));
+    b.append(PatternArgument::literal(unsignedValue));
+    b.append(PatternArgument::literal(1.25));
+    b.append(PatternArgument::literal(true));
+    b.append(PatternArgument::literal(std::string("leaf")));
+    b.append(PatternArgument::capture("**keywords"));
+    assert(b.getVarNb() == 1 && b.getAt(0).getCapture() == nullptr);
+    assert(std::get<std::int64_t>(*b.getAt(0).getValue()) == signedValue);
+    assert(std::get<std::uint64_t>(*b.getAt(1).getValue()) == unsignedValue);
+    assert(std::get<double>(*b.getAt(2).getValue()) == 1.25);
+    assert(std::get<bool>(*b.getAt(3).getValue()));
+    assert(std::get<std::string>(*b.getAt(4).getValue()) == "leaf");
+    assert(!(PatternArgument::literal(std::int64_t{1}) == PatternArgument::literal(1.0)));
 
-    NativeVariable firstBranch;
-    firstBranch.pattern = first;
-    NativeVariable secondBranch;
-    secondBranch.pattern = second;
-    NativePattern alternative("or");
-    alternative.append(firstBranch);
-    alternative.append(secondBranch);
+    PatternModule alternative("or");
+    alternative.append(PatternArgument::subpattern(first));
+    alternative.append(PatternArgument::subpattern({b}));
+    assert(PatternArgument::subpattern(first) == PatternArgument::subpattern({a, c}));
 
-    NativeVariable repeated;
-    repeated.pattern = std::make_shared<NativePatternString>(NativePatternString{alternative});
-    NativePattern repetition("x");
-    repetition.append(repeated);
-    repetition.append(secondBranch); // Only the first slot is a repetition subpattern.
+    PatternModule repetition("x");
+    repetition.append(PatternArgument::subpattern({alternative}));
+    repetition.append(PatternArgument::literal(std::int64_t{1}));
+    repetition.append(PatternArgument::literal(std::int64_t{3}));
     assert((repetition.getVarNames() == Names{"value", "rest", "edge", "keywords"}));
     assert(repetition.getVarNb() == 4);
     assert((repetition.getFirstClassId() == Ids{a.getClassId(), b.getClassId()}));
     assert((repetition.getLastClassId() == Ids{c.getClassId(), b.getClassId()}));
-    repetition.setUnnamedVariable(3);
-    repetition.setUnnamedVariable(2);
-    repetition.setUnnamedVariable(1);
-    assert(first->front().getAt(2).name() == "*-");
-    assert(first->back().getAt(0).name() == "-");
-    assert(second->front().getAt(0).name() == "**-");
-    assert((repetition.getVarNames() == Names{"value"}));
-    repetition.setUnnamedVariables();
-    assert(repetition.getVarNames().empty() && repetition.getVarNb() == 0);
+    auto copy = repetition;
+    copy.setUnnamedVariable(3);
+    copy.setUnnamedVariable(2);
+    copy.setUnnamedVariable(1);
+    assert((copy.getVarNames() == Names{"value"}));
+    assert(repetition.getVarNb() == 4);
+    const auto& nested = copy.getAt(0).getSubpattern()->front();
+    assert(nested.getAt(0).getSubpattern()->front().getAt(2).getCapture()->name() == "*-");
+    assert(nested.getAt(0).getSubpattern()->back().getAt(0).getCapture()->name() == "-");
+    assert(nested.getAt(1).getSubpattern()->front().getAt(5).getCapture()->name() == "**-");
+    copy.setUnnamedVariables();
+    assert(copy.getVarNames().empty() && copy.getVarNb() == 0);
 
-    NativePattern capture("$");
-    capture.append(NativeVariable("captured"));
-    NativeVariable target;
-    target.capturedClass = a.getClass();
-    capture.append(target);
+    PatternModule capture("$");
+    capture.append(PatternArgument::capture("captured"));
+    capture.append(PatternArgument::moduleClass(a.getClass()));
+    assert(capture.getAt(1).getModuleClass() == a.getClass());
     assert((capture.getVarNames() == Names{"captured"}));
     assert(capture.getVarNb() == 1);
     assert((capture.getFirstClassId() == Ids{a.getClassId()}));
 
-    NativePatternString empty;
+    PatternString empty;
     empty.setUnnamedVariable(0);
     assert(empty.getVarNb() == 0 && empty.getVarNames().empty());
     assert(empty.getFirstClassId().empty() && empty.getLastClassId().empty());

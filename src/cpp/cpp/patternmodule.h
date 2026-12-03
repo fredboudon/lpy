@@ -2,6 +2,9 @@
 #pragma once
 
 #include "../core/patternmodule.h"
+#include "patternstring.h"
+#include <cstdint>
+#include <variant>
 
 LPY_BEGIN_NAMESPACE
 namespace cpp {
@@ -10,6 +13,59 @@ using core::PatternVariable;
 
 template<class Variable, class Access>
 using BasicPatternModule = core::PatternModule<core::AbstractParamModule<Variable>, Access>;
+
+class PatternModule;
+namespace detail {
+struct PatternAccess;
+}
+
+using PatternValue = std::variant<bool, std::int64_t, std::uint64_t, double, std::string>;
+
+class LPY_API PatternArgument {
+public:
+    using Subpattern = PatternString<PatternModule>;
+
+    static PatternArgument capture(std::string name);
+    static PatternArgument literal(PatternValue value);
+    static PatternArgument subpattern(Subpattern pattern);
+    static PatternArgument moduleClass(core::ModuleClassPtr type);
+
+    const PatternVariable* getCapture() const;
+    const PatternValue* getValue() const;
+    const Subpattern* getSubpattern() const;
+    core::ModuleClassPtr getModuleClass() const;
+
+    bool isNamed() const;
+    std::string varname() const;
+    void setUnnamed();
+    bool operator==(const PatternArgument& other) const;
+
+private:
+    friend struct detail::PatternAccess;
+    using SubpatternPtr = std::shared_ptr<Subpattern>;
+    using Content = std::variant<PatternVariable, PatternValue, SubpatternPtr, core::ModuleClassPtr>;
+
+    explicit PatternArgument(Content content) : content_(std::move(content)) {}
+
+    Subpattern* editSubpattern();
+
+    Content content_;
+};
+
+namespace detail {
+struct LPY_API PatternAccess {
+    static const PatternArgument::Subpattern* subpattern(const PatternArgument& argument);
+    static PatternArgument::Subpattern* subpattern(PatternArgument& argument);
+    static std::optional<std::size_t> capturedClassId(const PatternArgument& argument);
+};
+} // namespace detail
+
+class PatternModule : public BasicPatternModule<PatternArgument, detail::PatternAccess> {
+    using Base = BasicPatternModule<PatternArgument, detail::PatternAccess>;
+
+public:
+    using Base::Base;
+};
 
 } // namespace cpp
 LPY_END_NAMESPACE
