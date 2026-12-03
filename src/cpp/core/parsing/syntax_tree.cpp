@@ -5,31 +5,37 @@ LPY_BEGIN_NAMESPACE
 namespace core::syntax {
 namespace {
 
-bool startsRuleSection(Directive kind)
+std::optional<RuleSection> ruleSection(Directive kind)
 {
-    return kind == Directive::Production || kind == Directive::Decomposition ||
-           kind == Directive::Interpretation || kind == Directive::Homomorphism;
+    switch (kind) {
+    case Directive::Production: return RuleSection::Production;
+    case Directive::Decomposition: return RuleSection::Decomposition;
+    case Directive::Interpretation:
+    case Directive::Homomorphism: return RuleSection::Interpretation;
+    default: return {};
+    }
 }
 
-bool isPythonDirective(Directive kind, Directive section)
+std::optional<NumericSetting> numericSetting(Directive kind, std::optional<RuleSection> section)
 {
-    const bool inRules = section != Directive::None;
+    if (kind == Directive::DerivationLength && (!section || section == RuleSection::Production))
+        return NumericSetting::DerivationLength;
+    if (kind == Directive::MaximumDepth) {
+        if (section == RuleSection::Decomposition) return NumericSetting::DecompositionDepth;
+        if (section == RuleSection::Interpretation) return NumericSetting::InterpretationDepth;
+    }
+    return {};
+}
+
+bool isPythonDirective(Directive kind, bool inRules)
+{
     switch (kind) {
-    case Directive::Production:
     case Directive::EndLsystem:
         return true;
     case Directive::Axiom:
     case Directive::Undeclare:
     case Directive::LpyImport:
         return !inRules;
-    case Directive::DerivationLength:
-        return !inRules || section == Directive::Production;
-    case Directive::Decomposition:
-    case Directive::Interpretation:
-    case Directive::Homomorphism:
-        return inRules;
-    case Directive::MaximumDepth:
-        return inRules && section != Directive::Production;
     default:
         return false;
     }
@@ -315,7 +321,7 @@ SyntaxTree Parser::parse(ParseOptions options) const
     const auto program = layout_.substr(0, limit);
     const Parser main(source_.substr(0, limit), program);
     const Parser unmasked(source_.substr(0, limit), source_.substr(0, limit));
-    Directive section = Directive::None;
+    std::optional<RuleSection> section;
     std::optional<std::size_t> activeFilter;
     std::size_t filterCount = 0;
     std::optional<std::size_t> activeGroup;
@@ -335,8 +341,10 @@ SyntaxTree Parser::parse(ParseOptions options) const
             const auto beforeComment = tail.substr(0, tail.find('#'));
             const auto value = trim(indented ? beforeComment : tail);
             const bool colon = !value.empty() && value.front() == ':';
-            const bool inRules = section != Directive::None;
+            const bool inRules = section.has_value();
             const SourceSpan span{start, next, line};
+            const auto nextSection = ruleSection(token.kind);
+            const auto setting = numericSetting(token.kind, section);
             const bool filter = (token.kind == Directive::Consider || token.kind == Directive::Ignore) &&
                                 (indented || colon || (inRules && (tail.empty() || isIndented(tail))));
 
@@ -364,6 +372,19 @@ SyntaxTree Parser::parse(ParseOptions options) const
                        (indented || value.empty() || value == ":")) {
                 tree.nodes.emplace_back(EndGroupNode{span});
                 activeGroup.reset();
+            } else if (nextSection && (value == ":" ||
+                       (indented && (inRules || *nextSection == RuleSection::Production)))) {
+                tree.nodes.emplace_back(SectionNode{span, *nextSection, colon});
+                section = nextSection;
+            } else if (setting && (indented || colon || (inRules && (tail.empty() || isIndented(tail))))) {
+                const std::string name = *setting == NumericSetting::DerivationLength ? "derivation length" : "maximum depth";
+                if (!colon) throw ParseError("Cannot find ':' after " + name, line);
+                // Layout masks strings. Keep the entire expression from the source.
+                const auto expressionStart = static_cast<std::size_t>(value.data() - program.data()) + 1;
+                const auto expressionEnd = indented ? start + token.length + beforeComment.size() : end;
+                if (trim(source_.substr(expressionStart, expressionEnd - expressionStart)).empty())
+                    throw ParseError("Cannot find value for " + name, line);
+                tree.nodes.emplace_back(NumericDirectiveNode{span, *setting, {expressionStart, expressionEnd, line}});
             } else if (!inRules && token.kind == Directive::Module &&
                 (visible.size() == token.length || isIndented(tail))) {
                 const auto& moduleParser = indented ? unmasked : main;
@@ -375,7 +396,7 @@ SyntaxTree Parser::parse(ParseOptions options) const
                 }
                 declaration.source.end = next;
                 tree.nodes.emplace_back(std::move(declaration));
-            } else if (indented && isPythonDirective(token.kind, section)) {
+            } else if (indented && isPythonDirective(token.kind, inRules)) {
                 auto argument = start + token.length;
                 auto argumentEnd = end;
                 const auto separator = beforeComment.find(':');
@@ -393,22 +414,20 @@ SyntaxTree Parser::parse(ParseOptions options) const
                 }
                 tree.nodes.emplace_back(DirectiveNode{{start, next, line}, token.kind,
                                                        {argument, argumentEnd, line}, block, hasColon});
-                if (startsRuleSection(token.kind)) section = token.kind;
-                else if (token.kind == Directive::EndLsystem) section = Directive::None;
-            } else if (!indented && colon && ((!inRules && token.kind == Directive::Axiom) ||
-                                              token.kind == Directive::DerivationLength)) {
+                if (token.kind == Directive::EndLsystem) {
+                    if (!inRules) throw ParseError("endlsystem found before production statement.", line);
+                    section.reset();
+                }
+            } else if (!indented && colon && !inRules && token.kind == Directive::Axiom) {
                 const auto argument = trim(value.substr(1));
                 const auto begin = static_cast<std::size_t>(argument.data() - program.data());
                 tree.nodes.emplace_back(DirectiveNode{span, token.kind, {begin, begin + argument.size(), line}});
-            } else if (!indented && startsRuleSection(token.kind) && value == ":") {
-                tree.nodes.emplace_back(DirectiveNode{span, token.kind, {end, end, line}});
-                section = token.kind;
             } else if (!indented && token.kind == Directive::EndLsystem && value.empty()) {
                 tree.nodes.emplace_back(DirectiveNode{span, token.kind, {end, end, line}});
-                section = Directive::None;
+                section.reset();
             } else if (indented && inRules && matchKeyword(visible, 0, "def") == "def") {
                 tree.nodes.emplace_back(DirectiveNode{span, Directive::None, {end, end, line}});
-                section = Directive::None;
+                section.reset();
             } else if (!inRules) {
                 appendFragment(tree, span, false);
                 for (auto pos = std::max(start, operandEnd); pos < end;) {
@@ -435,6 +454,7 @@ SyntaxTree Parser::parse(ParseOptions options) const
                 auto node = main.rule(start, line, options.host);
                 node.filter = activeFilter;
                 node.group = activeGroup;
+                node.section = *section;
                 start = node.source.end;
                 line += node.newlines;
                 tree.nodes.emplace_back(std::move(node));

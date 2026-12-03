@@ -32,9 +32,9 @@
 #include <plantgl/python/export_list.h>
 #include <plantgl/python/extract_list.h>
 
-#include "axialtree.h"
-#include "packedargs.h"
-#include "matching.h"
+#include "python/axialtree.h"
+#include "python/packedargs.h"
+#include "python/matching.h"
 #include "export_module.h"
 
 #include <plantgl/tool/util_string.h>

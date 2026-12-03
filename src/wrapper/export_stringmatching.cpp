@@ -28,7 +28,7 @@
  # ---------------------------------------------------------------------------
  */
 
-#include "stringmatching.h"
+#include "core/stringmatching.h"
 #include <boost/python.hpp>
 using namespace boost::python;
 LPY_USING_NAMESPACE

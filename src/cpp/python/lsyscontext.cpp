@@ -32,8 +32,8 @@
 #include "lsysrule.h"
 #include "matching.h"
 #include "lpy_parser.h"
-#include "../compilation.h"
-#include "../tracker.h"
+#include "compilation.h"
+#include "../core/tracker.h"
 #include <plantgl/version.h>
 
 using namespace boost::python;

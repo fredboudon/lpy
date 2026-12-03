@@ -41,6 +41,7 @@ LIBRARIES.extend( ['lpy', 'pglgui', 'pglalgo', 'pgltool', 'pglmath','pglsg'] )
 
 lpypath = pj( pardir, pardir, 'build-scons')
 
+env.Prepend(CPPPATH=[pj(pardir, pardir, 'src', 'deprecated'), pj(lpypath, 'include', 'deprecated')])
 env.Append( CPPPATH = pj( lpypath ,'include' ) )
 env.Append( LIBPATH = pj( lpypath ,'lib' ) )
 

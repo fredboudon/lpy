@@ -28,11 +28,11 @@
  # ---------------------------------------------------------------------------
  */
 
-#include "axialtree.h"
-#include "patternstring.h"
-#include "nodemodule.h"
-#include "axialtree_manip.h"
-#include "axialtree_iter.h"
+#include "python/axialtree.h"
+#include "python/patternstring.h"
+#include "python/nodemodule.h"
+#include "core/axialtree_manip.h"
+#include "python/axialtree_iter.h"
 #include "export_lstring.h"
 #include <plantgl/python/export_list.h>
 using namespace boost::python;

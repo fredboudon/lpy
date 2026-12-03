@@ -2,7 +2,7 @@
 #pragma once
 
 #include "moduleclass.h"
-#include "../global.h"
+#include "global.h"
 #include <atomic>
 #include <optional>
 

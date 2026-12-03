@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #pragma once
 
-#include "../../lpy_config.h"
+#include "../lpy_config.h"
 #include <string_view>
 
 LPY_BEGIN_NAMESPACE

@@ -28,9 +28,9 @@
  # ---------------------------------------------------------------------------
  */
 
-#include "lsyscontext.h"
-#include "compilation.h"
-#include "patternstring.h"
+#include "python/lsyscontext.h"
+#include "python/compilation.h"
+#include "python/patternstring.h"
 #include <boost/python/make_constructor.hpp>
 #include <plantgl/python/export_list.h>
 #include <boost/python/raw_function.hpp>

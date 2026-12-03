@@ -33,8 +33,8 @@
 
 #include "lsysrule.h"
 #include "../core/lsystem.h"
-#include "../lsyscontext.h"
-#include "../stringmatching.h"
+#include "lsyscontext.h"
+#include "../core/stringmatching.h"
 #include <QtCore/QMutex>
 
 LPY_BEGIN_NAMESPACE

@@ -2,7 +2,7 @@
 #pragma once
 
 #include "module.h"
-#include "../global.h"
+#include "global.h"
 #include <unordered_map>
 
 LPY_BEGIN_NAMESPACE

@@ -3,7 +3,7 @@
 
 #include "contextquery.h"
 #include "module.h"
-#include "../global.h"
+#include "global.h"
 #include <algorithm>
 #include <array>
 #include <iterator>

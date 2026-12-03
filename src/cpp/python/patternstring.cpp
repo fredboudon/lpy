@@ -31,7 +31,7 @@
 
 #include "patternstring.h"
 #include "lpy_parser.h"
-#include "../tracker.h"
+#include "../core/tracker.h"
 
 LPY_USING_NAMESPACE
 

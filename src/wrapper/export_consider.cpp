@@ -29,7 +29,7 @@
  */
 
 #include <plantgl/python/export_refcountptr.h>
-#include "consider.h"
+#include "python/consider.h"
 
 using namespace boost::python;
 #define bp boost::python

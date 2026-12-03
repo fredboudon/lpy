@@ -2,7 +2,7 @@
 #pragma once
 
 #include "lpy_parser.h"
-#include "../../global.h"
+#include "../global.h"
 #include <variant>
 
 LPY_BEGIN_NAMESPACE
@@ -52,6 +52,22 @@ struct DirectiveNode {
     bool hasColon = true;
 };
 
+enum class RuleSection { Production, Decomposition, Interpretation };
+
+struct SectionNode {
+    SourceSpan source;
+    RuleSection kind;
+    bool hasColon;
+};
+
+enum class NumericSetting { DerivationLength, DecompositionDepth, InterpretationDepth };
+
+struct NumericDirectiveNode {
+    SourceSpan source;
+    NumericSetting setting;
+    SourceSpan expression;
+};
+
 struct ModuleNode {
     SourceSpan source;
     std::vector<ModuleDeclaration> declarations;
@@ -95,13 +111,14 @@ struct RuleNode {
     std::optional<std::size_t> filter;
     // Index in the sequence of group declarations. No index denotes group zero.
     std::optional<std::size_t> group;
+    RuleSection section = RuleSection::Production;
 };
 
 struct InitialisationNode {
     SourceSpan source;
 };
 
-using SyntaxNode = std::variant<HostCodeNode, DirectiveNode, ModuleNode, FilterNode,
+using SyntaxNode = std::variant<HostCodeNode, DirectiveNode, SectionNode, NumericDirectiveNode, ModuleNode, FilterNode,
                                 GroupNode, EndGroupNode, RuleNode, InitialisationNode>;
 
 struct SyntaxTree {

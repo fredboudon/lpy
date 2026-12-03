@@ -32,7 +32,7 @@
 #define __LSYS_MODULECLASS_H__
 
 #include "../core/moduleclass.h"
-#include "../modulevtable.h"
+#include "modulevtable.h"
 #include <plantgl/algo/modelling/turtle.h>
 
 LPY_BEGIN_NAMESPACE

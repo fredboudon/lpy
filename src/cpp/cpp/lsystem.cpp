@@ -25,6 +25,7 @@ using detail::SourceModel;
 std::string ruleSymbol(std::size_t index) { return "lpy_rule_" + std::to_string(index); }
 std::string scaleSymbol(std::size_t index) { return "lpy_scale_" + std::to_string(index); }
 std::string groupSymbol(std::size_t index) { return "lpy_group_" + std::to_string(index); }
+std::string numericSymbol(std::size_t index) { return "lpy_numeric_" + std::to_string(index); }
 std::string constraintSymbol(std::size_t index) { return "lpy_constraint_" + std::to_string(index); }
 
 void writeBlock(std::ostream& output, const SourceBlock& block)
@@ -34,10 +35,11 @@ void writeBlock(std::ostream& output, const SourceBlock& block)
     output << "#line 1 \"lpy-generated.cpp\"\n";
 }
 
-void writeIntegerDirective(std::ostream& output, const std::string& symbol, const SourceBlock& expression)
+void writeIntegerDirective(std::ostream& output, const std::string& symbol, const SourceBlock& expression,
+                           const char* type = "int")
 {
-    output << "LPY_EXPORT int " << symbol << "(int* lpy_result) noexcept {\n"
-           << "    try { *lpy_result = lpy_directive_integer(\n";
+    output << "LPY_EXPORT int " << symbol << '(' << type << "* lpy_result) noexcept {\n"
+           << "    try { *lpy_result = lpy_directive_integer<" << type << ">(\n";
     writeBlock(output, expression);
     output << "); return 0; } catch (...) { return -1; }\n}\n";
 }
@@ -66,18 +68,21 @@ void writeSource(std::ostream& output, const SourceModel& model)
 #endif
 
 namespace {
-template<class Value>
-int lpy_directive_integer(Value value) {
+template<class Result, class Value>
+Result lpy_directive_integer(Value value) {
     static_assert(std::is_integral_v<Value>, "LPy directive requires an integral C++ expression");
-    if constexpr (std::numeric_limits<Value>::digits > std::numeric_limits<int>::digits) {
-        if (value > static_cast<Value>(std::numeric_limits<int>::max()))
-            throw std::out_of_range("LPy directive exceeds int range");
-        if constexpr (std::is_signed_v<Value>) {
-            if (value < static_cast<Value>(std::numeric_limits<int>::min()))
-                throw std::out_of_range("LPy directive exceeds int range");
+    if constexpr (std::is_signed_v<Value> && !std::is_signed_v<Result>) {
+        if (value < 0) throw std::out_of_range("LPy directive requires a nonnegative integer");
+    }
+    if constexpr (std::numeric_limits<Value>::digits > std::numeric_limits<Result>::digits) {
+        if (value > static_cast<Value>(std::numeric_limits<Result>::max()))
+            throw std::out_of_range("LPy directive exceeds the integer range");
+        if constexpr (std::is_signed_v<Value> && std::is_signed_v<Result>) {
+            if (value < static_cast<Value>(std::numeric_limits<Result>::min()))
+                throw std::out_of_range("LPy directive exceeds the integer range");
         }
     }
-    return static_cast<int>(value);
+    return static_cast<Result>(value);
 }
 
 using Emit = void (*)(void*, const char*, std::size_t, const double*, std::size_t, const void*) noexcept;
@@ -357,6 +362,8 @@ struct Producer {
     }
     for (std::size_t index = 0; index < model.groups.size(); ++index)
         writeIntegerDirective(output, groupSymbol(index), model.groups[index]);
+    for (std::size_t index = 0; index < model.numericDirectives.size(); ++index)
+        writeIntegerDirective(output, numericSymbol(index), model.numericDirectives[index].expression, "std::size_t");
     for (std::size_t index = 0; index < model.constraints.size(); ++index) {
         const auto& constraint = model.constraints[index];
         output << "LPY_EXPORT int " << constraintSymbol(index) << "(const CaptureView* argument) noexcept {\n"
@@ -496,10 +503,11 @@ public:
         return result != 0;
     }
 
-    int directiveInteger(const std::string& symbol, std::size_t line, std::string_view directive)
+    template<class Integer = int>
+    Integer directiveInteger(const std::string& symbol, std::size_t line, std::string_view directive)
     {
-        using ReadInteger = int (*)(int*) noexcept;
-        int value;
+        using ReadInteger = int (*)(Integer*) noexcept;
+        Integer value;
         if (resolve<ReadInteger>(symbol)(&value) != 0)
             throw std::runtime_error("line " + std::to_string(line) + ": invalid C++ " + std::string(directive) + " value");
         return value;
@@ -839,7 +847,14 @@ void Lsystem::read(const std::string& filename)
         Lsystem loaded;
         loaded.setFilename(filename);
         loaded.setAxiom(axiom);
-        loaded.setDerivationLength(source.iterations);
+        for (std::size_t index = 0; index < source.numericDirectives.size(); ++index) {
+            const auto& directive = source.numericDirectives[index];
+            const bool derivation = directive.setting == core::syntax::NumericSetting::DerivationLength;
+            const auto value = compiled->directiveInteger<std::size_t>(numericSymbol(index), directive.expression.firstLine,
+                                                                       derivation ? "derivation length" : "maximum depth");
+            if (derivation) loaded.setDerivationLength(value);
+            else loaded.setDecompositionMaxDepth(value);
+        }
         std::vector<std::size_t> groups;
         groups.reserve(source.groups.size());
         for (std::size_t index = 0; index < source.groups.size(); ++index) {
@@ -852,6 +867,7 @@ void Lsystem::read(const std::string& filename)
         for (std::size_t index = 0; index < source.rules.size(); ++index) {
             const auto& rule = source.rules[index];
             const auto group = rule.group ? groups.at(*rule.group) : 0;
+            const auto type = rule.section == core::syntax::RuleSection::Decomposition ? eDecomposition : eProduction;
             const auto& patterns = rule.patterns;
             LsysRule::Patterns nativePatterns{
                 lower(patterns.predecessor), lower(patterns.left), lower(patterns.newLeft),
@@ -871,9 +887,9 @@ void Lsystem::read(const std::string& filename)
                     if (applied < 0) throw std::runtime_error(location + ": exception in C++ rule body");
                     if (!applied) return std::nullopt;
                     return std::move(output.modules);
-                }, loaded.nbProductionRules(group), group);
+                }, loaded.nbRules(type, group), group, type == eDecomposition ? 'd' : 'p');
             if (rule.filter) nativeRule.consider(filters.at(*rule.filter));
-            loaded.addProductionRule(std::move(nativeRule), group);
+            loaded.addRule(std::move(nativeRule), type, group);
         }
         LsysContext::LoadedAttributes attributes;
         for (const auto& [type, staged] : metadata) {

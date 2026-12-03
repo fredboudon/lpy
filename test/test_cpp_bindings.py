@@ -1304,3 +1304,67 @@ def test_group_directive_diagnostics(tmp_path, loader, suffix, group, diagnostic
     model.write_text(f"Axiom: A\nproduction:\n{group}\nA:\n    produce B\nendlsystem\n")
     with pytest.raises((ValueError, RuntimeError, SyntaxError), match=diagnostic):
         loader(str(model))
+
+
+@pytest.mark.parametrize(
+    "loader, suffix, host, depth",
+    [
+        (lpy.Lsystem, ".lpy", "DEPTH = 1\n", "DEPTH + 1"),
+        (LsystemCpp, ".lcpp", "constexpr int DEPTH = 1;\n", "DEPTH + 1"),
+    ],
+)
+def test_decomposition_uses_its_own_rule_groups_and_maximum_depth(tmp_path, loader, suffix, host, depth):
+    model = tmp_path / ("decomposition" + suffix)
+    model.write_text(host + f"""\
+Axiom: A(1)
+derivation length: 1 + 0
+production:
+A(x):
+    produce B(x)
+decomposition:
+maximum depth: {depth}
+group 1:
+B(x):
+    produce C(x + 10)
+endgroup
+B(x):
+    produce C(x + 1)
+C(x):
+    produce D(x + 1)
+D(x):
+    produce E(x + 1)
+endlsystem
+""")
+    system = loader(str(model))
+    assert system.derivationLength == 1
+    assert system.decompositionMaxDepth == 2
+    assert system.nbProductionRules(0) == 1
+    assert system.nbDecompositionRules(0) == 3
+    assert system.nbDecompositionRules(1) == 1
+
+    default = system.derive()
+    assert [(module.name, module.args) for module in default] == [("D", [3])]
+    system.context().useGroup(1)
+    grouped = system.derive()
+    assert [(module.name, module.args) for module in grouped] == [("D", [12])]
+    system.decompositionMaxDepth = 1
+    shallower = system.derive()
+    assert [(module.name, module.args) for module in shallower] == [("C", [11])]
+
+
+@pytest.mark.parametrize("loader, suffix", [(lpy.Lsystem, ".lpy"), (LsystemCpp, ".lcpp")])
+def test_decomposition_depth_requires_a_value(tmp_path, loader, suffix):
+    model = tmp_path / ("missing-decomposition-depth" + suffix)
+    model.write_text("Axiom: A\ndecomposition:\nmaximum depth:\nA:\n    produce B\nendlsystem\n")
+    with pytest.raises((ValueError, RuntimeError, SyntaxError), match="Cannot find value for maximum depth"):
+        loader(str(model))
+
+
+@pytest.mark.parametrize("loader, suffix", [(lpy.Lsystem, ".lpy"), (LsystemCpp, ".lcpp")])
+def test_model_can_have_only_decomposition_rules(tmp_path, loader, suffix):
+    model = tmp_path / ("decomposition-only" + suffix)
+    model.write_text("Axiom: A(1)\ndecomposition:\nmaximum depth: 1\nA(x):\n    produce B(x + 1)\nendlsystem\n")
+    system = loader(str(model))
+    assert system.nbProductionRules(0) == 0
+    result = system.derive()
+    assert [(module.name, module.args) for module in result] == [("B", [2])]

@@ -31,14 +31,14 @@
 #ifndef __LSYS_MODULES_H__
 #define __LSYS_MODULES_H__
 
-#include "../error.h"
+#include "error.h"
 #include "../core/module.h"
 #include <vector>
 #include <plantgl/python/boost_python.h>
 #include <plantgl/tool/util_string.h>
 
-#include "../moduleclass.h"
-#include "../argcollector.h"
+#include "moduleclass.h"
+#include "argcollector.h"
 
 LPY_BEGIN_NAMESPACE
 
@@ -305,4 +305,4 @@ LPY_END_NAMESPACE
 /*---------------------------------------------------------------------------*/
 #endif
 
-#include "../consider.h"
+#include "consider.h"

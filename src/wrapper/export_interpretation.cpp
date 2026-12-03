@@ -28,8 +28,8 @@
  # ---------------------------------------------------------------------------
  */
 
-#include "interpretation.h"
-#include "axialtree.h"
+#include "python/plot/interpretation.h"
+#include "python/axialtree.h"
 
 #include <boost/python.hpp>
 using namespace boost::python;

@@ -29,4 +29,7 @@ install_pgllib(lpy)
 
 # --- Install Headers
 
-install(DIRECTORY "." DESTINATION "${CONDA_ENV}include/lpy" FILES_MATCHING PATTERN "*.h" PATTERN "*.hpp")
+install(DIRECTORY "." DESTINATION "${CONDA_ENV}include/lpy"
+        COMPONENT Development FILES_MATCHING PATTERN "*.h" PATTERN "*.hpp")
+install(DIRECTORY "../deprecated/lpy" DESTINATION "${CONDA_ENV}include/deprecated"
+        COMPONENT Development FILES_MATCHING PATTERN "*.h")

@@ -28,7 +28,7 @@
  # ---------------------------------------------------------------------------
  */
 
-#include "lsystem.h"
+#include "python/lsystem.h"
 #include <plantgl/python/export_list.h>
 using namespace boost::python;
 #define bp boost::python

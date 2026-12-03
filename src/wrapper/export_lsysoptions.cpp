@@ -29,7 +29,7 @@
  */
 #include <boost/python.hpp>
 
-#include "lsysoptions.h"
+#include "python/lsysoptions.h"
 using namespace boost::python;
 LPY_USING_NAMESPACE
 

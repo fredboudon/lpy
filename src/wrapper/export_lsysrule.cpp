@@ -28,8 +28,8 @@
  # ---------------------------------------------------------------------------
  */
 
-#include "lsysrule.h"
-#include "lsyscontext.h"
+#include "python/lsysrule.h"
+#include "python/lsyscontext.h"
 using namespace boost::python;
 #include <string>
 # include <boost/python/suite/indexing/vector_indexing_suite.hpp>

@@ -30,10 +30,10 @@
 
 
 #include "patternmodule.h"
-#include "../patternstring.h"
-#include "../lsyscontext.h"
+#include "patternstring.h"
+#include "lsyscontext.h"
 #include "lpy_parser.h"
-#include "../matching.h"
+#include "matching.h"
 
 LPY_USING_NAMESPACE
 using namespace boost::python;

@@ -31,15 +31,15 @@
 #ifndef __lpy_lsysrule_h__
 #define __lpy_lsysrule_h__
 
-#include "../axialtree.h"
+#include "axialtree.h"
 #include "patternstring.h"
 #include "matching.h"
 #include "../core/lsysrule.h"
 #include "../core/rulemap.h"
-#include "../argcollector.h"
-#include "../paramproduction.h"
-#include "../lstringmatcher.h"
-#include "../consider.h"
+#include "argcollector.h"
+#include "paramproduction.h"
+#include "lstringmatcher.h"
+#include "consider.h"
 
 /*---------------------------------------------------------------------------*/
 

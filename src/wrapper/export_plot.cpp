@@ -28,8 +28,8 @@
  # ---------------------------------------------------------------------------
  */
 
-#include "plot.h"
-#include "axialtree.h"
+#include "python/plot/plot.h"
+#include "python/axialtree.h"
 
 #include <boost/python.hpp>
 #include <plantgl/scenegraph/pgl_version.h>

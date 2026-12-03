@@ -29,13 +29,13 @@
  */
 
 #include "lsystem.h"
-#include "../interpretation.h"
-#include "../plot.h"
-#include "../tracker.h"
+#include "plot/interpretation.h"
+#include "plot/plot.h"
+#include "../core/tracker.h"
 #include <QtCore/QThread>
 #include <QtCore/QDir>
 #include <plantgl/tool/sequencer.h>
-#include "../debug_tool.h"
+#include "../core/debug_tool.h"
 
 #include <boost/bind/bind.hpp>
 

@@ -34,7 +34,7 @@
 BOOST_INITIALIZE_WRAPPER_FIX_DECLARE(PyLpyDebugger)
 
 #include <plantgl/python/export_refcountptr.h>
-#include "lsystem.h"
+#include "python/lsystem.h"
 using namespace boost::python;
 #define bp boost::python
 

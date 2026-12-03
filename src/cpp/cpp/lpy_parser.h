@@ -60,12 +60,18 @@ struct SourceRule {
     SourceBlock body;
     std::optional<std::size_t> filter;
     std::optional<std::size_t> group;
+    core::syntax::RuleSection section;
+};
+
+struct SourceNumericDirective {
+    core::syntax::NumericSetting setting;
+    SourceBlock expression;
 };
 
 struct SourceModel {
     std::vector<SourceModule<double>> axiom;
     std::vector<core::syntax::ModuleNode> moduleLines;
-    std::size_t iterations = 1;
+    std::vector<SourceNumericDirective> numericDirectives;
     std::vector<SourceBlock> declarations;
     std::vector<SourceFilter> filters;
     std::vector<SourceBlock> groups;

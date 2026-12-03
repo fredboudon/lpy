@@ -28,7 +28,7 @@
  # ---------------------------------------------------------------------------
  */
 
-#include "nodemodule.h"
+#include "python/nodemodule.h"
 #include <plantgl/python/export_list.h>
 
 using namespace boost::python;

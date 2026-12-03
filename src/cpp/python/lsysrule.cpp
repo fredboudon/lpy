@@ -31,9 +31,9 @@
 #include "lsysrule.h"
 #include "matching.h"
 #include "lpy_parser.h"
-#include "../lsyscontext.h"
-#include "../tracker.h"
-#include "../argcollector_core.h"
+#include "lsyscontext.h"
+#include "../core/tracker.h"
+#include "argcollector_core.h"
 #include <boost/version.hpp>
 #include <sstream>
 #include <plantgl/tool/util_mutex.h>
@@ -209,7 +209,7 @@ std::optional<AxialTree> LsysRule::__postcall_function(boost::python::object res
     return LsysContext::currentContext()->finishProduction(std::move(explicitProduction));
 }
 
-#include "../execution.h"
+#include "execution.h"
 
 boost::python::object LsysRule::__call_function( size_t nbargs, const ArgList& args ) const
 {

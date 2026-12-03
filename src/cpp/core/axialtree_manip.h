@@ -31,7 +31,7 @@
 #ifndef __axialtree_manip_h__
 #define __axialtree_manip_h__
 
-#include "../lpy_config.h"
+#include "lpy_config.h"
 #include "consider.h"
 #include <cassert>
 #include <list>

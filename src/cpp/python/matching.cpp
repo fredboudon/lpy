@@ -30,9 +30,9 @@
 
 #include "matching.h"
 #include "../core/matching.h"
-#include "../argcollector_core.h"
-#include "../axialtree_iter.h"
-#include "../nodemodule.h"
+#include "argcollector_core.h"
+#include "axialtree_iter.h"
+#include "nodemodule.h"
 
 LPY_BEGIN_NAMESPACE
 namespace {

@@ -31,7 +31,7 @@
 #ifndef __matching_h__
 #define __matching_h__
 
-#include "../axialtree.h"
+#include "axialtree.h"
 #include "patternstring.h"
 #include <boost/python.hpp>
 

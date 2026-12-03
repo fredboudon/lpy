@@ -36,6 +36,7 @@
 #include <plantgl/tool/util_string.h>
 #include <plantgl/python/extract_list.h>
 #include <QtCore/QFileInfo>
+#include <limits>
 
 using namespace boost::python;
 TOOLS_USING_NAMESPACE
@@ -650,10 +651,17 @@ Lsystem::set( const std::string&   _rules , std::string * pycode,
   std::string addedcode;
   int axiom_lineno = 0;
   bool axiom_is_function = false;
-  int max_derivation_lineno = 0;
-  int decomposition_max_depth_lineno = 0;
-  int homomorphism_max_depth_lineno = 0;
-  int mode = -1;
+  struct NumericTarget {
+      const std::string& variable;
+      std::size_t& value;
+      const char* description;
+      int line = 0;
+  };
+  NumericTarget numericTargets[] = {
+      {LsysContext::DerivationLengthVariable, derivationLength_, "Derivation Length"},
+      {LsysContext::DecompositionMaxDepthVariable, decompositionDepth_, "Decomposition maximum length"},
+      {LsysContext::HomomorphismMaxDepthVariable, interpretationDepth_, "Homomorphism maximum length"},
+  };
   std::vector<std::size_t> groups;
   std::vector<ConsiderFilterPtr> filters;
   const auto emitExpression = [&](const std::string& generated, std::string_view original) {
@@ -711,12 +719,21 @@ Lsystem::set( const std::string&   _rules , std::string * pycode,
           appendPythonComment(code, original);
       } else if (std::holds_alternative<syntax::EndGroupNode>(entry)) {
           appendPythonComment(code, original);
+      } else if (const auto* section = std::get_if<syntax::SectionNode>(&entry)) {
+          if (!section->hasColon) LsysParserWarning("Colon missing.");
+          appendPythonComment(code, original);
+      } else if (const auto* numeric = std::get_if<syntax::NumericDirectiveNode>(&entry)) {
+          auto& target = numericTargets[static_cast<std::size_t>(numeric->setting)];
+          target.line = lineno;
+          emitExpression(target.variable + " = " + std::string(numeric->expression.text(rules)), original);
       } else if (const auto* rule = std::get_if<syntax::RuleNode>(&entry)) {
           for (const auto offset : rule->unindentedBlankLines)
               LsysWarning("IndentationWarning: missing indent.", filename, lineno + offset);
           const auto filter = rule->filter ? filters.at(*rule->filter) : ConsiderFilterPtr{};
           const auto group = rule->group ? groups.at(*rule->group) : 0;
-          auto& compiled = __addRule(rules, mode, group, lineno, filter, rule);
+          const auto type = rule->section == syntax::RuleSection::Decomposition ? eDecomposition
+                          : rule->section == syntax::RuleSection::Interpretation ? eInterpretation : eProduction;
+          auto& compiled = __addRule(rules, type, group, lineno, filter, rule);
           code += compiled.getCoreCode(*rule, rules);
           addedcode += compiled.getCallerCode();
       } else {
@@ -734,35 +751,7 @@ Lsystem::set( const std::string&   _rules , std::string * pycode,
                              original);
               break;
           }
-          case syntax::Directive::DerivationLength:
-              if (!directive.hasColon) LsysParserSyntaxError("Cannot find ':' after derivation length");
-              if (syntax::trim(argument).empty()) LsysParserSyntaxError("Cannot find value for derivation length");
-              max_derivation_lineno = lineno;
-              emitExpression(LsysContext::DerivationLengthVariable + " = " + std::string(argument), original);
-              break;
-          case syntax::Directive::MaximumDepth:
-              if (!directive.hasColon) LsysParserSyntaxError("Cannot find ':' after maximum depth");
-              if (syntax::trim(argument).empty()) LsysParserSyntaxError("Cannot find value for maximum depth");
-              if (mode == 1) {
-                  decomposition_max_depth_lineno = lineno;
-                  emitExpression(LsysContext::DecompositionMaxDepthVariable + " = " + std::string(argument), original);
-              } else {
-                  homomorphism_max_depth_lineno = lineno;
-                  emitExpression(LsysContext::HomomorphismMaxDepthVariable + " = " + std::string(argument), original);
-              }
-              break;
-          case syntax::Directive::Production:
-          case syntax::Directive::Decomposition:
-          case syntax::Directive::Interpretation:
-          case syntax::Directive::Homomorphism:
-              if (!directive.hasColon) LsysParserWarning("Colon missing.");
-              mode = directive.kind == syntax::Directive::Production ? 0
-                   : directive.kind == syntax::Directive::Decomposition ? 1 : 2;
-              appendPythonComment(code, original);
-              break;
           case syntax::Directive::EndLsystem:
-              if (mode == -1) LsysParserSyntaxError("endlsystem found before production statement.");
-              mode = -1;
               appendPythonComment(code, original);
               break;
           case syntax::Directive::Undeclare: {
@@ -785,7 +774,6 @@ Lsystem::set( const std::string&   _rules , std::string * pycode,
           }
           case syntax::Directive::None:
               LsysParserWarning("a python function is declared inside production section. Switching to python mode.");
-              mode = -1;
               code += translatePythonHost(rules, layout, span);
               break;
           default:
@@ -825,47 +813,26 @@ Lsystem::set( const std::string&   _rules , std::string * pycode,
            __context.reset_nproduction();
       }
   }
-  if (__context.hasObject(LsysContext::DerivationLengthVariable)){
-      try
-      { derivationLength_ = extract<int>(__context.getObject(LsysContext::DerivationLengthVariable)); }
-      catch(error_already_set const &)
-      { 
+  for (auto& target : numericTargets) {
+      if (!__context.hasObject(target.variable)) continue;
+      const auto object = __context.getObject(target.variable);
+      int value = -1;
+      try {
+          value = extract<int>(object)();
+      } catch (const error_already_set&) {
           PyErr_Clear();
-          extract<float> t(__context.getObject(LsysContext::DerivationLengthVariable)); 
-          if (t.check()) {
-              derivationLength_ = (int)t();
-              LsysWarning("Floating point value is given for derivation Length. Rounding.",filename,max_derivation_lineno); 
+          const auto real = extract<float>(object);
+          if (real.check()) {
+              const double number = real();
+              if (number >= 0 && number <= std::numeric_limits<int>::max()) {
+                  value = static_cast<int>(number);
+                  LsysWarning(std::string("Floating point value is given for ") + target.description + ". Rounding.",
+                              filename, target.line);
+              }
           }
-          else LsysError("Derivation Length has an invalid value.",filename,max_derivation_lineno); 
       }
-  }
-  if (__context.hasObject(LsysContext::DecompositionMaxDepthVariable)){
-      try
-      { decompositionDepth_ = extract<int>(__context.getObject(LsysContext::DecompositionMaxDepthVariable)); }
-      catch(error_already_set const &)
-      { 
-          PyErr_Clear();
-          extract<float> t(__context.getObject(LsysContext::DecompositionMaxDepthVariable)); 
-          if (t.check()) {
-              decompositionDepth_ = (int)t();
-              LsysWarning("Floating point value is given for decomposition maximum length. Rounding.",filename,decomposition_max_depth_lineno); 
-          }
-          else LsysError("Decomposition maximum length has an invalid value.",filename,decomposition_max_depth_lineno); 
-      }
-  }
-  if (__context.hasObject(LsysContext::HomomorphismMaxDepthVariable)){
-      try
-      { interpretationDepth_ = extract<int>(__context.getObject(LsysContext::HomomorphismMaxDepthVariable)); }
-      catch(error_already_set const &)
-      { 
-          PyErr_Clear();
-          extract<float> t(__context.getObject(LsysContext::HomomorphismMaxDepthVariable)); 
-          if (t.check()) {
-              interpretationDepth_ = (int)t();
-              LsysWarning("Floating point value is given for homomorphism maximum length. Rounding.",filename,homomorphism_max_depth_lineno); 
-          }
-          else LsysError("Homomorphism maximum length has an invalid value.",filename,homomorphism_max_depth_lineno); 
-      }
+      if (value < 0) LsysError(std::string(target.description) + " has an invalid value.", filename, target.line);
+      target.value = static_cast<std::size_t>(value);
   }
   __context.check_init_functions();
 

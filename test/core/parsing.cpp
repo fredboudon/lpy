@@ -34,8 +34,8 @@ int after = 3;
     assert(std::get<syntax::HostCodeNode>(nodes[2]).source.text(source) == "int increment = 1;\n");
     assert(std::get<syntax::ModuleNode>(nodes[3]).declarations.front().alias == "Branch");
     assert(std::get<syntax::DirectiveNode>(nodes[4]).argument.text(source) == "Tip(2)");
-    assert(std::get<syntax::DirectiveNode>(nodes[5]).kind == syntax::Directive::DerivationLength);
-    assert(std::get<syntax::DirectiveNode>(nodes[6]).kind == syntax::Directive::Production);
+    assert(std::get<syntax::NumericDirectiveNode>(nodes[5]).setting == syntax::NumericSetting::DerivationLength);
+    assert(std::get<syntax::SectionNode>(nodes[6]).kind == syntax::RuleSection::Production);
     const auto& rule = std::get<syntax::RuleNode>(nodes[7]);
     assert(rule.header.text(source) == "Tip(value)");
     assert(rule.body.text(source) == "\n    produce Branch(value + increment)\n");
@@ -242,5 +242,19 @@ if InLeftContext(A(left), captured) and InRightContext(B(right)):
         assert(std::get<syntax::RuleNode>(nodes.at(4)).group == 1);
         assert(std::holds_alternative<syntax::EndGroupNode>(nodes.at(5)));
         assert(!std::get<syntax::RuleNode>(nodes.at(6)).group);
+    }
+
+    const std::string decomposition = "production:\nA:\n    produce B\n"
+                                      "decomposition:\nmaximum depth: 1 + 1\nB:\n    produce C\n";
+    for (const auto host : {syntax::HostSyntax::Indented, syntax::HostSyntax::Braced}) {
+        syntax::ParseOptions options;
+        options.host = host;
+        const auto nodes = syntax::Parser(decomposition, decomposition).parse(options).nodes;
+        assert(std::get<syntax::RuleNode>(nodes.at(1)).section == syntax::RuleSection::Production);
+        assert(std::get<syntax::SectionNode>(nodes.at(2)).kind == syntax::RuleSection::Decomposition);
+        const auto& depth = std::get<syntax::NumericDirectiveNode>(nodes.at(3));
+        assert(depth.setting == syntax::NumericSetting::DecompositionDepth);
+        assert(syntax::trim(depth.expression.text(decomposition)) == "1 + 1" && depth.expression.line == 5);
+        assert(std::get<syntax::RuleNode>(nodes.at(4)).section == syntax::RuleSection::Decomposition);
     }
 }

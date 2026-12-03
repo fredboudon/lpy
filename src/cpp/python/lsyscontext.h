@@ -31,11 +31,11 @@
 #ifndef __LSYSCONTEXT_H__
 #define __LSYSCONTEXT_H__
 
-#include "../axialtree.h"
+#include "axialtree.h"
 #include "../core/lsyscontext.h"
-#include "../lsysoptions.h"
-#include "../paramproduction.h"
-#include "../lstringmatcher.h"
+#include "lsysoptions.h"
+#include "paramproduction.h"
+#include "lstringmatcher.h"
 #include <plantgl/algo/modelling/pglturtle.h>
 #include <plantgl/tool/util_hashset.h>
 #include <QtCore/QReadWriteLock>

@@ -2,7 +2,7 @@
 #pragma once
 
 #include "moduleclass.h"
-#include "../global.h"
+#include "global.h"
 
 LPY_BEGIN_NAMESPACE
 namespace core {

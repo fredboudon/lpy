@@ -358,7 +358,7 @@ SourceRule readRule(Text source, Text layout, const syntax::RuleNode& node,
         throw std::runtime_error("expected an indented C++ rule body after ':'");
     auto code = lowerCppBody(source, layout, node.code, line, model);
     return {std::move(patterns), std::move(captures), {node.code.source.line, std::move(code)},
-            node.filter, node.group};
+            node.filter, node.group, node.section};
 }
 
 } // namespace
@@ -404,8 +404,13 @@ SourceModel readModel(const std::string& filename)
             } else if (std::holds_alternative<syntax::EndGroupNode>(node)) {
                 // The AST has already attached the active group to subsequent rules.
                 continue;
+            } else if (const auto* section = std::get_if<syntax::SectionNode>(&node)) {
+                if (section->kind == syntax::RuleSection::Interpretation)
+                    throw std::runtime_error("unsupported directive in .lcpp");
+            } else if (const auto* numeric = std::get_if<syntax::NumericDirectiveNode>(&node)) {
+                model.numericDirectives.push_back({numeric->setting,
+                    {numeric->expression.line, std::string(numeric->expression.text(source))}});
             } else if (const auto* directive = std::get_if<syntax::DirectiveNode>(&node)) {
-                const auto argument = directive->argument.text(layout);
                 switch (directive->kind) {
                 case syntax::Directive::Axiom: {
                     if (axiomSeen) throw std::runtime_error("duplicate Axiom directive");
@@ -419,14 +424,6 @@ SourceModel readModel(const std::string& filename)
                     }
                     break;
                 }
-                case syntax::Directive::DerivationLength: {
-                    if (argument.empty()) throw std::runtime_error("expected a nonnegative derivation length");
-                    const auto parsed = std::from_chars(argument.begin(), argument.end(), model.iterations);
-                    if (parsed.ec != std::errc{} || parsed.ptr != argument.end())
-                        throw std::runtime_error("expected a nonnegative derivation length");
-                    break;
-                }
-                case syntax::Directive::Production:
                 case syntax::Directive::EndLsystem:
                     break;
                 default:
@@ -437,7 +434,7 @@ SourceModel readModel(const std::string& filename)
             }
         }
         if (!axiomSeen) throw std::runtime_error("missing Axiom directive");
-        if (model.rules.empty()) throw std::runtime_error("expected at least one production rule");
+        if (model.rules.empty()) throw std::runtime_error("expected at least one rule");
         for (auto& block : model.declarations) {
             line = block.firstLine;
             const auto hostLayout = cppLayout(block.code);

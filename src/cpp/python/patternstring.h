@@ -31,7 +31,7 @@
 #ifndef __pattern_lstring_h__
 #define __pattern_lstring_h__
 
-#include "../abstractlstring.h"
+#include "abstractlstring.h"
 #include "../core/patternstring.h"
 #include "patternmodule.h"
 #include <queue>
