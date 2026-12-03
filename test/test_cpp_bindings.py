@@ -342,3 +342,33 @@ endlsystem
     assert [(module.name, module.args) for module in result] == [
         ("A", [3]), ("B", [4]),
     ]
+
+
+@pytest.mark.parametrize("loader, suffix", [(lpy.Lsystem, ".lpy"), (LsystemCpp, ".lcpp")])
+def test_nproduce_accumulates_and_continues_in_both_backends(tmp_path, loader, suffix):
+    model = tmp_path / ("nonterminal-production" + suffix)
+    model.write_text("""\
+Axiom: A(2) X Y Z
+derivation length: 1
+production:
+A(x):
+    nproduce (
+        B(x + 1) C(x * 2)
+    )
+    nproduce D(x)
+    produce E(x - 1)
+    nproduce G
+X:
+    nproduce F
+Y:
+    nproduce
+Z:
+    nproduce H
+    produce
+endlsystem
+""")
+    system = loader(str(model))
+    result = system.derive()
+    assert [(module.name, module.args) for module in result] == [
+        ("B", [3]), ("C", [4]), ("D", [2]), ("E", [1]), ("F", []), ("H", []), ("", []),
+    ]

@@ -51,9 +51,6 @@ struct RuleHeader {
 
 LPY_API RuleHeader splitRule(std::string_view source);
 
-inline constexpr std::string_view Produce = "produce";
-inline constexpr std::string_view Nproduce = "nproduce";
-
 struct ModuleArguments {
     std::size_t close;
     std::size_t lastComma;
@@ -86,9 +83,10 @@ ModuleArguments readModuleArguments(std::string_view source, std::size_t open, S
     return {source.size(), lastComma};
 }
 
-enum class ProduceTerminator { Newline, SemicolonOrNewline };
+enum class ProductionCommand { Produce, Nproduce };
+enum class ProductionTerminator { Newline, SemicolonOrNewline };
 
-struct TranslatedProduce {
+struct TranslatedProduction {
     std::string code;
     std::size_t end;
 };
@@ -98,17 +96,20 @@ LPY_API std::size_t skipHorizontalSpace(std::string_view source, std::size_t pos
 // readModule advances past one module and returns the data needed by emit.
 // skipComment returns its end, or its input offset for ordinary source.
 template<class ReadModule, class SkipComment, class Emit>
-std::optional<TranslatedProduce> translateProduce(
-    std::string_view layout, std::size_t start, ProduceTerminator terminator,
+std::optional<TranslatedProduction> translateProduction(
+    std::string_view layout, std::size_t start, ProductionTerminator terminator,
     ReadModule readModule, SkipComment skipComment, Emit emit)
 {
-    if (matchKeyword(layout, start, Produce).empty()) return std::nullopt;
-    const auto afterKeyword = start + Produce.size();
+    if (start >= layout.size()) return std::nullopt;
+    const auto command = layout[start] == 'n' ? ProductionCommand::Nproduce : ProductionCommand::Produce;
+    const std::string_view keyword = command == ProductionCommand::Nproduce ? "nproduce" : "produce";
+    if (matchKeyword(layout, start, keyword).empty()) return std::nullopt;
+    const auto afterKeyword = start + keyword.size();
     if ((start && layout[start - 1] == '_') ||
         (afterKeyword < layout.size() && layout[afterKeyword] == '_')) return std::nullopt;
     auto cursor = skipHorizontalSpace(layout, afterKeyword, layout.size());
     const bool wrapped = cursor < layout.size() && layout[cursor] == '(';
-    const bool semicolon = terminator == ProduceTerminator::SemicolonOrNewline;
+    const bool semicolon = terminator == ProductionTerminator::SemicolonOrNewline;
     if (semicolon && !wrapped && cursor == afterKeyword && cursor < layout.size() &&
         layout[cursor] != '\n' && layout[cursor] != ';') return std::nullopt;
     const char delimiter = wrapped ? ')' : '\n';
@@ -133,7 +134,8 @@ std::optional<TranslatedProduce> translateProduce(
 
     const auto lines = std::count(layout.begin() + firstModule, layout.begin() + cursor, '\n');
     if (wrapped) {
-        if (cursor == layout.size()) throw std::runtime_error("missing ')' at the end of produce");
+        if (cursor == layout.size())
+            throw std::runtime_error("missing ')' at the end of " + std::string(keyword));
         lastModuleEnd = ++cursor;
     }
     if (semicolon) {
@@ -141,9 +143,9 @@ std::optional<TranslatedProduce> translateProduce(
         cursor = skipHorizontalSpace(layout, cursor, end);
         if (cursor < end && layout[cursor] == ';') lastModuleEnd = ++cursor;
         if (skipHorizontalSpace(layout, cursor, end) != end)
-            throw std::runtime_error("expected end of line after produce");
+            throw std::runtime_error("expected end of line after " + std::string(keyword));
     }
-    return TranslatedProduce{emit(modules, lines), semicolon ? lastModuleEnd : cursor};
+    return TranslatedProduction{emit(command, modules, lines), semicolon ? lastModuleEnd : cursor};
 }
 
 } // namespace core::syntax

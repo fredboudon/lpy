@@ -165,16 +165,20 @@ std::string translateBody(Text source, Text layout, std::size_t& line)
     for (std::size_t start = 0; start < layout.size();) {
         auto end = syntax::lineEnd(layout, start);
         const auto first = syntax::skipHorizontalSpace(layout, start, end);
-        const auto production = syntax::translateProduce(
-            layout, first, syntax::ProduceTerminator::SemicolonOrNewline,
+        const auto production = syntax::translateProduction(
+            layout, first, syntax::ProductionTerminator::SemicolonOrNewline,
             [&](std::size_t& pos) { return readModule(source, layout, pos); },
             [](std::size_t pos, char) { return pos; },
-            [](const std::vector<ModuleToken>& modules, std::size_t sourceLines) {
+            [](syntax::ProductionCommand command, const std::vector<ModuleToken>& modules,
+               std::size_t sourceLines) {
+                const bool terminal = command == syntax::ProductionCommand::Produce;
                 std::ostringstream code;
-                code << "do { lpy_produce(); ";
+                code << "do { ";
+                if (modules.empty()) code << (terminal ? "lpy_produce(); " : "lpy_produce(\"\"); ");
                 for (const auto& module : modules)
                     code << "lpy_produce(" << std::quoted(module.name) << ", {" << module.arguments << "}); ";
-                code << "return; } while (false);";
+                if (terminal) code << "return; ";
+                code << "} while (false);";
                 auto result = code.str();
                 const auto generatedLines = static_cast<std::size_t>(std::count(result.begin(), result.end(), '\n'));
                 if (generatedLines < sourceLines) result.append(sourceLines - generatedLines, '\n');

@@ -50,7 +50,12 @@ struct Producer {
     Emit emit;
     bool applied = false;
 
-    void operator()() { applied = true; }
+    void operator()() {
+        // A terminal empty production by itself consumes the predecessor.
+        // After nproduce it appends the same empty module as Python.
+        if (applied) (*this)("");
+        else applied = true;
+    }
     void operator()(std::string_view name, std::initializer_list<double> arguments = {}) {
         applied = true;
         emit(output, name.data(), name.size(), arguments.begin(), arguments.size());
@@ -157,8 +162,7 @@ void emitModule(void* output, const char* name, std::size_t length,
     auto& production = *static_cast<Production*>(output);
     if (production.error) return;
     try {
-        if (!length) throw std::invalid_argument("produce needs a nonempty module name");
-        MatchModule module(std::string(name, length));
+        MatchModule module(length ? std::string(name, length) : std::string{});
         for (std::size_t index = 0; index < count; ++index) module.append(values[index]);
         production.modules.push_back(std::move(module));
     } catch (...) {

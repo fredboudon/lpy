@@ -291,14 +291,14 @@ static std::size_t skipLstringComment(std::string_view source, std::size_t pos, 
     return std::min(syntax::lineEnd(source, pos), std::min(source.find(delimiter, pos + 1), source.size()));
 }
 
-static std::optional<syntax::TranslatedProduce> translatePythonProduce(
+static std::optional<syntax::TranslatedProduction> translatePythonProduction(
     SourceIterator begin, SourceIterator pos, SourceIterator end, int lineno)
 {
-    if (*pos != 'p') return std::nullopt;
+    if (*pos != 'p' && *pos != 'n') return std::nullopt;
     const std::string_view source(&*begin, end - begin);
     try {
-        return syntax::translateProduce(
-            source, pos - begin, syntax::ProduceTerminator::Newline,
+        return syntax::translateProduction(
+            source, pos - begin, syntax::ProductionTerminator::Newline,
             [&](std::size_t& offset) {
                 auto modulePos = begin + offset;
                 if (*modulePos == '(' || *modulePos == ')')
@@ -308,8 +308,9 @@ static std::optional<syntax::TranslatedProduce> translatePythonProduce(
                 return module;
             },
             [&](std::size_t offset, char delimiter) { return skipLstringComment(source, offset, delimiter, lineno); },
-            [](const std::vector<ParsedModule>& modules, std::size_t lines) {
-                return "return pproduce" + emitParametricProduction(modules, lines);
+            [](syntax::ProductionCommand command, const std::vector<ParsedModule>& modules, std::size_t lines) {
+                const auto prefix = command == syntax::ProductionCommand::Produce ? "return pproduce" : "pproduce";
+                return prefix + emitParametricProduction(modules, lines);
             });
     } catch (const std::runtime_error& error) {
         LsysSyntaxError(error.what(), "", lineno);
@@ -506,23 +507,6 @@ Lsystem::set( const std::string&   _rules , std::string * pycode,
  		  }
           else {if(_it!=endpycode)++_it; toendlineA(_it,endpycode); }
 		  break;
-		case 'n':
-		  _it2 = _it;
-          if(has_keyword_pattern(_it,begcode,endpycode,syntax::Nproduce)){
-    		code += std::string(beg,_it2);
-			code += "pproduce";
-		    while(_it != endpycode && (*_it == ' ' || *_it == '\t') )++_it;
-		    char endproduction = '\n';
-			if(*_it == '(') { endproduction = ')'; ++_it; }
-			if(_it!=endpycode){
-			  code += LpyParsing::lstring2pyparam(_it,endpycode,endproduction,lineno);
-			  if (endproduction == ')') ++_it;
-			}
-			beg = _it;
-			toendlineA(_it,endpycode);
-		  }
-          else {if(_it!=endpycode)++_it; toendlineA(_it,endpycode); }
-		  break;
 		case 'm':
 		  _it2 = _it;
           if(has_directive(_it,begcode,endpycode,syntax::Directive::Module)){
@@ -647,6 +631,7 @@ Lsystem::set( const std::string&   _rules , std::string * pycode,
 		  }
           else {if(_it!=endpycode)++_it; toendlineA(_it,endpycode); }
 		  break;
+		case 'n':
 		case 'p':
 		  _it2 = _it;
 		  if(has_directive(_it,begcode,endpycode,syntax::Directive::Production)){
@@ -663,7 +648,7 @@ Lsystem::set( const std::string&   _rules , std::string * pycode,
 				mode = 0;
 			// }
 		  }
-		  else if(const auto production = translatePythonProduce(begcode, _it, endpycode, lineno)){
+		  else if(const auto production = translatePythonProduction(begcode, _it, endpycode, lineno)){
             code += std::string(beg, _it2);
             code += production->code;
             const auto end = begcode + production->end;
@@ -1208,7 +1193,7 @@ LsysRule::getCoreCode() {
 	  }
 	  else _it++;
 	}
-	else if (const auto production = translatePythonProduce(_beg, _it, _end, lineno == -1 ? lineno : lineno + llineno)) {
+	else if (const auto production = translatePythonProduction(_beg, _it, _end, lineno == -1 ? lineno : lineno + llineno)) {
         definition.insert(definition.end(), _lastit, _cit);
         definition += production->code;
         const auto end = _beg + production->end;
@@ -1230,20 +1215,6 @@ LsysRule::getCoreCode() {
       }
       else _it++;
     }
-	else if(*_it == 'n' && std::distance<std::string::const_iterator>(_it,_end)> 8){
-	  if(std::string(_it,_it+8) == "nproduce"){
-		definition.insert(definition.end(),_lastit,_it);
-		_it += 8;
-		while(_it != _end && (*_it == ' ' || *_it == '\t') )++_it;
-		char endproduction = '\n';
-		if(*_it == '(') { endproduction = ')'; ++_it; }
-		definition += "pproduce";
-		definition += LpyParsing::lstring2pyparam(_it,_end,endproduction,lineno==-1?lineno:lineno+llineno);
-		if (endproduction == ')') ++_it;
-		_lastit = _it;
-	  }
-	  else _it++;
-	}
     else if (has_keyword_pattern(_it,_beg,_end,"InLeftContext") || has_keyword_pattern(_it,_beg,_end,"InRightContext")){
 		definition.insert(definition.end(),_lastit,_cit);
 		while(_it != _end && (*_it == ' ' || *_it == '\t') )++_it;
