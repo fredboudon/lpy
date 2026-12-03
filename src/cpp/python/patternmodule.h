@@ -84,6 +84,7 @@ class LPY_API PatternModule : public core::PatternModule<AbstractParamModule<Lsy
 public:
 
   PatternModule();
+  explicit PatternModule(size_t classid);
   PatternModule(const std::string& name, int lineno = -1);
   PatternModule(size_t classid, const std::string& args, int lineno = -1);
 

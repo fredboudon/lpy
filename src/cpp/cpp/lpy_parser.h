@@ -3,7 +3,7 @@
 
 #include "matching.h"
 #include "../core/lsysrule.h"
-#include "../core/parsing/syntax_tree.h"
+#include "../core/parsing/pattern.h"
 
 LPY_BEGIN_NAMESPACE
 namespace cpp::detail {
@@ -19,11 +19,22 @@ struct SourceModule {
     std::vector<Arg> arguments;
 };
 
-using SourcePattern = std::vector<SourceModule<PatternArgument>>;
+struct SourcePatternModule;
+using SourcePattern = std::vector<SourcePatternModule>;
+
+struct SourcePatternModule {
+    std::string name;
+    std::vector<std::variant<PatternArgument, SourcePattern>> arguments;
+};
+
+struct SourceCapture {
+    std::string name;
+    bool structured;
+};
 
 struct SourceRule {
     core::RulePatterns<SourcePattern> patterns;
-    std::vector<std::string> captures;
+    std::vector<SourceCapture> captures;
     SourceBlock body;
 };
 

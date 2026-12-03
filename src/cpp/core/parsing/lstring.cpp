@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #include "lstring.h"
-#include <cctype>
+#include "lexical.h"
 
 LPY_BEGIN_NAMESPACE
 namespace core::syntax {
@@ -49,7 +49,7 @@ LstringModule parseModule(Cursor& cursor, std::string_view source, const Lstring
         case ModuleForm::Variable: {
             auto end = open;
             while (end < spelling.size() &&
-                   (spelling[end] == '_' || std::isalnum(static_cast<unsigned char>(spelling[end])))) ++end;
+                   isIdentifierPart(spelling[end])) ++end;
             module.shorthand = SourceSpan{open, end, cursor.line};
             cursor.advance(end);
             break;

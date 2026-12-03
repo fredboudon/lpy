@@ -48,14 +48,8 @@ PatternString::PatternString(const PatternString& s) : PatternBase(s) {  IncTrac
 
 
 
-PatternString::PatternString(const std::string& s, int lineno) : PatternBase() {
-  IncTracker(PatternString)
-  std::vector<std::pair<size_t,std::string> > parsedstring = LpyParsing::parselstring(s,lineno);
-  reserve(parsedstring.size());
-  for(std::vector<std::pair<size_t,std::string> >::const_iterator it = parsedstring.begin();
-	  it != parsedstring.end(); ++it){
-		append(PatternModule(it->first,it->second,lineno));
-  }
+PatternString::PatternString(const std::string& s, int lineno) : PatternBase(LpyParsing::parsePattern(s, lineno)) {
+    IncTracker(PatternString)
 }
 
 std::vector<std::string> PatternString::getVarNames() const

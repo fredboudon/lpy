@@ -2,7 +2,7 @@
 #include "lpy_parser.h"
 #include <algorithm>
 #include <array>
-#include <cctype>
+#include "lexical.h"
 
 LPY_BEGIN_NAMESPACE
 namespace core::syntax {
@@ -12,14 +12,13 @@ constexpr std::array<std::string_view, 16> keywords{
     "group", "endgroup", "endlsystem", "consider", "ignore", "module", "undeclare", "lpyimport"
 };
 
-bool alnum(char ch) { return std::isalnum(static_cast<unsigned char>(ch)); }
 }
 
 std::string_view matchKeyword(std::string_view source, std::size_t position, std::string_view word)
 {
     if (position >= source.size() || word.empty() || source.substr(position, word.size()) != word) return {};
     const auto end = position + word.size();
-    if ((position && alnum(source[position - 1])) || (end < source.size() && alnum(source[end]))) return {};
+    if ((position && isAlphanumeric(source[position - 1])) || (end < source.size() && isAlphanumeric(source[end]))) return {};
     return word;
 }
 
@@ -62,7 +61,6 @@ ModuleDeclarations parseModuleDeclarations(std::string_view source, char delimit
         return pos == source.size() || source[pos] == delimiter || source[pos] == '\n' ||
                source[pos] == ':' || source[pos] == '#';
     };
-    const auto identifierCharacter = [](char ch) { return alnum(ch) || ch == '_'; };
     std::vector<ModuleDeclaration> modules;
     std::size_t pos = 0;
     while (true) {
@@ -81,7 +79,7 @@ ModuleDeclarations parseModuleDeclarations(std::string_view source, char delimit
         if (!atEnd(pos) && source[pos] == '=') {
             const auto target = skipHorizontalSpace(source, pos + 1, source.size());
             pos = target;
-            while (pos < source.size() && identifierCharacter(source[pos])) ++pos;
+            while (pos < source.size() && isIdentifierPart(source[pos])) ++pos;
             if (pos == target) throw std::runtime_error("Expected a module name after '='");
             module.alias = source.substr(target, pos - target);
         } else if (!atEnd(pos) && source[pos] == '(') {
@@ -100,9 +98,7 @@ ModuleDeclarations parseModuleDeclarations(std::string_view source, char delimit
                         identifier.remove_prefix(identifier.substr(0, 2) == "**" ? 2 : 1);
                         identifier = trim(identifier);
                     }
-                    if (identifier.empty() ||
-                        !(std::isalpha(static_cast<unsigned char>(identifier.front())) || identifier.front() == '_') ||
-                        !std::all_of(identifier.begin() + 1, identifier.end(), identifierCharacter))
+                    if (!isIdentifier(identifier))
                         throw std::invalid_argument("Invalid parameter name '" + std::string(parameter) + "'");
                     module.parameters.emplace_back(parameter);
                 }
@@ -182,7 +178,7 @@ ParsedModuleMetadata parseModuleMetadata(std::string_view source, std::string_vi
     do {
         pos = skipHorizontalSpace(layout, pos + 1, layout.size());
         const auto start = pos;
-        while (pos < layout.size() && layout[pos] != delimiter && (alnum(layout[pos]) || layout[pos] == '_')) ++pos;
+        while (pos < layout.size() && layout[pos] != delimiter && isIdentifierPart(layout[pos])) ++pos;
         const auto key = layout.substr(start, pos - start);
         pos = skipHorizontalSpace(layout, pos, layout.size());
         if (key.empty() || pos == layout.size() || layout[pos] != '=')

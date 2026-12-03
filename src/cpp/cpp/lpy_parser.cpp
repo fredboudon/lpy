@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #include "lpy_parser.h"
-#include "../core/parsing/lstring.h"
+#include "../core/parsing/lexical.h"
 
 #include <algorithm>
 #include <charconv>
@@ -18,20 +18,6 @@ namespace {
 using Text = std::string_view;
 namespace syntax = core::syntax;
 using syntax::trim;
-
-bool letter(char ch)
-{
-    return (ch >= 'A' && ch <= 'Z') || (ch >= 'a' && ch <= 'z');
-}
-
-bool digit(char ch) { return ch >= '0' && ch <= '9'; }
-bool identifierPart(char ch) { return letter(ch) || digit(ch) || ch == '_'; }
-
-bool identifier(Text text)
-{
-    return !text.empty() && (letter(text.front()) || text.front() == '_') &&
-           std::all_of(text.begin() + 1, text.end(), identifierPart);
-}
 
 std::size_t quoteEnd(Text source, std::size_t start)
 {
@@ -87,11 +73,11 @@ std::string cppLayout(Text source)
             end = rawStringEnd(source, pos);
         } else if (source[pos] == '"' || source[pos] == '\'') {
             end = quoteEnd(source, pos);
-        } else if (digit(source[pos]) && (!pos || !identifierPart(source[pos - 1]))) {
+        } else if (syntax::isDigit(source[pos]) && (!pos || !syntax::isIdentifierPart(source[pos - 1]))) {
             // Skip numeric tokens so a digit separator cannot open a character literal.
             ++pos;
-            while (pos < source.size() && (identifierPart(source[pos]) || source[pos] == '.' ||
-                   (source[pos] == '\'' && pos + 1 < source.size() && identifierPart(source[pos + 1]))))
+            while (pos < source.size() && (syntax::isIdentifierPart(source[pos]) || source[pos] == '.' ||
+                   (source[pos] == '\'' && pos + 1 < source.size() && syntax::isIdentifierPart(source[pos + 1]))))
                 ++pos;
             continue;
         }
@@ -105,9 +91,9 @@ std::string cppLayout(Text source)
     return layout;
 }
 
-syntax::LstringNode parseCppLstring(Text source, Text layout, syntax::SourceSpan span, const SourceModel& model)
+syntax::ModuleResolver cppModuleResolver(Text layout, const SourceModel& model)
 {
-    return syntax::parseLstring(source, layout, span, {}, [&](syntax::SourceSpan name) {
+    return [layout, &model](syntax::SourceSpan name) {
         const auto token = name.text(layout);
         std::size_t length = 0;
         core::ModuleClassTable::get().findPrefix(token.begin(), token.end(), length);
@@ -117,9 +103,26 @@ syntax::LstringNode parseCppLstring(Text source, Text layout, syntax::SourceSpan
                     length = module.name.size();
             }
         }
-        if (!length && !token.empty() && letter(token.front())) length = 1;
+        if (!length && !token.empty() && syntax::isLetter(token.front())) length = 1;
         return syntax::ModuleName{length};
-    });
+    };
+}
+
+syntax::LstringNode parseCppLstring(Text source, Text layout, syntax::SourceSpan span, const SourceModel& model)
+{
+    return syntax::parseLstring(source, layout, span, {}, cppModuleResolver(layout, model));
+}
+
+core::ModuleKind patternKind(Text name, const SourceModel& model)
+{
+    // Resolve file-local aliases in reverse declaration order, before publishing them.
+    for (auto line = model.moduleLines.rbegin(); line != model.moduleLines.rend(); ++line) {
+        for (auto module = line->declarations.rbegin(); module != line->declarations.rend(); ++module) {
+            if (module->alias && name == module->name) name = *module->alias;
+        }
+    }
+    const auto type = core::ModuleClassTable::get().find(std::string(name));
+    return type ? type->kind() : core::ModuleKind::Symbol;
 }
 
 const std::vector<syntax::SourceSpan>& checkedArguments(const syntax::LstringModule& module)
@@ -138,21 +141,66 @@ double number(const std::string& text)
     return value;
 }
 
-SourcePattern readPattern(Text source, Text layout, syntax::SourceSpan span, const SourceModel& model)
+PatternArgument repetitionBound(Text text)
 {
-    const auto lstring = parseCppLstring(source, layout, span, model);
+    std::uint64_t value = 0;
+    const auto result = std::from_chars(text.data(), text.data() + text.size(), value);
+    if (result.ec != std::errc{} || result.ptr != text.data() + text.size())
+        throw std::runtime_error("expected a nonnegative integer repetition bound, got '" + std::string(text) + "'");
+    return PatternArgument::literal(value);
+}
+
+SourcePattern lowerCppPattern(const syntax::PatternNode& node, Text source)
+{
     SourcePattern pattern;
-    for (const auto& token : lstring.modules) {
-        SourceModule<PatternArgument> module{std::string(token.name.text(source)), {}};
-        for (const auto& span : checkedArguments(token)) {
-            const auto argument = span.text(source);
-            if (argument == "_") module.arguments.push_back(PatternArgument::capture("-"));
-            else if (identifier(argument)) module.arguments.push_back(PatternArgument::capture(std::string(argument)));
-            else module.arguments.push_back(PatternArgument::literal(number(std::string(argument))));
+    pattern.reserve(node.terms.size());
+    for (const auto& term : node.terms) {
+        SourcePatternModule module{std::string(term.module.name.text(source)), {}};
+        const auto& arguments = checkedArguments(term.module);
+        if (const auto* alternative = std::get_if<syntax::AlternativeNode>(&term.expression)) {
+            for (const auto& choice : alternative->choices)
+                module.arguments.emplace_back(lowerCppPattern(choice, source));
+        } else if (const auto* repetition = std::get_if<syntax::RepetitionNode>(&term.expression)) {
+            module.arguments.emplace_back(lowerCppPattern(repetition->pattern, source));
+            for (const auto& bound : {repetition->minimum, repetition->maximum}) {
+                if (bound) module.arguments.emplace_back(repetitionBound(bound->text(source)));
+            }
+        } else {
+            for (const auto& span : arguments) {
+                const auto argument = span.text(source);
+                if (argument == "_") module.arguments.emplace_back(PatternArgument::capture("-"));
+                else if (syntax::isIdentifier(argument))
+                    module.arguments.emplace_back(PatternArgument::capture(std::string(argument)));
+                else module.arguments.emplace_back(PatternArgument::literal(number(std::string(argument))));
+            }
         }
         pattern.push_back(std::move(module));
     }
     return pattern;
+}
+
+SourcePattern readPattern(Text source, Text layout, syntax::SourceSpan span, const SourceModel& model)
+{
+    const syntax::PatternParser parser(source, layout, {}, cppModuleResolver(layout, model),
+        [&](syntax::SourceSpan name) { return patternKind(name.text(source), model); });
+    return lowerCppPattern(parser.parse(span), source);
+}
+
+void collectCaptures(const SourcePattern& pattern, std::vector<SourceCapture>& captures,
+                     std::set<std::string>& names, bool structured = false)
+{
+    for (const auto& module : pattern) {
+        for (const auto& argument : module.arguments) {
+            if (const auto* nested = std::get_if<SourcePattern>(&argument)) {
+                collectCaptures(*nested, captures, names, true);
+            } else if (const auto& value = std::get<PatternArgument>(argument); value.isNamed()) {
+                const auto name = value.varname();
+                if (name == "lpy_produce" || !names.insert(name).second)
+                    throw std::runtime_error("invalid or duplicate capture name '" + name + "'");
+                captures.push_back({name, structured});
+            }
+        }
+    }
 }
 
 std::string lowerCppBody(Text source, Text layout, const syntax::CodeBody& body,
@@ -230,19 +278,9 @@ SourceRule readRule(Text source, Text layout, const syntax::RuleNode& node,
     const auto& header = node.patterns;
     core::RulePatterns<SourcePattern> patterns{
         read(header.predecessor), read(header.left), read(header.newLeft), read(header.right), read(header.newRight)};
-    std::vector<std::string> captures;
+    std::vector<SourceCapture> captures;
     std::set<std::string> names;
-    for (const auto* pattern : patterns.inSourceOrder()) {
-        for (const auto& module : *pattern) {
-            for (const auto& argument : module.arguments) {
-                if (!argument.isNamed()) continue;
-                const auto& name = argument.getCapture()->varname();
-                if (name == "lpy_produce" || !names.insert(name).second)
-                    throw std::runtime_error("invalid or duplicate capture name '" + name + "'");
-                captures.push_back(name);
-            }
-        }
-    }
+    for (const auto* pattern : patterns.inSourceOrder()) collectCaptures(*pattern, captures, names);
     const auto body = layout.substr(end + 1, node.body.end - end - 1);
     if (body.find_first_not_of(" \t\r\n") == Text::npos)
         throw std::runtime_error("expected an indented C++ rule body after ':'");

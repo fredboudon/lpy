@@ -39,6 +39,9 @@
 
 LPY_BEGIN_NAMESPACE
 
+class PatternString;
+class PatternModule;
+
 /*---------------------------------------------------------------------------*/
 class LPY_API LpyParsing {
 public:
@@ -120,6 +123,8 @@ public:
 
 /*---------------------------------------------------------------------------*/
 	/// Modules and variables parsing
+    static PatternString parsePattern(const std::string& source, int lineno);
+    static void parsePatternExpression(PatternModule& module, const std::string& source, int lineno);
 	static std::vector<std::string> parse_arguments(std::string::const_iterator beg,
 						 						    std::string::const_iterator end);
 

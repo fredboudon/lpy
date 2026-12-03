@@ -787,3 +787,56 @@ def test_rule_header_rejects_both_new_contexts(tmp_path, loader, suffix, error):
     model.write_text("Axiom: B\nproduction:\nA << B >> C:\n    produce D\nendlsystem\n")
     with pytest.raises(error, match="New left and right contexts found"):
         loader(str(model))
+
+
+@pytest.mark.parametrize(
+    "loader, suffix, expression",
+    [
+        (lpy.Lsystem, ".lpy", "10 * (left[0] or 0) + (right[1] or 0)"),
+        (LsystemCpp, ".lcpp", "10 * left[0].value_or(0) + right[1].value_or(0)"),
+    ],
+)
+def test_nested_alternatives_and_repetitions(tmp_path, loader, suffix, expression):
+    model = tmp_path / ("nested-pattern" + suffix)
+    model.write_text(f"""\
+module SharedChoice = or
+module SharedRepeat = x
+Axiom: A(2)B(3)C
+derivation length: 1
+production:
+SharedRepeat(SharedChoice(A(left),B(right)), 2, 3) < C:
+    produce D({expression})
+endlsystem
+""")
+    result = loader(str(model)).derive()
+    assert [(module.name, module.args) for module in result] == [
+        ("A", [2]), ("B", [3]), ("D", [23]),
+    ]
+
+
+@pytest.mark.parametrize("loader, suffix", [(lpy.Lsystem, ".lpy"), (LsystemCpp, ".lcpp")])
+@pytest.mark.parametrize(
+    "pattern, message",
+    [("or(A)", "Not enough parameters in Or module"),
+     ("x()", "No Matching Pattern in RepExp module"),
+     ("x(A, 1, 2, 3)", "Too much parameters in RepExp module")],
+)
+def test_pattern_operator_arity(tmp_path, loader, suffix, pattern, message):
+    model = tmp_path / ("invalid-pattern" + suffix)
+    model.write_text(f"Axiom: A\nproduction:\n{pattern}:\n    produce B\nendlsystem\n")
+    with pytest.raises((ValueError, SyntaxError, RuntimeError), match=message):
+        loader(str(model))
+
+
+@pytest.mark.parametrize(
+    "loader, suffix, body",
+    [
+        (lpy.Lsystem, ".lpy", "    if InLeftContext(all(or(A, B), 2), {}):\n        produce D\n"),
+        (LsystemCpp, ".lcpp", "    if (InLeftContext(all(or(A, B), 2))) {\n        produce D;\n    }\n"),
+    ],
+)
+def test_context_query_reads_nested_patterns(tmp_path, loader, suffix, body):
+    model = tmp_path / ("nested-context-query" + suffix)
+    model.write_text("Axiom: ABC\nproduction:\nC:\n" + body + "endlsystem\n")
+    result = loader(str(model)).derive()
+    assert [module.name for module in result] == ["A", "B", "D"]

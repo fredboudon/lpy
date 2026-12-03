@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
-#include "core/parsing/lstring.h"
+#include "core/parsing/lexical.h"
+#include "core/parsing/pattern.h"
 #include <cassert>
 
 namespace syntax = LPY(core::syntax);
@@ -129,4 +130,25 @@ if InLeftContext(A(left), captured) and InRightContext(B(right)):
     assert(rightRule.patterns.newRight->text(backward) == "C(c)");
     assert(rightRule.patterns.right->text(backward) == "D(d)");
     assert(!rightRule.patterns.newLeft);
+
+    const std::string_view nested = "or(A(a),x(or(B(b),C(c)), 2, 4))";
+    const syntax::PatternParser parser(nested, nested, {},
+        [&](syntax::SourceSpan name) { return syntax::ModuleName{name.text(nested).substr(0, 2) == "or" ? 2u : 1u}; },
+        [&](syntax::SourceSpan name) {
+            if (name.text(nested) == "or") return LPY(core::ModuleKind)::Alternative;
+            if (name.text(nested) == "x") return LPY(core::ModuleKind)::Repetition;
+            return LPY(core::ModuleKind)::Symbol;
+        });
+    const auto pattern = parser.parse({0, nested.size(), 8});
+    const auto& choice = std::get<syntax::AlternativeNode>(pattern.terms.at(0).expression);
+    assert(choice.choices.at(0).source.text(nested) == "A(a)");
+    const auto& repeat = std::get<syntax::RepetitionNode>(choice.choices.at(1).terms.at(0).expression);
+    assert(repeat.minimum->text(nested) == "2" && repeat.minimum->line == 8);
+    assert(repeat.maximum->text(nested) == "4");
+    const auto& inner = std::get<syntax::AlternativeNode>(repeat.pattern.terms.at(0).expression);
+    assert(inner.choices.at(1).terms.at(0).module.name.text(nested) == "C");
+
+    static_assert(syntax::isIdentifier("value_2") && !syntax::isIdentifier("2value"));
+    static_assert(syntax::isVariableName(" **args", true) && !syntax::isVariableName("**args"));
+    static_assert(syntax::isDecimalLiteral("-.25e+3") && !syntax::isDecimalLiteral("1e+"));
 }

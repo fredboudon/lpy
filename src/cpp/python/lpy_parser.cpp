@@ -31,7 +31,8 @@
 #include "lsystem.h"
 #include "matching.h"
 #include "lpy_parser.h"
-#include "../core/parsing/lstring.h"
+#include "../core/parsing/lexical.h"
+#include "../core/parsing/pattern.h"
 #include <plantgl/tool/util_string.h>
 #include <plantgl/python/extract_list.h>
 #include <QtCore/QFileInfo>
@@ -219,23 +220,34 @@ static std::size_t pythonArgumentToken(std::string_view source, std::size_t pos)
     return pos;
 }
 
+static syntax::ModuleResolver pythonModuleResolver(SourceIterator origin, bool production)
+{
+    return [origin, production](syntax::SourceSpan name) {
+        std::size_t length = 0;
+        const auto type = python::parseModuleClass(origin + name.begin, origin + name.end, length);
+        if (!type) return syntax::ModuleName{};
+        auto form = syntax::ModuleForm::Plain;
+        if (type == ModuleClass::GetModule)
+            form = production ? syntax::ModuleForm::Variable : syntax::ModuleForm::Capture;
+        else if (type == ModuleClass::CpfgSurface) form = syntax::ModuleForm::Surface;
+        return syntax::ModuleName{length, form};
+    };
+}
+
+static syntax::LstringComment pythonLstringComment(std::string_view source, int lineno)
+{
+    return [source, lineno](syntax::SourceSpan comment) {
+        checkLstringComment(source, comment.begin, lineno < 0 ? -1 : static_cast<int>(comment.line));
+    };
+}
+
 static syntax::LstringNode readPythonLstring(std::string_view source, syntax::SourceSpan span,
                                             SourceIterator origin, char delimiter, bool production, int lineno)
 {
     try {
-        return syntax::parseLstring(source, source, span, {delimiter, true, pythonArgumentToken}, [&](syntax::SourceSpan name) {
-            std::size_t length = 0;
-            const auto type = python::parseModuleClass(origin + name.begin, origin + name.end, length);
-            if (!type) return syntax::ModuleName{};
-            auto form = syntax::ModuleForm::Plain;
-            if (type == ModuleClass::GetModule)
-                form = production ? syntax::ModuleForm::Variable : syntax::ModuleForm::Capture;
-            else if (type == ModuleClass::CpfgSurface) form = syntax::ModuleForm::Surface;
-            return syntax::ModuleName{length, form};
-        }, [&](syntax::SourceSpan comment) {
-            checkLstringComment(source.substr(0, span.end), comment.begin,
-                               lineno < 0 ? -1 : static_cast<int>(comment.line));
-        });
+        return syntax::parseLstring(source, source, span, {delimiter, true, pythonArgumentToken},
+                                    pythonModuleResolver(origin, production),
+                                    pythonLstringComment(source.substr(0, span.end), lineno));
     } catch (const syntax::ParseError& error) {
         LsysSyntaxError(error.what(), "", lineno < 0 ? -1 : static_cast<int>(error.line));
     }
@@ -298,6 +310,76 @@ static std::vector<ParsedModule> materializePythonLstring(const syntax::LstringN
         modules.push_back(materializePythonModule(module, source, production,
                                                  lineno < 0 ? -1 : static_cast<int>(module.source.line)));
     return modules;
+}
+
+static syntax::PatternParser pythonPatternParser(const std::string& source, int lineno)
+{
+    return {source, source, {'\n', true, pythonArgumentToken}, pythonModuleResolver(source.cbegin(), false),
+            [&source](syntax::SourceSpan name) {
+                return ModuleClassTable::get().getClass(std::string(name.text(source)))->kind();
+            }, pythonLstringComment(source, lineno)};
+}
+
+static PatternString lowerPythonPattern(const syntax::PatternNode& node, std::string_view source, int lineno);
+
+static void lowerPythonPatternExpression(PatternModule& module, const syntax::PatternExpression& expression,
+                                         std::string_view source, int lineno)
+{
+    if (const auto* alternative = std::get_if<syntax::AlternativeNode>(&expression)) {
+        for (const auto& choice : alternative->choices)
+            module.append(LsysVar(boost::python::object(lowerPythonPattern(choice, source, lineno))));
+    } else if (const auto* repetition = std::get_if<syntax::RepetitionNode>(&expression)) {
+        module.append(LsysVar(boost::python::object(lowerPythonPattern(repetition->pattern, source, lineno))));
+        for (const auto& bound : {repetition->minimum, repetition->maximum}) {
+            if (bound) module.append(LsysVar(LsysContext::currentContext()->evaluate(std::string(bound->text(source)))));
+        }
+    }
+}
+
+static PatternString lowerPythonPattern(const syntax::PatternNode& node, std::string_view source, int lineno)
+{
+    PatternString result;
+    result.reserve(node.terms.size());
+    for (const auto& term : node.terms) {
+        const auto line = lineno < 0 ? -1 : static_cast<int>(term.module.source.line);
+        if (std::holds_alternative<std::monostate>(term.expression)) {
+            const auto module = materializePythonModule(term.module, source, false, line);
+            result.append(PatternModule(module.id, module.rawArguments, line));
+        } else {
+            const auto type = ModuleClassTable::get().getClass(std::string(term.module.name.text(source)));
+            PatternModule module(type->getId());
+            lowerPythonPatternExpression(module, term.expression, source, lineno);
+            result.append(module);
+        }
+    }
+    return result;
+}
+
+PatternString LpyParsing::parsePattern(const std::string& source, int lineno)
+{
+    try {
+        const auto line = lineno < 0 ? 1u : static_cast<std::size_t>(lineno);
+        return lowerPythonPattern(pythonPatternParser(source, lineno).parse({0, source.size(), line}), source, lineno);
+    } catch (const syntax::ParseError& error) {
+        const auto line = lineno < 0 ? -1 : static_cast<int>(error.line);
+        if (error.invalidValue) LsysError(error.what(), "", line);
+        else LsysSyntaxError(error.what(), "", line);
+    }
+    return {};
+}
+
+void LpyParsing::parsePatternExpression(PatternModule& module, const std::string& source, int lineno)
+{
+    try {
+        const auto line = lineno < 0 ? 1u : static_cast<std::size_t>(lineno);
+        const auto args = syntax::parseLstringArguments(source, source, {0, source.size(), line}, pythonArgumentToken);
+        const auto node = pythonPatternParser(source, lineno).expression(module.getClass()->kind(), args, line);
+        lowerPythonPatternExpression(module, node, source, lineno);
+    } catch (const syntax::ParseError& error) {
+        const auto line = lineno < 0 ? -1 : static_cast<int>(error.line);
+        if (error.invalidValue) LsysError(error.what(), "", line);
+        else LsysSyntaxError(error.what(), "", line);
+    }
 }
 
 static syntax::CodeBody parsePythonBody(const std::string& source, std::string_view layout,
@@ -1083,24 +1165,10 @@ std::vector<std::string> LpyParsing::parse_arguments(std::string::const_iterator
     return result;
 }
 
-bool LpyParsing::isValidVariableName(std::string::const_iterator beg,
-						 			 std::string::const_iterator end)
+bool LpyParsing::isValidVariableName(std::string::const_iterator beg, std::string::const_iterator end)
 {
-	if (beg == end)return false;
-	while(beg != end && (*beg == ' ' || *beg == '\t'))++beg;
-	if (beg == end)return false;
-	if(*beg == '*' && MatchingEngine::getModuleMatchingMethod() != MatchingEngine::eMSimple){
-		++beg;		
-		if(beg == end)return false;
-		if(*beg == '*') { ++beg; if(beg == end) return false; }
-
-		while(beg != end && (*beg == ' ' || *beg == '\t'))++beg; 
-	}
-	bool b = true;
-	if(beg != end && (isalpha(*beg) || *beg == '_')) ++beg;
-	else return false;
-	while(beg != end && (b = (isalnum(*beg) || *beg == '_')))beg++;
-	return b;
+    return beg != end && syntax::isVariableName(std::string_view(&*beg, end - beg),
+        MatchingEngine::getModuleMatchingMethod() != MatchingEngine::eMSimple);
 }
 
 std::pair<std::string,std::string> LpyParsing::parse_variable(std::string::const_iterator beg,
@@ -1120,9 +1188,9 @@ std::pair<std::string,std::string> LpyParsing::parse_variable(std::string::const
 	if(*it == '*'){ ++it; begfilter = it; }
 	if(it == end) LsysError("Error parsing variable name (2)","",lineno);
 	if(*it == '*'){ ++it; begfilter = it; }
-	if(it != end && (isalpha(*it) || *it == '_'))++it;
+	if(it != end && syntax::isIdentifierStart(*it))++it;
 	else LsysError("Error parsing variable name (2)","",lineno);
-	while(it != end && (isalnum(*it) || *it == '_'))++it;
+	while(it != end && syntax::isIdentifierPart(*it))++it;
 	std::string varname(begname,it);
 	while (it != end && *it == ' ' && *it == '\t')++it;
 	if(it == end) return std::pair<std::string,std::string>(varname,"");
@@ -1137,30 +1205,7 @@ std::pair<std::string,std::string> LpyParsing::parse_variable(std::string::const
 
 /*---------------------------------------------------------------------------*/
 
-bool LpyParsing::isAConstant(std::string::const_iterator beg,
-							 std::string::const_iterator end){    
-	std::string::const_iterator it = beg;
-	while (it != end && *it == ' ' && *it == '\t')++it;
-	bool isd = false;
-	if(*it == '+' || *it == '-' || *it == '.'  || (isd = isdigit(*it))){
-		// look for a number
-		++it;
-		if(it == end) return isd;
-		while(it != end && isdigit(*it))++it;
-		if(it == end) return true;
-		if(*it == '.') ++it;
-		if(it == end) return true;
-		while(it != end && isdigit(*it))++it;
-		if(it == end) return true;
-		if(*it == 'e') ++it;
-		if(it == end) return false;
-		if(*it == '+' || *it == '-') ++it;
-		if(it == end) return false;
-		while(it != end && isdigit(*it))++it;
-		while (it != end && *it == ' ' && *it == '\t')++it;
-		if(it == end) return true;
-		else return false;
-	}
-	else if(std::distance(it,end) > 4 && std::string(it,end) == "None") return true;
-	return false;
+bool LpyParsing::isAConstant(std::string::const_iterator beg, std::string::const_iterator end)
+{
+    return beg != end && syntax::isDecimalLiteral(syntax::trim(std::string_view(&*beg, end - beg)));
 }

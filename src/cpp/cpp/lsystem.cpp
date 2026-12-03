@@ -43,6 +43,7 @@ void writeSource(std::ostream& output, const SourceModel& model)
 #include <string_view>
 #include <type_traits>
 #include <utility>
+#include <variant>
 #include <vector>
 
 #ifdef _WIN32
@@ -76,6 +77,41 @@ struct LpyModule {
 };
 using LpyString = std::vector<LpyModule>;
 using LpyCaptures = std::map<std::string, double>;
+
+struct CaptureView {
+    double number;
+    const CaptureView* items;
+    std::size_t count;
+    int kind; // 0: missing, 1: number, 2: list
+};
+
+class LpyCapture {
+public:
+    explicit LpyCapture(CaptureView view) {
+        if (view.kind == 1) value_ = view.number;
+        if (view.kind == 2) {
+            auto& items = value_.emplace<std::vector<LpyCapture>>();
+            items.reserve(view.count);
+            for (std::size_t i = 0; i < view.count; ++i) items.emplace_back(view.items[i]);
+        }
+    }
+    bool has_value() const { return !std::holds_alternative<std::monostate>(value_); }
+    double value() const {
+        if (const auto* number = std::get_if<double>(&value_)) return *number;
+        throw std::logic_error("Expected a numeric capture");
+    }
+    double value_or(double fallback) const { return has_value() ? value() : fallback; }
+    operator double() const { return value(); }
+    std::size_t size() const { return items().size(); }
+    const LpyCapture& operator[](std::size_t index) const { return items().at(index); }
+
+private:
+    const std::vector<LpyCapture>& items() const {
+        if (const auto* items = std::get_if<std::vector<LpyCapture>>(&value_)) return *items;
+        throw std::logic_error("Expected a repetition capture");
+    }
+    std::variant<std::monostate, double, std::vector<LpyCapture>> value_;
+};
 
 struct QueryScope {
     void* state;
@@ -137,7 +173,7 @@ struct Producer {
     for (std::size_t index = 0; index < model.rules.size(); ++index) {
         const auto& rule = model.rules[index];
         output << "LPY_EXPORT int " << ruleSymbol(index)
-               << "(const double* args, void* output, Emit emit, Query query) noexcept {\n"
+               << "(const CaptureView* args, void* output, Emit emit, Query query) noexcept {\n"
                << "    QueryScope activeQuery(output, query);\n"
                << "    Producer lpy_produce{output, emit};\n"
                << "    [[maybe_unused]] const auto nsproduce = [&](const LpyString& modules) {\n"
@@ -148,14 +184,16 @@ struct Producer {
                << "        auto body = [&](";
         for (std::size_t slot = 0; slot < rule.captures.size(); ++slot) {
             if (slot) output << ", ";
-            output << "double " << rule.captures[slot];
+            const auto& capture = rule.captures[slot];
+            output << (capture.structured ? "LpyCapture " : "double ") << capture.name;
         }
         output << ") {\n";
         writeBlock(output, rule.body);
         output << "        };\n        body(";
         for (std::size_t slot = 0; slot < rule.captures.size(); ++slot) {
             if (slot) output << ", ";
-            output << "args[" << slot << ']';
+            output << "LpyCapture(args[" << slot << "])";
+            if (!rule.captures[slot].structured) output << ".value()";
         }
         output << ");\n        return lpy_produce.applied;\n    } catch (...) { return -1; }\n}\n";
     }
@@ -164,7 +202,16 @@ struct Producer {
 using Emit = void (*)(void*, const char*, std::size_t, const double*, std::size_t) noexcept;
 using Capture = bool (*)(void*, const char*, std::size_t, double) noexcept;
 using Query = int (*)(void*, bool, std::size_t, void*, Capture) noexcept;
-using CompiledBody = int (*)(const double*, void*, Emit, Query) noexcept;
+
+// Keep this view in sync with the declaration emitted by writeSource.
+struct CaptureView {
+    double number;
+    const CaptureView* items;
+    std::size_t count;
+    int kind;
+};
+
+using CompiledBody = int (*)(const CaptureView*, void*, Emit, Query) noexcept;
 
 class CompiledModel {
 public:
@@ -295,6 +342,18 @@ double numericCapture(const MatchValue& argument)
     }, *scalar);
 }
 
+CaptureView captureView(const MatchValue& argument, std::deque<std::vector<CaptureView>>& storage)
+{
+    if (std::holds_alternative<std::monostate>(argument.value)) return {0, nullptr, 0, 0};
+    if (const auto* list = std::get_if<MatchValue::List>(&argument.value)) {
+        auto& items = storage.emplace_back();
+        items.reserve(list->size());
+        for (const auto& item : *list) items.push_back(captureView(item, storage));
+        return {0, items.data(), items.size(), 2};
+    }
+    return {numericCapture(argument), nullptr, 0, 1};
+}
+
 int queryContext(void* output, bool left, std::size_t index, void* target, Capture capture) noexcept
 {
     auto& production = *static_cast<Production*>(output);
@@ -399,16 +458,21 @@ void Lsystem::read(const std::string& filename)
             for (const auto value : token.arguments) module.append(value);
             axiom.push_back(std::move(module));
         }
-        const auto buildPattern = [&](const detail::SourcePattern& tokens) {
+        const auto buildPattern = [&](const auto& build, const detail::SourcePattern& tokens) -> MatchingEngine::PatternString {
             MatchingEngine::PatternString pattern;
             for (const auto& token : tokens) {
                 PatternModule module(bindings->getClass(token.name));
-                for (const auto& argument : token.arguments) module.append(argument);
+                for (const auto& argument : token.arguments) {
+                    if (const auto* nested = std::get_if<detail::SourcePattern>(&argument))
+                        module.append(PatternArgument::subpattern(build(build, *nested)));
+                    else module.append(std::get<PatternArgument>(argument));
+                }
                 pattern.push_back(std::move(module));
             }
             return pattern;
         };
-        for (const auto& tokens : source.queries) bindings->queries.push_back(buildPattern(tokens));
+        const auto lower = [&](const detail::SourcePattern& tokens) { return buildPattern(buildPattern, tokens); };
+        for (const auto& tokens : source.queries) bindings->queries.push_back(lower(tokens));
         Lsystem loaded;
         loaded.setFilename(filename);
         loaded.setAxiom(axiom);
@@ -417,18 +481,19 @@ void Lsystem::read(const std::string& filename)
             const auto& rule = source.rules[index];
             const auto& patterns = rule.patterns;
             LsysRule::Patterns nativePatterns{
-                buildPattern(patterns.predecessor), buildPattern(patterns.left), buildPattern(patterns.newLeft),
-                buildPattern(patterns.right), buildPattern(patterns.newRight)};
+                lower(patterns.predecessor), lower(patterns.left), lower(patterns.newLeft),
+                lower(patterns.right), lower(patterns.newRight)};
             const auto body = compiled->body(index);
             const auto location = filename + ":" + std::to_string(rule.body.firstLine);
             loaded.addProductionRule(LsysRule(std::move(nativePatterns),
                 [compiled, bindings, body, location](const MatchArguments& arguments, LsysRule::Query* query)
                     -> std::optional<ModuleString> {
-                    std::vector<double> numbers;
-                    numbers.reserve(arguments.size());
-                    for (const auto& argument : arguments) numbers.push_back(numericCapture(argument));
+                    std::deque<std::vector<CaptureView>> storage;
+                    std::vector<CaptureView> captures;
+                    captures.reserve(arguments.size());
+                    for (const auto& argument : arguments) captures.push_back(captureView(argument, storage));
                     Production output{{}, {}, *bindings, query};
-                    const int applied = body(numbers.data(), &output, emitModule, queryContext);
+                    const int applied = body(captures.data(), &output, emitModule, queryContext);
                     if (output.error) std::rethrow_exception(output.error);
                     if (applied < 0) throw std::runtime_error(location + ": exception in C++ rule body");
                     if (!applied) return std::nullopt;

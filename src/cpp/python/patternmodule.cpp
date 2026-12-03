@@ -110,13 +110,13 @@ std::optional<std::size_t> LPY::python::PatternAccess::capturedClassId(const Lsy
 
 /*---------------------------------------------------------------------------*/
 PatternModule::PatternModule(): PatternBase() { }
+PatternModule::PatternModule(size_t classid): PatternBase(classid) { }
 
 PatternModule::PatternModule(const std::string& name, int lineno): PatternBase()
 {
-  std::vector<std::pair<size_t,std::string> > parsedstring = LpyParsing::parselstring(name,lineno);
-  if(parsedstring.size() != 1)LsysError("Invalid query module "+name,"",lineno);
-  setClass(parsedstring[0].first);
-  __processPatternModule(parsedstring[0].second,lineno);
+  const auto pattern = LpyParsing::parsePattern(name, lineno);
+  if (pattern.size() != 1) LsysError("Invalid query module " + name, "", lineno);
+  *this = pattern[0];
 }
 
 PatternModule::PatternModule(size_t classid, const std::string& argstr, int lineno):
@@ -145,20 +145,8 @@ PatternModule::~PatternModule() { }
 
 void PatternModule::__processPatternModule(const std::string& argstr, int lineno)
 {
-  if (getClass() == ModuleClass::RepExp) {
-	  std::vector<std::string> args = LpyParsing::parse_arguments(argstr);
-	  if (args.empty())LsysError("No Matching Pattern in RepExp module","",lineno);
-	  else if (args.size() > 3) LsysError("Too much parameters in RepExp module","",lineno);
-	  append(LsysVar(boost::python::object(PatternString(args[0],lineno))));
-	  if (args.size() > 1) append(LsysVar(LsysContext::currentContext()->evaluate(args[1])));
-	  if (args.size() == 3) append(LsysVar(LsysContext::currentContext()->evaluate(args[2])));
-  }
-  else if (getClass() == ModuleClass::Or) {
-	  std::vector<std::string> args = LpyParsing::parse_arguments(argstr);
-	  if (args.size() < 2)LsysError("Not enough parameters in Or module","",lineno);
-	  for(size_t i = 0; i < args.size(); ++i){
-		append(LsysVar(boost::python::object(PatternString(args[i],lineno))));
-	  }
+  if (isRepExp() || isOr()) {
+      LpyParsing::parsePatternExpression(*this, argstr, lineno);
   }
   else if (getClass() == ModuleClass::GetModule) {
 	  // get all arguments. suppose to have 2 : one var and one class
