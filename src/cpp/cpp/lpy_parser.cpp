@@ -108,9 +108,12 @@ syntax::ModuleResolver cppModuleResolver(Text layout, const SourceModel& model)
     };
 }
 
-syntax::LstringNode parseCppLstring(Text source, Text layout, syntax::SourceSpan span, const SourceModel& model)
+syntax::LstringNode parseCppLstring(Text source, Text layout, syntax::SourceSpan span, const SourceModel& model,
+                                   bool unpackArguments = false)
 {
-    return syntax::parseLstring(source, layout, span, {}, cppModuleResolver(layout, model));
+    syntax::LstringOptions options;
+    options.unpackArguments = unpackArguments;
+    return syntax::parseLstring(source, layout, span, options, cppModuleResolver(layout, model));
 }
 
 core::ModuleKind patternKind(Text name, const SourceModel& model)
@@ -251,22 +254,44 @@ std::string lowerCppBody(Text source, Text layout, const syntax::CodeBody& body,
             const auto& production = std::get<syntax::ProductionNode>(entry);
             const bool expression = production.command == syntax::ProductionCommand::MakeString;
             const bool terminal = production.command == syntax::ProductionCommand::Produce;
-            const auto successor = parseCppLstring(source, layout, production.operand, model);
+            const auto successor = parseCppLstring(source, layout, production.operand, model, true);
             code << (expression ? "LpyString{" : "do { ");
             if (!expression && successor.modules.empty())
                 code << (terminal ? "lpy_produce(); " : "lpy_produce(\"\"); ");
             const char* separator = "";
             for (const auto& module : successor.modules) {
                 std::string arguments;
+                const auto lower = [&](syntax::SourceSpan argument) {
+                    const auto nested = syntax::Parser(source, layout).code(argument,
+                        syntax::HostSyntax::Braced, syntax::CodeScope::Host);
+                    return lowerCppBody(source, layout, nested, line, model);
+                };
+                const auto& unpacking = module.arguments.unpacking;
                 if (module.argumentList) {
-                    // Preserve the host expression list, including C++ template syntax.
-                    const auto nested = syntax::Parser(source, layout).code(
-                        *module.argumentList, syntax::HostSyntax::Braced, syntax::CodeScope::Host);
-                    arguments = lowerCppBody(source, layout, nested, line, model);
+                    auto rest = *module.argumentList;
+                    // Copy host expressions between unpacking nodes, including template commas.
+                    for (const auto& unpack : unpacking) {
+                        arguments += lower({rest.begin, unpack.source.begin, rest.line});
+                        arguments += unpack.kind == syntax::UnpackKind::Positional ? "lpy_unpack(" : "lpy_unpack_keywords(";
+                        arguments += lower(unpack.operand);
+                        arguments += ')';
+                        rest.line = unpack.source.line + std::count(layout.begin() + unpack.source.begin,
+                                                                    layout.begin() + unpack.source.end, '\n');
+                        rest.begin = unpack.source.end;
+                    }
+                    arguments += lower(rest);
                 }
-                code << separator << (expression ? "{" : "lpy_produce(")
-                     << std::quoted(std::string(module.name.text(source))) << ", {" << arguments
-                     << (expression ? "}}" : "}); ");
+                code << separator;
+                if (!unpacking.empty()) {
+                    if (!expression) code << "lpy_produce(";
+                    code << "lpy_make_module(" << std::quoted(std::string(module.name.text(source)))
+                         << ", {" << arguments << "})";
+                    if (!expression) code << "); ";
+                } else {
+                    code << (expression ? "{" : "lpy_produce(")
+                         << std::quoted(std::string(module.name.text(source))) << ", {" << arguments
+                         << (expression ? "}}" : "}); ");
+                }
                 separator = expression ? ", " : "";
             }
             if (terminal) code << "return; ";

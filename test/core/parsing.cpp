@@ -164,4 +164,13 @@ if InLeftContext(A(left), captured) and InRightContext(B(right)):
     assert(std::get<syntax::CaptureNode>(types.at(2)).kind == syntax::CaptureKind::Ignored);
     assert(std::get<syntax::CaptureNode>(types.at(3)).kind == syntax::CaptureKind::PositionalPack);
     assert(std::get<syntax::CaptureNode>(types.at(4)).kind == syntax::CaptureKind::KeywordPack);
+
+    const std::string packed = "A(1, *args, x * 2,\n **values)";
+    const auto production = syntax::parseLstring(packed, packed, {0, packed.size(), 4},
+        {'\0', false, {}, true}, [](syntax::SourceSpan) { return syntax::ModuleName{1}; });
+    const auto& unpacking = production.modules.at(0).arguments.unpacking;
+    assert(unpacking.size() == 2);
+    assert(unpacking[0].kind == syntax::UnpackKind::Positional && unpacking[0].operand.text(packed) == "args");
+    assert(unpacking[1].kind == syntax::UnpackKind::Keywords && unpacking[1].operand.text(packed) == "values");
+    assert(unpacking[1].operand.line == 5);
 }

@@ -8,9 +8,18 @@
 LPY_BEGIN_NAMESPACE
 namespace core::syntax {
 
+enum class UnpackKind { Positional, Keywords };
+
+struct UnpackNode {
+    SourceSpan source;
+    SourceSpan operand;
+    UnpackKind kind;
+};
+
 struct LstringArguments {
     std::vector<SourceSpan> values;
     bool hasEmptyArgument = false;
+    std::vector<UnpackNode> unpacking;
 };
 
 struct LstringModule {
@@ -43,6 +52,7 @@ struct LstringOptions {
     // A backend can either mask host tokens in layout or recognize them inside arguments.
     bool hashComments = false;
     ArgumentToken argumentToken;
+    bool unpackArguments = false;
 };
 
 // Names are resolved in source order at the point where a backend lowers the

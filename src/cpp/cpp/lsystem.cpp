@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #include "lsystem.h"
 #include "lpy_parser.h"
+#include "../core/keywordarguments.h"
 
 #include <QFileInfo>
 #include <QLibrary>
@@ -143,13 +144,23 @@ using LpyPatternCaptures = std::map<std::string, LpyCapture>;
 using Capture = bool (*)(void*, const char*, std::size_t, const CaptureView*) noexcept;
 using Query = int (*)(void*, bool, std::size_t, void*, Capture) noexcept;
 
+struct KeywordName {
+    const char* text;
+    std::size_t size;
+};
+
+using BindKeywords = bool (*)(void*, const char*, std::size_t, std::size_t,
+                              const KeywordName*, std::size_t, std::size_t*) noexcept;
+
 struct QueryScope {
     void* state;
     Query query;
+    BindKeywords bindKeywords;
     const QueryScope* previous;
     inline static thread_local const QueryScope* current = nullptr;
 
-    QueryScope(void* state, Query query) : state(state), query(query), previous(current) { current = this; }
+    QueryScope(void* state, Query query, BindKeywords bindKeywords)
+        : state(state), query(query), bindKeywords(bindKeywords), previous(current) { current = this; }
     ~QueryScope() { current = previous; }
 };
 
@@ -175,6 +186,71 @@ bool lpy_query(bool left, std::size_t index, std::map<std::string, Value>* captu
     return lpy_query(left, index, captures, capture);
 }
 
+struct LpyPositional {
+    std::vector<double> values;
+};
+
+struct LpyKeywords {
+    std::vector<std::pair<std::string, double>> values;
+};
+
+template<class Range>
+LpyPositional lpy_unpack(const Range& range) {
+    LpyPositional result;
+    for (const auto& value : range) result.values.emplace_back(static_cast<double>(value));
+    return result;
+}
+
+LpyPositional lpy_unpack(const LpyCapture& capture) { return lpy_unpack(capture.items()); }
+
+template<class Map>
+LpyKeywords lpy_unpack_keywords(const Map& map) {
+    LpyKeywords result;
+    for (const auto& [key, value] : map)
+        result.values.emplace_back(std::string(key), static_cast<double>(value));
+    return result;
+}
+
+LpyKeywords lpy_unpack_keywords(const LpyCapture& capture) { return lpy_unpack_keywords(capture.keywords()); }
+
+struct LpyArgument {
+    std::variant<double, LpyPositional, LpyKeywords> value;
+    LpyArgument(double number) : value(number) {}
+    LpyArgument(const LpyCapture& capture) : value(capture.value()) {}
+    LpyArgument(LpyPositional packed) : value(std::move(packed)) {}
+    LpyArgument(LpyKeywords packed) : value(std::move(packed)) {}
+};
+
+LpyModule lpy_make_module(std::string name, std::initializer_list<LpyArgument> arguments) {
+    LpyModule module{std::move(name), {}};
+    std::vector<KeywordName> names;
+    std::vector<double> values;
+    bool hasKeywords = false;
+    for (const auto& argument : arguments) {
+        if (const auto* number = std::get_if<double>(&argument.value)) module.args.push_back(*number);
+        else if (const auto* positional = std::get_if<LpyPositional>(&argument.value))
+            module.args.insert(module.args.end(), positional->values.begin(), positional->values.end());
+        else {
+            hasKeywords = true;
+            for (const auto& [key, value] : std::get<LpyKeywords>(argument.value).values) {
+                names.push_back({key.data(), key.size()});
+                values.push_back(value);
+            }
+        }
+    }
+    if (hasKeywords) {
+        const auto* scope = QueryScope::current;
+        if (!scope) throw std::logic_error("Keyword unpacking requires an active C++ rule");
+        std::vector<std::size_t> positions(names.size());
+        if (!scope->bindKeywords(scope->state, module.name.data(), module.name.size(), module.args.size(),
+                                 names.data(), names.size(), positions.data()))
+            throw std::runtime_error("Cannot bind C++ keyword arguments");
+        module.args.resize(module.args.size() + values.size());
+        for (std::size_t i = 0; i < values.size(); ++i) module.args.at(positions[i]) = values[i];
+    }
+    return module;
+}
+
 struct Producer {
     void* output;
     Emit emit;
@@ -188,6 +264,9 @@ struct Producer {
     }
     void operator()(std::string_view name, std::initializer_list<double> arguments = {}) {
         append(name, arguments.begin(), arguments.size());
+    }
+    void operator()(const LpyModule& module) {
+        append(module.name, module.args.data(), module.args.size());
     }
 
     void append(std::string_view name, const double* arguments, std::size_t count) {
@@ -218,8 +297,8 @@ struct Producer {
     for (std::size_t index = 0; index < model.rules.size(); ++index) {
         const auto& rule = model.rules[index];
         output << "LPY_EXPORT int " << ruleSymbol(index)
-               << "(const CaptureView* args, void* output, Emit emit, Query query) noexcept {\n"
-               << "    QueryScope activeQuery(output, query);\n"
+               << "(const CaptureView* args, void* output, Emit emit, Query query, BindKeywords bindKeywords) noexcept {\n"
+               << "    QueryScope activeQuery(output, query, bindKeywords);\n"
                << "    Producer lpy_produce{output, emit};\n"
                << "    [[maybe_unused]] const auto nsproduce = [&](const LpyString& modules) {\n"
                << "        for (const auto& module : modules)\n"
@@ -262,7 +341,15 @@ struct CaptureView {
 
 using Capture = bool (*)(void*, const char*, std::size_t, const CaptureView*) noexcept;
 using Query = int (*)(void*, bool, std::size_t, void*, Capture) noexcept;
-using CompiledBody = int (*)(const CaptureView*, void*, Emit, Query) noexcept;
+
+struct KeywordName {
+    const char* text;
+    std::size_t size;
+};
+
+using BindKeywords = bool (*)(void*, const char*, std::size_t, std::size_t,
+                              const KeywordName*, std::size_t, std::size_t*) noexcept;
+using CompiledBody = int (*)(const CaptureView*, void*, Emit, Query, BindKeywords) noexcept;
 using CompiledConstraint = int (*)(const CaptureView*) noexcept;
 
 class CompiledModel {
@@ -393,6 +480,25 @@ void emitModule(void* output, const char* name, std::size_t length,
         production.modules.push_back(std::move(module));
     } catch (...) {
         production.error = std::current_exception();
+    }
+}
+
+bool bindKeywords(void* output, const char* name, std::size_t length, std::size_t positional,
+                  const KeywordName* keywords, std::size_t count, std::size_t* positions) noexcept
+{
+    auto& production = *static_cast<Production*>(output);
+    if (production.error) return false;
+    try {
+        const auto type = production.modulesByName.getClass(std::string(name, length));
+        std::vector<std::string_view> names;
+        names.reserve(count);
+        for (std::size_t i = 0; i < count; ++i) names.emplace_back(keywords[i].text, keywords[i].size);
+        const auto resolved = core::keywordArgumentPositions(*type, positional, names);
+        if (!resolved.empty()) std::copy(resolved.begin(), resolved.end(), positions);
+        return true;
+    } catch (...) {
+        production.error = std::current_exception();
+        return false;
     }
 }
 
@@ -586,7 +692,7 @@ void Lsystem::read(const std::string& filename)
                     captures.reserve(arguments.size());
                     for (const auto& argument : arguments) captures.push_back(captureView(argument, storage));
                     Production output{{}, {}, *bindings, query};
-                    const int applied = body(captures.data(), &output, emitModule, queryContext);
+                    const int applied = body(captures.data(), &output, emitModule, queryContext, bindKeywords);
                     if (output.error) std::rethrow_exception(output.error);
                     if (applied < 0) throw std::runtime_error(location + ": exception in C++ rule body");
                     if (!applied) return std::nullopt;

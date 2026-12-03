@@ -953,3 +953,61 @@ endlsystem
 """)
     result = LsystemCpp(str(model)).derive()
     assert [(module.name, module.args) for module in result] == [("B", [6, 7])]
+
+
+@pytest.mark.parametrize(
+    "loader, suffix, body",
+    [
+        (lpy.Lsystem, ".lpy", """\
+    sample = makestring(UnpackOutput(*args, **kw))
+    empty = {}
+    nproduce P(1, *args, 2)
+    nproduce Q(**empty)
+    nproduce R(sample[0].args[2])
+    nsproduce(sample)
+    produce UnpackOutput(*args, **kw)
+"""),
+        (LsystemCpp, ".lcpp", """\
+    const auto sample = makestring(UnpackOutput(*args, **kw));
+    const LpyCaptures empty;
+    nproduce P(1, *args, 2);
+    nproduce Q(**empty);
+    nproduce R(sample[0].args[2]);
+    nsproduce(sample);
+    produce UnpackOutput(*args, **kw);
+"""),
+    ],
+)
+def test_variadic_successor_unpacks_both_kinds_in_all_three_commands(tmp_path, loader, suffix, body):
+    model = tmp_path / ("variadic-successor" + suffix)
+    model.write_text(
+        "module UnpackInput(beta, alpha)\nmodule UnpackOutput(start, beta, alpha)\n"
+        "Axiom: UnpackInput(4,5,6)\nproduction:\nUnpackInput(*args, **kw):\n"
+        + body + "endlsystem\n"
+    )
+    result = loader(str(model)).derive()
+    assert [(module.name, module.args) for module in result] == [
+        ("P", [1, 4, 2]), ("Q", []), ("R", [6]),
+        ("UnpackOutput", [4, 5, 6]), ("UnpackOutput", [4, 5, 6]),
+    ]
+
+
+@pytest.mark.parametrize("loader, suffix", [(lpy.Lsystem, ".lpy"), (LsystemCpp, ".lcpp")])
+@pytest.mark.parametrize(
+    "successor, diagnostic",
+    [
+        ("UnpackTarget(9, **kw)", "multiple values"),
+        ("UnpackTarget(**kw, **kw)", "multiple values"),
+        ("UnpackUnknown(**kw)", "Invalid parameter name"),
+        ("UnpackMissing(**kw)", "takes exactly 2"),
+    ],
+)
+def test_keyword_unpacking_validates_module_parameters(tmp_path, loader, suffix, successor, diagnostic):
+    model = tmp_path / ("invalid-unpacking" + suffix)
+    model.write_text(
+        "module UnpackTarget(value), UnpackUnknown(other), UnpackMissing(value, other)\n"
+        f"Axiom: UnpackTarget(2)\nproduction:\nUnpackTarget(**kw):\n    produce {successor}\nendlsystem\n"
+    )
+    system = loader(str(model))
+    with pytest.raises((ValueError, RuntimeError, TypeError), match=diagnostic):
+        system.derive()

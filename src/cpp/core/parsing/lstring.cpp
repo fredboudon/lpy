@@ -8,6 +8,27 @@ namespace {
 
 constexpr std::string_view whitespace = " \t\r\n";
 
+void parseUnpacking(LstringArguments& arguments, std::string_view layout)
+{
+    bool keywords = false;
+    for (const auto& span : arguments.values) {
+        const auto text = span.text(layout);
+        if (text.empty() || text.front() != '*') {
+            if (keywords) throw ParseError("Positional argument follows keyword unpacking", span.line);
+            continue;
+        }
+        const auto kind = text.substr(0, 2) == "**" ? UnpackKind::Keywords : UnpackKind::Positional;
+        if (keywords && kind == UnpackKind::Positional)
+            throw ParseError("Positional unpacking follows keyword unpacking", span.line);
+        const auto start = kind == UnpackKind::Keywords ? 2 : 1;
+        const auto operand = text.find_first_not_of(whitespace, start);
+        if (operand == std::string_view::npos) throw ParseError("Missing unpacking operand", span.line);
+        const auto line = span.line + std::count(text.begin(), text.begin() + operand, '\n');
+        arguments.unpacking.push_back({span, {span.begin + operand, span.end, line}, kind});
+        keywords |= kind == UnpackKind::Keywords;
+    }
+}
+
 struct Cursor {
     std::string_view layout;
     std::size_t offset;
@@ -66,6 +87,7 @@ LstringModule parseModule(Cursor& cursor, std::string_view source, const Lstring
         if (close == spelling.size()) throw ParseError("Missing ')' in module arguments", line);
         module.argumentList = SourceSpan{open + 1, close, cursor.line};
         module.arguments = parseLstringArguments(source, cursor.layout, *module.argumentList, options.argumentToken);
+        if (options.unpackArguments) parseUnpacking(module.arguments, cursor.layout);
         cursor.advance(close + 1);
     }
     module.source.end = cursor.offset;

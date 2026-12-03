@@ -101,7 +101,7 @@ MATCHING(match3);*/
 
 void export_Module(){
 
-	class_<PackedArgs> ("PackedArgs", init<boost::python::list>("PackedArgs"));
+	class_<PackedArgs> ("PackedArgs", init<boost::python::object>("PackedArgs"));
 
   class_<Module>
 	("Module", init<const std::string&>("Module(name)"))

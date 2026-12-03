@@ -29,6 +29,7 @@
  */
 
 
+#include "../core/keywordarguments.h"
 #include "module.h"
 #include "patternmodule.h"
 #include "matching.h"
@@ -63,53 +64,20 @@ void processArgList(ModuleClassPtr mclass, ParamModule::ParameterList& args, boo
         while( iter_obj.is_valid() ) appendParam(args,iter_obj.next( ));
     }
     else {
-        PySeqIterator iter_obj(isdict().items());
-        size_t nbstdparam = args.size();
-        if (nbstdparam + len(arg) < mclass->getNamedParameterNb()){
-                std::stringstream str;
-                str << mclass->name << " takes exactly " << mclass->getNamedParameterNb()<< " (" << nbstdparam + len(arg) << " given)";
-                LsysError(str.str());                
-        }
-        pgl_hash_set<size_t> missingargs;
-
-        
-        do {
-            boost::python::object obj = iter_obj.next();
-
-            std::string pname = extract<std::string>( obj[0] )();
-            size_t pposition = mclass->getParameterPosition(pname);
-            if (pposition == ModuleClass::NOPOS) {
-                std::stringstream str;
-                str << "Invalid parameter name '" << pname << "' for module '" << mclass->name << "'.";
-                LsysError(str.str());                
-            }
-            else if (pposition < nbstdparam) {
-                std::stringstream str;
-                str << mclass->name << " got multiple values for parameter '" << pname << "'.";
-                LsysError(str.str());                
-            }
-            else {
-                size_t nbactualparam = args.size();
-                if(nbactualparam > pposition) {
-                    args[pposition] = obj[1];
-                    pgl_hash_set<size_t>::const_iterator itmarg = missingargs.find(pposition);
-                    if (itmarg != missingargs.end())
-                        missingargs.erase(itmarg);
-                }
-                else {
-                    for (size_t i = nbactualparam ; i < pposition; ++i ){
-                        appendParam(args,object());
-                        missingargs.insert(i);
-                    }
-                    appendParam(args,obj[1]);
-                }
-            }
-        } while( iter_obj.is_valid() );
-
-        if (missingargs.size() > 0) {
-                std::stringstream str;
-                str << mclass->name << " takes exactly " << mclass->getNamedParameterNb()<< " (" << missingargs.size() << " missing)";
-                LsysError(str.str());                
+        const auto entries = isdict().items();
+        const auto count = len(entries);
+        std::vector<std::string> names;
+        names.reserve(count);
+        for (Py_ssize_t i = 0; i < count; ++i)
+            names.push_back(extract<std::string>(entries[i][0])());
+        const std::vector<std::string_view> views(names.begin(), names.end());
+        try {
+            const auto positions = core::keywordArgumentPositions(*mclass, args.size(), views);
+            if (!positions.empty()) args.resize(args.size() + positions.size());
+            for (std::size_t i = 0; i < positions.size(); ++i)
+                args.at(positions[i]) = entries[i][1];
+        } catch (const std::invalid_argument& error) {
+            LsysError(error.what());
         }
     }
 }

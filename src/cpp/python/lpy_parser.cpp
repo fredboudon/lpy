@@ -165,6 +165,7 @@ struct ParsedModule {
     std::size_t id;
     std::string rawArguments;
     std::vector<std::string> arguments;
+    bool hasUnpacking = false;
 };
 
 static std::string emitPythonLstring(const std::vector<ParsedModule>& modules);
@@ -245,7 +246,7 @@ static syntax::LstringNode readPythonLstring(std::string_view source, syntax::So
                                             SourceIterator origin, char delimiter, bool production, int lineno)
 {
     try {
-        return syntax::parseLstring(source, source, span, {delimiter, true, pythonArgumentToken},
+        return syntax::parseLstring(source, source, span, {delimiter, true, pythonArgumentToken, production},
                                     pythonModuleResolver(origin, production),
                                     pythonLstringComment(source.substr(0, span.end), lineno));
     } catch (const syntax::ParseError& error) {
@@ -277,26 +278,34 @@ static ParsedModule materializePythonModule(const syntax::LstringModule& module,
         parsed.arguments.push_back("'" + std::string(text) + "'");
         parsed.rawArguments = parsed.arguments.back() + ",";
     }
-    for (const auto& argument : module.arguments.values)
-        parsed.arguments.emplace_back(argument.text(source));
-
-    if (module.argumentList) {
-        const auto list = *module.argumentList;
-        if (production && !module.arguments.values.empty()) {
-            const auto last = module.arguments.values.back();
-            const auto value = last.text(source);
-            if (!value.empty() && value.front() == '*') {
-                const auto stars = value.substr(0, 2) == "**" ? 2 : 1;
-                const auto name = source.substr(last.begin + stars, list.end - last.begin - stars);
-                if (LpyParsing::isValidVariableName(std::string(name))) {
-                    parsed.arguments.back() = "PackedArgs(" + std::string(name) + ")";
-                    parsed.rawArguments.append(source.substr(list.begin, last.begin - list.begin));
-                    parsed.rawArguments += parsed.arguments.back();
-                    return parsed;
+    const auto& unpacking = module.arguments.unpacking;
+    if (!unpacking.empty()) {
+        parsed.hasUnpacking = true;
+        auto unpack = unpacking.begin();
+        std::string keywordArguments;
+        for (const auto& argument : module.arguments.values) {
+            if (unpack != unpacking.end() && unpack->source.begin == argument.begin) {
+                if (unpack->kind == syntax::UnpackKind::Keywords) {
+                    if (!keywordArguments.empty()) keywordArguments += ',';
+                    keywordArguments += "**";
+                    keywordArguments.append(unpack->operand.text(source));
+                } else {
+                    parsed.rawArguments += '*';
+                    parsed.rawArguments.append(unpack->operand.text(source));
+                    parsed.rawArguments += ',';
                 }
+                ++unpack;
+            } else {
+                parsed.rawArguments.append(argument.text(source));
+                parsed.rawArguments += ',';
             }
         }
-        parsed.rawArguments.append(list.text(source));
+        if (!keywordArguments.empty())
+            parsed.rawArguments += "PackedArgs((lambda **keywords: keywords)(" + keywordArguments + "))";
+    } else {
+        for (const auto& argument : module.arguments.values)
+            parsed.arguments.emplace_back(argument.text(source));
+        if (module.argumentList) parsed.rawArguments.append(module.argumentList->text(source));
     }
     return parsed;
 }
@@ -1037,6 +1046,10 @@ static std::string emitParametricProduction(const std::vector<ParsedModule>& par
 				  pprod->append_variable_module();
 				  result += "," + it->rawArguments;
 			  }
+              else if (it->hasUnpacking) {
+                  pprod->append_variable_module();
+                  result += ",ParamModule((" + TOOLS(number)(it->id) + "," + it->rawArguments + "))";
+              }
 			  else {
 				  pprod->append_module_type(it->id);
 				  if (!it->arguments.empty()) {
