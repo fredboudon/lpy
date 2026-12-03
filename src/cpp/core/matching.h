@@ -195,7 +195,10 @@ private:
                                    Arguments& captures, const Filter& filter) {
         if (it == end || pattern->size() < 2 || !compatible_classes(it->getClass(), Backend::captured_class(pattern->getAt(1))))
             return false;
-        Backend::capture_module(it, begin, end, captures, filter);
+        const auto value = Backend::module_value(it, begin, end, filter);
+        const auto& variable = pattern->getAt(0);
+        if (Backend::has_condition(variable) && !Backend::is_compatible(variable, value)) return false;
+        Backend::append_arg(captures, value);
         return true;
     }
 

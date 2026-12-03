@@ -3,7 +3,6 @@
 
 #include "syntax_tree.h"
 #include <functional>
-#include <memory>
 
 LPY_BEGIN_NAMESPACE
 namespace core::syntax {
@@ -22,14 +21,24 @@ struct LstringArguments {
     std::vector<UnpackNode> unpacking;
 };
 
+struct ModuleCaptureOperands {
+    SourceSpan variable;
+    SourceSpan target;
+};
+
+struct ModuleInsertionNode {
+    SourceSpan expression;
+};
+
 struct LstringModule {
     SourceSpan source;
     SourceSpan name;
     std::optional<SourceSpan> argumentList;
     LstringArguments arguments;
-    // Unparenthesized surface and variable operands, and implicit capture patterns.
+    // Unparenthesized CPFG surface operand.
     std::optional<SourceSpan> shorthand;
-    std::unique_ptr<LstringModule> capturedModule;
+    std::optional<ModuleCaptureOperands> capture;
+    std::optional<ModuleInsertionNode> insertion;
 };
 
 struct LstringNode {
@@ -37,7 +46,7 @@ struct LstringNode {
     std::vector<LstringModule> modules;
 };
 
-enum class ModuleForm { Plain, Surface, Variable, Capture };
+enum class ModuleForm { Plain, Surface, Insertion, Capture };
 
 struct ModuleName {
     std::size_t length = 0;

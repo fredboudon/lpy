@@ -57,7 +57,8 @@ PatternNode PatternParser::parse(SourceSpan span, const LstringOptions& options)
     pattern.terms.reserve(lstring.modules.size());
     for (auto& module : lstring.modules) {
         const auto kind = classify_(module.name);
-        auto nested = expression(kind, module.arguments, module.source.line);
+        auto nested = module.capture ? PatternExpression{moduleCapture(*module.capture)}
+                                     : expression(kind, module.arguments, module.source.line);
         auto ordinary = std::holds_alternative<std::monostate>(nested) && kind != ModuleKind::ModuleCapture
                         ? arguments(module.arguments) : std::vector<PatternArgumentNode>{};
         pattern.terms.push_back({std::move(module), std::move(nested), std::move(ordinary)});
@@ -87,6 +88,20 @@ PatternExpression PatternParser::expression(ModuleKind kind, const LstringArgume
     default:
         return {};
     }
+}
+
+ModuleCaptureNode PatternParser::moduleCapture(ModuleCaptureOperands operands) const
+{
+    const auto variable = parsePatternArgument(layout_, operands.variable, {false, arguments_.implicitConstraint});
+    const auto* capture = std::get_if<CaptureNode>(&variable);
+    if (!capture || capture->kind != CaptureKind::Named)
+        throw ParseError("Expected a named module capture after '$'", operands.variable.line, true);
+
+    const auto type = parseLstring(source_, layout_, operands.target, options_, resolve_, comment_);
+    if (type.modules.size() != 1 || !type.modules.front().arguments.values.empty() ||
+        type.modules.front().capture || type.modules.front().insertion)
+        throw ParseError("Expected a module class in '$' pattern", operands.target.line, true);
+    return {*capture, type.modules.front().name};
 }
 
 std::vector<PatternArgumentNode> PatternParser::arguments(const LstringArguments& raw) const

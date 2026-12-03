@@ -85,8 +85,8 @@ struct PythonMatching : ArgsCollector {
         return bp::extract<ModuleClassPtr>(variable.getPyValue())();
     }
 
-    static void capture_module(Iterator it, Iterator begin, Iterator end, Arguments& captures, const Filter& filter) {
-        append_arg(captures, bp::object(NodeModule(it, begin, end, filter)));
+    static bp::object module_value(Iterator it, Iterator begin, Iterator end, const Filter& filter) {
+        return bp::object(NodeModule(it, begin, end, filter));
     }
     static void capture_iterator(const PatternModule& pattern, Iterator it, Iterator, Iterator end, Arguments& captures) {
         if (pattern.empty()) LsysWarning("?I should have at least one argument to hold iterator");

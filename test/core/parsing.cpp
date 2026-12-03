@@ -173,4 +173,30 @@ if InLeftContext(A(left), captured) and InRightContext(B(right)):
     assert(unpacking[0].kind == syntax::UnpackKind::Positional && unpacking[0].operand.text(packed) == "args");
     assert(unpacking[1].kind == syntax::UnpackKind::Keywords && unpacking[1].operand.text(packed) == "values");
     assert(unpacking[1].operand.line == 5);
+
+    const std::string capture = "$A(value if value != 0) $(other, B)";
+    const syntax::PatternParser captureParser(capture, capture, {},
+        [&](syntax::SourceSpan name) {
+            return syntax::ModuleName{1, capture[name.begin] == '$' ? syntax::ModuleForm::Capture
+                                                                  : syntax::ModuleForm::Plain};
+        },
+        [&](syntax::SourceSpan name) {
+            return capture[name.begin] == '$' ? LPY(core::ModuleKind)::ModuleCapture : LPY(core::ModuleKind)::Symbol;
+        });
+    const auto captures = captureParser.parse({0, capture.size(), 1});
+    const auto& shortCapture = std::get<syntax::ModuleCaptureNode>(captures.terms.at(0).expression);
+    assert(shortCapture.target.text(capture) == "A" && shortCapture.variable.name.text(capture) == "value");
+    assert(shortCapture.variable.constraint->expression.text(capture) == "value != 0");
+    const auto& longCapture = std::get<syntax::ModuleCaptureNode>(captures.terms.at(1).expression);
+    assert(longCapture.target.text(capture) == "B" && longCapture.variable.name.text(capture) == "other");
+
+    const std::string insertion = "$value B $(items[0])";
+    const auto inserted = syntax::parseLstring(insertion, insertion, {0, insertion.size(), 1}, {},
+        [&](syntax::SourceSpan name) {
+            return syntax::ModuleName{1, insertion[name.begin] == '$' ? syntax::ModuleForm::Insertion
+                                                                    : syntax::ModuleForm::Plain};
+        });
+    assert(inserted.modules.at(0).insertion->expression.text(insertion) == "value");
+    assert(!inserted.modules.at(1).insertion);
+    assert(inserted.modules.at(2).insertion->expression.text(insertion) == "items[0]");
 }

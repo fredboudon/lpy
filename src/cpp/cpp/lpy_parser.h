@@ -32,9 +32,15 @@ struct SourceConstraint {
     bool structured;
 };
 
+struct SourceModuleClass {
+    std::string name;
+};
+
+using SourcePatternArgument = std::variant<PatternArgument, SourcePattern, SourceConstrainedCapture, SourceModuleClass>;
+
 struct SourcePatternModule {
     std::string name;
-    std::vector<std::variant<PatternArgument, SourcePattern, SourceConstrainedCapture>> arguments;
+    std::vector<SourcePatternArgument> arguments;
 };
 
 struct SourceCapture {

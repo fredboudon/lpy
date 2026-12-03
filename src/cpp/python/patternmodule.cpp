@@ -130,25 +130,7 @@ PatternModule::~PatternModule() { }
 
 void PatternModule::__processPatternModule(const std::string& argstr, int lineno)
 {
-  if (getClass() == ModuleClass::GetModule) {
-	  // get all arguments. suppose to have 2 : one var and one class
-	  std::vector<std::string> args = LpyParsing::parse_arguments(argstr);
-	  if (args.size() != 2)LsysError("Invalid construction of $.","",lineno);
-	  // we look for a var name in 0 and a module class in 1 
-	  std::pair<std::string,std::string> vartxt = LpyParsing::parse_variable(args[0],lineno);
-	  // add var
-	  if(LpyParsing::isValidVariableName(vartxt.first)){
-		LsysVar var(vartxt.first);
-		if(!vartxt.second.empty())var.setCondition(vartxt.second,lineno);
-		append(var);
-	  }
-	  else LsysError("Invalid construction of $. No variable set.","",lineno);
-	  // add class module
-	  PatternModule p(args[1],lineno);
-	  if (p.size() != 0)LsysError("Invalid construction of $.","",lineno);
-	  append(LsysVar(boost::python::object(p.getClass())));
-  }
-  else LpyParsing::parsePatternArguments(*this, argstr, lineno);
+  LpyParsing::parsePatternArguments(*this, argstr, lineno);
 }
 
 std::vector<std::string> PatternModule::getVarNames() const

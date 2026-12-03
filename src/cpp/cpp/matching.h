@@ -102,8 +102,8 @@ struct NativeMatching {
     }
     static core::ModuleClassPtr captured_class(const PatternArgument& argument) { return argument.getModuleClass(); }
 
-    static void capture_module(Iterator it, Iterator, Iterator, Arguments& captures, Filter) {
-        captures.push_back({*it});
+    static MatchValue module_value(Iterator it, Iterator, Iterator, Filter) {
+        return {*it};
     }
     static void capture_iterator(const PatternModule& pattern, Iterator it, Iterator begin, Iterator, Arguments& captures) {
         captures.push_back({IteratorCapture{static_cast<std::size_t>(std::distance(begin, it))}});

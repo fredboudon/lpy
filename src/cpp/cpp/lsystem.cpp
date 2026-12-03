@@ -8,6 +8,7 @@
 #include <QProcess>
 #include <QTemporaryDir>
 
+#include <cmath>
 #include <exception>
 #include <filesystem>
 #include <fstream>
@@ -41,6 +42,7 @@ void writeSource(std::ostream& output, const SourceModel& model)
 #include <limits>
 #include <map>
 #include <stdexcept>
+#include <memory>
 #include <string>
 #include <string_view>
 #include <type_traits>
@@ -69,16 +71,17 @@ int lpy_scale_value(Value value) {
     return static_cast<int>(value);
 }
 
-using Emit = void (*)(void*, const char*, std::size_t, const double*, std::size_t) noexcept;
+using Emit = void (*)(void*, const char*, std::size_t, const double*, std::size_t, const void*) noexcept;
 
 struct LpyModule {
     std::string name;
     std::vector<double> args;
+    std::shared_ptr<const void> captured{};
 };
 using LpyString = std::vector<LpyModule>;
 using LpyCaptures = std::map<std::string, double>;
 
-enum class CaptureKind { Missing, Number, List, Keywords, Text };
+enum class CaptureKind { Missing, Number, List, Keywords, Text, Module };
 
 struct CaptureView {
     CaptureKind kind = CaptureKind::Missing;
@@ -89,6 +92,9 @@ struct CaptureView {
     std::size_t textSize = 0;
     const char* key = nullptr;
     std::size_t keySize = 0;
+    const void* module = nullptr;
+    const void* (*copyModule)(const void*) noexcept = nullptr;
+    void (*deleteModule)(const void*) noexcept = nullptr;
 };
 
 class LpyCapture {
@@ -114,6 +120,15 @@ public:
             break;
         }
         case CaptureKind::Text: value_ = std::string(view.text, view.textSize); break;
+        case CaptureKind::Module: {
+            std::shared_ptr<const void> captured(view.copyModule(view.module), view.deleteModule);
+            if (!captured) throw std::bad_alloc();
+            LpyModule module{std::string(view.text, view.textSize), {}, std::move(captured)};
+            module.args.reserve(view.count);
+            for (std::size_t i = 0; i < view.count; ++i) module.args.push_back(view.items[i].number);
+            value_ = std::move(module);
+            break;
+        }
         case CaptureKind::Missing: break;
         }
     }
@@ -135,10 +150,14 @@ public:
     const List& items() const { return std::get<List>(value_); }
     const Keywords& keywords() const { return std::get<Keywords>(value_); }
     const std::string& text() const { return std::get<std::string>(value_); }
+    const LpyModule& module() const { return std::get<LpyModule>(value_); }
 
 private:
-    std::variant<std::monostate, double, List, Keywords, std::string> value_;
+    std::variant<std::monostate, double, List, Keywords, std::string, LpyModule> value_;
 };
+
+const LpyModule& lpy_reinsert(const LpyModule& module) { return module; }
+const LpyModule& lpy_reinsert(const LpyCapture& capture) { return capture.module(); }
 
 using LpyPatternCaptures = std::map<std::string, LpyCapture>;
 using Capture = bool (*)(void*, const char*, std::size_t, const CaptureView*) noexcept;
@@ -266,12 +285,12 @@ struct Producer {
         append(name, arguments.begin(), arguments.size());
     }
     void operator()(const LpyModule& module) {
-        append(module.name, module.args.data(), module.args.size());
+        append(module.name, module.args.data(), module.args.size(), module.captured.get());
     }
 
-    void append(std::string_view name, const double* arguments, std::size_t count) {
+    void append(std::string_view name, const double* arguments, std::size_t count, const void* captured = nullptr) {
         applied = true;
-        emit(output, name.data(), name.size(), arguments, count);
+        emit(output, name.data(), name.size(), arguments, count, captured);
     }
 };
 }
@@ -302,7 +321,7 @@ struct Producer {
                << "    Producer lpy_produce{output, emit};\n"
                << "    [[maybe_unused]] const auto nsproduce = [&](const LpyString& modules) {\n"
                << "        for (const auto& module : modules)\n"
-               << "            lpy_produce.append(module.name, module.args.data(), module.args.size());\n"
+               << "            lpy_produce(module);\n"
                << "    };\n"
                << "    try {\n"
                << "        auto body = [&](";
@@ -323,10 +342,10 @@ struct Producer {
     }
 }
 
-using Emit = void (*)(void*, const char*, std::size_t, const double*, std::size_t) noexcept;
+using Emit = void (*)(void*, const char*, std::size_t, const double*, std::size_t, const void*) noexcept;
 
 // Keep this view in sync with the declaration emitted by writeSource.
-enum class CaptureKind { Missing, Number, List, Keywords, Text };
+enum class CaptureKind { Missing, Number, List, Keywords, Text, Module };
 
 struct CaptureView {
     CaptureKind kind = CaptureKind::Missing;
@@ -337,6 +356,9 @@ struct CaptureView {
     std::size_t textSize = 0;
     const char* key = nullptr;
     std::size_t keySize = 0;
+    const void* module = nullptr;
+    const void* (*copyModule)(const void*) noexcept = nullptr;
+    void (*deleteModule)(const void*) noexcept = nullptr;
 };
 
 using Capture = bool (*)(void*, const char*, std::size_t, const CaptureView*) noexcept;
@@ -469,14 +491,31 @@ struct Production {
     LsysRule::Query* context;
 };
 
+double projectedNumber(const PatternValue& value);
+
 void emitModule(void* output, const char* name, std::size_t length,
-                const double* values, std::size_t count) noexcept
+                const double* values, std::size_t count, const void* captured) noexcept
 {
     auto& production = *static_cast<Production*>(output);
     if (production.error) return;
     try {
-        MatchModule module(production.modulesByName.getClass(length ? std::string(name, length) : std::string{}));
-        for (std::size_t index = 0; index < count; ++index) module.append(values[index]);
+        const auto* original = static_cast<const MatchModule*>(captured);
+        const std::string spelling = length ? std::string(name, length) : std::string{};
+        MatchModule module(original && spelling == original->name() ? original->getClass()
+                                                                    : production.modulesByName.getClass(spelling));
+        for (std::size_t index = 0; index < count; ++index) {
+            if (original && index < original->size()) {
+                const auto& value = original->getAt(index);
+                const auto projection = projectedNumber(value);
+                const bool unchanged = projection == values[index] &&
+                    (projection != 0 || std::signbit(projection) == std::signbit(values[index]));
+                if (unchanged || (std::isnan(projection) && std::isnan(values[index]))) {
+                    module.append(value);
+                    continue;
+                }
+            }
+            module.append(values[index]);
+        }
         production.modules.push_back(std::move(module));
     } catch (...) {
         production.error = std::current_exception();
@@ -510,6 +549,11 @@ std::optional<double> numericValue(const PatternValue& scalar)
     }, scalar);
 }
 
+double projectedNumber(const PatternValue& value)
+{
+    return numericValue(value).value_or(std::numeric_limits<double>::quiet_NaN());
+}
+
 using CaptureStorage = std::deque<std::vector<CaptureView>>;
 
 CaptureView captureView(const MatchValue& argument, CaptureStorage& storage)
@@ -536,6 +580,19 @@ CaptureView captureView(const MatchValue& argument, CaptureStorage& storage)
         if (const auto* text = std::get_if<std::string>(scalar))
             return {CaptureKind::Text, 0, nullptr, 0, text->data(), text->size()};
         if (const auto value = numericValue(*scalar)) return {CaptureKind::Number, *value};
+    }
+    if (const auto* module = std::get_if<MatchModule>(&argument.value)) {
+        auto& items = storage.emplace_back();
+        items.reserve(module->size());
+        for (const auto& value : module->getParameterList())
+            items.push_back({CaptureKind::Number, projectedNumber(value)});
+        return {CaptureKind::Module, 0, items.data(), items.size(), module->name().data(), module->name().size(),
+                nullptr, 0, module,
+                [](const void* original) noexcept -> const void* {
+                    try { return new MatchModule(*static_cast<const MatchModule*>(original)); }
+                    catch (...) { return nullptr; }
+                },
+                [](const void* original) noexcept { delete static_cast<const MatchModule*>(original); }};
     }
     throw std::invalid_argument("Unsupported capture value in a .lcpp rule");
 }
@@ -664,6 +721,8 @@ void Lsystem::read(const std::string& filename)
                                 return (structured || view.kind == CaptureKind::Number) &&
                                        compiled->matches(predicate, view, location);
                             }));
+                    } else if (const auto* target = std::get_if<detail::SourceModuleClass>(&argument)) {
+                        module.append(PatternArgument::moduleClass(bindings->getClass(target->name)));
                     } else module.append(std::get<PatternArgument>(argument));
                 }
                 pattern.push_back(std::move(module));

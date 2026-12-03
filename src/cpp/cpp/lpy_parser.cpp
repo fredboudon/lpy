@@ -91,9 +91,12 @@ std::string cppLayout(Text source)
     return layout;
 }
 
-syntax::ModuleResolver cppModuleResolver(Text layout, const SourceModel& model)
+core::ModuleKind patternKind(Text name, const SourceModel& model);
+
+syntax::ModuleResolver cppModuleResolver(Text layout, const SourceModel& model,
+                                         syntax::ModuleForm reference = syntax::ModuleForm::Plain)
 {
-    return [layout, &model](syntax::SourceSpan name) {
+    return [layout, &model, reference](syntax::SourceSpan name) {
         const auto token = name.text(layout);
         std::size_t length = 0;
         core::ModuleClassTable::get().findPrefix(token.begin(), token.end(), length);
@@ -104,16 +107,20 @@ syntax::ModuleResolver cppModuleResolver(Text layout, const SourceModel& model)
             }
         }
         if (!length && !token.empty() && syntax::isLetter(token.front())) length = 1;
-        return syntax::ModuleName{length};
+        const auto form = reference != syntax::ModuleForm::Plain && length &&
+                          patternKind(token.substr(0, length), model) == core::ModuleKind::ModuleCapture
+                          ? reference : syntax::ModuleForm::Plain;
+        return syntax::ModuleName{length, form};
     };
 }
 
 syntax::LstringNode parseCppLstring(Text source, Text layout, syntax::SourceSpan span, const SourceModel& model,
-                                   bool unpackArguments = false)
+                                   bool production = false)
 {
     syntax::LstringOptions options;
-    options.unpackArguments = unpackArguments;
-    return syntax::parseLstring(source, layout, span, options, cppModuleResolver(layout, model));
+    options.unpackArguments = production;
+    const auto reference = production ? syntax::ModuleForm::Insertion : syntax::ModuleForm::Plain;
+    return syntax::parseLstring(source, layout, span, options, cppModuleResolver(layout, model, reference));
 }
 
 core::ModuleKind patternKind(Text name, const SourceModel& model)
@@ -153,6 +160,21 @@ PatternArgument repetitionBound(Text text)
     return PatternArgument::literal(value);
 }
 
+SourcePatternArgument lowerCppCapture(const syntax::CaptureNode& capture, Text source, SourceModel& model,
+                                       bool structured)
+{
+    if (capture.kind == syntax::CaptureKind::Ignored) return PatternArgument::capture("-");
+    const std::string name(capture.name.text(source));
+    if (!capture.constraint) return PatternArgument::capture(name);
+
+    const auto expression = capture.constraint->expression;
+    const bool pack = capture.kind == syntax::CaptureKind::PositionalPack ||
+                      capture.kind == syntax::CaptureKind::KeywordPack;
+    const auto index = model.constraints.size();
+    model.constraints.push_back({name, {expression.line, std::string(expression.text(source))}, pack || structured});
+    return SourceConstrainedCapture{index};
+}
+
 SourcePattern lowerCppPattern(const syntax::PatternNode& node, Text source, SourceModel& model)
 {
     SourcePattern pattern;
@@ -168,24 +190,14 @@ SourcePattern lowerCppPattern(const syntax::PatternNode& node, Text source, Sour
             for (const auto& bound : {repetition->minimum, repetition->maximum}) {
                 if (bound) module.arguments.emplace_back(repetitionBound(bound->text(source)));
             }
+        } else if (const auto* capture = std::get_if<syntax::ModuleCaptureNode>(&term.expression)) {
+            module.arguments.push_back(lowerCppCapture(capture->variable, source, model, true));
+            module.arguments.emplace_back(SourceModuleClass{std::string(capture->target.text(source))});
         } else {
             const bool wildcard = patternKind(module.name, model) == core::ModuleKind::Star;
             for (const auto& argument : term.arguments) {
                 if (const auto* capture = std::get_if<syntax::CaptureNode>(&argument)) {
-                    if (capture->kind == syntax::CaptureKind::Ignored) {
-                        module.arguments.emplace_back(PatternArgument::capture("-"));
-                    } else if (capture->constraint) {
-                        const auto expression = capture->constraint->expression;
-                        const bool pack = capture->kind == syntax::CaptureKind::PositionalPack ||
-                                          capture->kind == syntax::CaptureKind::KeywordPack;
-                        const bool moduleName = wildcard && module.arguments.empty();
-                        module.arguments.emplace_back(SourceConstrainedCapture{model.constraints.size()});
-                        model.constraints.push_back({std::string(capture->name.text(source)),
-                                                     {expression.line, std::string(expression.text(source))},
-                                                     pack || moduleName});
-                    } else {
-                        module.arguments.emplace_back(PatternArgument::capture(std::string(capture->name.text(source))));
-                    }
+                    module.arguments.push_back(lowerCppCapture(*capture, source, model, wildcard && module.arguments.empty()));
                 } else {
                     const auto value = std::get<syntax::FixedValueNode>(argument).expression;
                     module.arguments.emplace_back(PatternArgument::literal(number(std::string(value.text(source)))));
@@ -199,7 +211,7 @@ SourcePattern lowerCppPattern(const syntax::PatternNode& node, Text source, Sour
 
 SourcePattern readPattern(Text source, Text layout, syntax::SourceSpan span, SourceModel& model)
 {
-    const syntax::PatternParser parser(source, layout, {}, cppModuleResolver(layout, model),
+    const syntax::PatternParser parser(source, layout, {}, cppModuleResolver(layout, model, syntax::ModuleForm::Capture),
         [&](syntax::SourceSpan name) { return patternKind(name.text(source), model); }, {true, false});
     return lowerCppPattern(parser.parse(span), source, model);
 }
@@ -208,7 +220,7 @@ void collectCaptures(const SourcePattern& pattern, std::vector<SourceCapture>& c
                      std::set<std::string>& names, const SourceModel& model, bool structured = false)
 {
     for (const auto& module : pattern) {
-        const bool wildcard = patternKind(module.name, model) == core::ModuleKind::Star;
+        const auto kind = patternKind(module.name, model);
         for (const auto& argument : module.arguments) {
             if (const auto* nested = std::get_if<SourcePattern>(&argument)) {
                 collectCaptures(*nested, captures, names, model, true);
@@ -223,8 +235,9 @@ void collectCaptures(const SourcePattern& pattern, std::vector<SourceCapture>& c
             const auto name = variable.varname();
             if (name == "lpy_produce" || !names.insert(name).second)
                 throw std::runtime_error("invalid or duplicate capture name '" + name + "'");
-            const bool moduleName = wildcard && &argument == &module.arguments.front();
-            captures.push_back({name, structured || moduleName || variable.isArgs() || variable.isKwds()});
+            const bool moduleName = kind == core::ModuleKind::Star && &argument == &module.arguments.front();
+            captures.push_back({name, structured || moduleName || kind == core::ModuleKind::ModuleCapture ||
+                                      variable.isArgs() || variable.isKwds()});
         }
     }
 }
@@ -266,6 +279,14 @@ std::string lowerCppBody(Text source, Text layout, const syntax::CodeBody& body,
                         syntax::HostSyntax::Braced, syntax::CodeScope::Host);
                     return lowerCppBody(source, layout, nested, line, model);
                 };
+                if (module.insertion) {
+                    code << separator;
+                    if (!expression) code << "lpy_produce(";
+                    code << "lpy_reinsert(" << lower(module.insertion->expression) << ')';
+                    if (!expression) code << "); ";
+                    separator = expression ? ", " : "";
+                    continue;
+                }
                 const auto& unpacking = module.arguments.unpacking;
                 if (module.argumentList) {
                     auto rest = *module.argumentList;

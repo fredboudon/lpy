@@ -166,6 +166,7 @@ struct ParsedModule {
     std::string rawArguments;
     std::vector<std::string> arguments;
     bool hasUnpacking = false;
+    bool isInsertion = false;
 };
 
 static std::string emitPythonLstring(const std::vector<ParsedModule>& modules);
@@ -229,7 +230,7 @@ static syntax::ModuleResolver pythonModuleResolver(SourceIterator origin, bool p
         if (!type) return syntax::ModuleName{};
         auto form = syntax::ModuleForm::Plain;
         if (type == ModuleClass::GetModule)
-            form = production ? syntax::ModuleForm::Variable : syntax::ModuleForm::Capture;
+            form = production ? syntax::ModuleForm::Insertion : syntax::ModuleForm::Capture;
         else if (type == ModuleClass::CpfgSurface) form = syntax::ModuleForm::Surface;
         return syntax::ModuleName{length, form};
     };
@@ -255,26 +256,23 @@ static syntax::LstringNode readPythonLstring(std::string_view source, syntax::So
     return {span, {}};
 }
 
-static ParsedModule materializePythonModule(const syntax::LstringModule& module, std::string_view source,
-                                            bool production, int lineno)
+static ParsedModule materializePythonModule(const syntax::LstringModule& module, std::string_view source)
 {
     auto& table = ModuleClassTable::get();
     const auto type = table.getClass(std::string(module.name.text(source)));
     ParsedModule parsed{type->getId(), {}, {}};
-    if (module.capturedModule) {
-        const auto target = materializePythonModule(*module.capturedModule, source, production, lineno);
-        const auto targetType = table.getClass(target.id);
-        if (targetType == ModuleClass::GetModule)
-            LsysSyntaxError("Invalid construction for get module '$'" + targetType->name + ".", "", lineno);
-        parsed.rawArguments = target.rawArguments + "," + targetType->name;
+    if (module.capture) {
+        parsed.rawArguments = std::string(module.capture->variable.text(source)) + "," +
+                              std::string(module.capture->target.text(source));
+        return parsed;
+    }
+    if (module.insertion) {
+        parsed.isInsertion = true;
+        parsed.rawArguments = module.insertion->expression.text(source);
         return parsed;
     }
     if (module.shorthand) {
         const auto text = module.shorthand->text(source);
-        if (type == ModuleClass::GetModule) {
-            parsed.rawArguments = text;
-            return parsed;
-        }
         parsed.arguments.push_back("'" + std::string(text) + "'");
         parsed.rawArguments = parsed.arguments.back() + ",";
     }
@@ -310,14 +308,12 @@ static ParsedModule materializePythonModule(const syntax::LstringModule& module,
     return parsed;
 }
 
-static std::vector<ParsedModule> materializePythonLstring(const syntax::LstringNode& node, std::string_view source,
-                                                          bool production, int lineno)
+static std::vector<ParsedModule> materializePythonLstring(const syntax::LstringNode& node, std::string_view source)
 {
     std::vector<ParsedModule> modules;
     modules.reserve(node.modules.size());
     for (const auto& module : node.modules)
-        modules.push_back(materializePythonModule(module, source, production,
-                                                 lineno < 0 ? -1 : static_cast<int>(module.source.line)));
+        modules.push_back(materializePythonModule(module, source));
     return modules;
 }
 
@@ -343,6 +339,16 @@ static void lowerPythonPatternExpression(PatternModule& module, const syntax::Pa
         for (const auto& bound : {repetition->minimum, repetition->maximum}) {
             if (bound) module.append(LsysVar(LsysContext::currentContext()->evaluate(std::string(bound->text(source)))));
         }
+    } else if (const auto* capture = std::get_if<syntax::ModuleCaptureNode>(&expression)) {
+        LsysVar variable(std::string(capture->variable.name.text(source)));
+        if (capture->variable.constraint) {
+            const auto condition = capture->variable.constraint->expression;
+            variable.setCondition(std::string(condition.text(source)),
+                                  lineno < 0 ? -1 : static_cast<int>(condition.line));
+        }
+        module.append(variable);
+        const auto target = ModuleClassTable::get().getClass(std::string(capture->target.text(source)));
+        module.append(LsysVar(boost::python::object(target)));
     }
 }
 
@@ -385,8 +391,8 @@ static PatternString lowerPythonPattern(const syntax::PatternNode& node, std::st
     for (const auto& term : node.terms) {
         const auto line = lineno < 0 ? -1 : static_cast<int>(term.module.source.line);
         const auto type = ModuleClassTable::get().getClass(std::string(term.module.name.text(source)));
-        if (type == ModuleClass::GetModule || term.module.shorthand) {
-            const auto module = materializePythonModule(term.module, source, false, line);
+        if (term.module.shorthand) {
+            const auto module = materializePythonModule(term.module, source);
             result.append(PatternModule(module.id, module.rawArguments, line));
         } else {
             PatternModule module(type->getId());
@@ -418,6 +424,12 @@ void LpyParsing::parsePatternArguments(PatternModule& module, const std::string&
         const auto line = lineno < 0 ? 1u : static_cast<std::size_t>(lineno);
         const auto args = syntax::parseLstringArguments(source, source, {0, source.size(), line}, pythonArgumentToken);
         const auto parser = pythonPatternParser(source, lineno);
+        if (module.isGetModule()) {
+            if (args.hasEmptyArgument || args.values.size() != 2)
+                throw syntax::ParseError("Expected '$(variable, Module)' in pattern", line, true);
+            lowerPythonPatternExpression(module, parser.moduleCapture({args.values[0], args.values[1]}), source, lineno);
+            return;
+        }
         const auto node = parser.expression(module.getClass()->kind(), args, line);
         if (std::holds_alternative<std::monostate>(node))
             lowerPythonPatternArguments(module, parser.arguments(args), source, lineno);
@@ -451,7 +463,7 @@ static std::string lowerPythonBody(const std::string& source, const syntax::Code
             const int line = knownLines ? static_cast<int>(production->source.line) : -1;
             const auto lstring = readPythonLstring(source, production->operand, source.cbegin(),
                                                     production->wrapped ? '\0' : '\n', true, line);
-            const auto modules = materializePythonLstring(lstring, source, true, line);
+            const auto modules = materializePythonLstring(lstring, source);
             const auto original = production->source.text(source);
             const auto sourceLines = std::count(original.begin(), original.end(), '\n');
             if (production->command == syntax::ProductionCommand::MakeString) {
@@ -699,7 +711,7 @@ Lsystem::set( const std::string&   _rules , std::string * pycode,
           case syntax::Directive::Axiom: {
               if (!directive.hasColon) LsysParserSyntaxError("Cannot find ':' after Axiom");
               const auto parsed = readPythonLstring(rules, directive.argument, rules.cbegin(), '\n', true, lineno);
-              const auto axiom = emitPythonLstring(materializePythonLstring(parsed, rules, true, lineno));
+              const auto axiom = emitPythonLstring(materializePythonLstring(parsed, rules));
               axiom_lineno = lineno;
               axiom_is_function = directive.block;
               emitExpression(axiom_is_function ? "def " + LsysContext::AxiomVariable + "() :"
@@ -989,7 +1001,7 @@ std::string LpyParsing::lstring2py( std::string::const_iterator& beg,
   const auto parsed = readPythonLstring(source, {0, source.size(), lineno < 0 ? 1u : static_cast<std::size_t>(lineno)},
                                         beg, delim, true, lineno);
   beg += parsed.source.end;
-  const auto modules = materializePythonLstring(parsed, source, true, lineno);
+  const auto modules = materializePythonLstring(parsed, source);
   if (nbModules) *nbModules = modules.size();
   return emitPythonLstring(modules);
 }
@@ -1002,7 +1014,7 @@ static std::string emitPythonLstring(const std::vector<ParsedModule>& parsedstri
 	  it != parsedstring.end(); ++it){
 		if(!first) result += ",";
 		else first = false;
-		if (it->id == ModuleClass::GetModule->getId()){
+		if (it->isInsertion){
 			result += it->rawArguments;
 		}
 		else {
@@ -1026,7 +1038,7 @@ std::string LpyParsing::lstring2pyparam( std::string::const_iterator& beg,
   const auto parsed = readPythonLstring(source, {0, source.size(), lineno < 0 ? 1u : static_cast<std::size_t>(lineno)},
                                         beg, delim, true, lineno);
   beg += parsed.source.end;
-  return emitParametricProduction(materializePythonLstring(parsed, source, true, lineno),
+  return emitParametricProduction(materializePythonLstring(parsed, source),
                                   std::count(source.begin(), source.begin() + parsed.source.end, '\n'), pprod_id);
 }
 
@@ -1041,7 +1053,7 @@ static std::string emitParametricProduction(const std::vector<ParsedModule>& par
   else {
 	  for(std::vector<ParsedModule>::const_iterator it = parsedstring.begin();
 		  it != parsedstring.end(); ++it){
-			  if (it->id == ModuleClass::GetModule->getId()){
+			  if (it->isInsertion){
 				  // in the case of production $ is only followed by a var name.
 				  pprod->append_variable_module();
 				  result += "," + it->rawArguments;
@@ -1097,7 +1109,7 @@ LpyParsing::parselstring(SourceIterator& beg, SourceIterator endpos, char delim,
                                         beg, delim, production, lineno);
     beg += node.source.end;
     std::vector<std::pair<size_t, std::string>> parsed;
-    for (auto& module : materializePythonLstring(node, source, production, lineno))
+    for (auto& module : materializePythonLstring(node, source))
         parsed.emplace_back(module.id, std::move(module.rawArguments));
     return parsed;
 }

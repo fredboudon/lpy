@@ -1011,3 +1011,89 @@ def test_keyword_unpacking_validates_module_parameters(tmp_path, loader, suffix,
     system = loader(str(model))
     with pytest.raises((ValueError, RuntimeError, TypeError), match=diagnostic):
         system.derive()
+
+
+@pytest.mark.parametrize(
+    "loader, suffix, condition, body",
+    [
+        (lpy.Lsystem, ".lpy", "m[0] > 0", """\
+    temp = makestring($(m))
+    nproduce $m
+    nsproduce(temp)
+    produce $(m)
+"""),
+        (LsystemCpp, ".lcpp", "m.module().args[0] > 0", """\
+    const auto temp = makestring($(m));
+    nproduce $m;
+    nsproduce(temp);
+    produce $(m);
+"""),
+    ],
+)
+def test_module_capture_and_insertion_use_the_shared_ast(tmp_path, loader, suffix, condition, body):
+    model = tmp_path / ("module-capture" + suffix)
+    model.write_text(
+        "module CaptureOriginal(value)\nmodule CaptureAlias = CaptureOriginal\n"
+        "Axiom: CaptureOriginal(4) CaptureOriginal(-1) B(5) C\nproduction:\n"
+        f"$CaptureAlias(m if {condition}):\n{body}"
+        "$(other, B):\n    produce $(other) [ $other ]\nendlsystem\n"
+    )
+    result = loader(str(model)).derive()
+    assert [(module.name, module.args) for module in result] == [
+        ("CaptureOriginal", [4]), ("CaptureOriginal", [4]), ("CaptureOriginal", [4]),
+        ("CaptureOriginal", [-1]), ("B", [5]), ("[", []), ("B", [5]), ("]", []), ("C", []),
+    ]
+
+
+def test_cpp_saved_module_capture_retains_class_and_typed_arguments(tmp_path):
+    model = tmp_path / "saved-module.lcpp"
+    model.write_text("""\
+LpyString saved;
+module SavedModule
+Axiom: SavedModule B
+production:
+$SavedModule(m):
+    saved = makestring($m);
+    produce;
+B:
+    nsproduce(saved);
+endlsystem
+""")
+    system = LsystemCpp(str(model))
+    source = ModuleStringCpp([MatchModuleCpp("SavedModule", [True, "value", 2**64 - 1, 0.5]), MatchModuleCpp("B")])
+    result = system.derive(source, 1)
+    assert len(result) == 1
+    assert result[0].mclass.id == source[0].mclass.id
+    assert result[0].args == [True, "value", 2**64 - 1, 0.5]
+    assert [type(value) for value in result[0].args] == [bool, str, int, float]
+
+
+@pytest.mark.parametrize(
+    "loader, suffix, body",
+    [
+        (lpy.Lsystem, ".lpy", """\
+    captures = {}
+    if InLeftContext($A(m), captures):
+        produce $(captures["m"])
+"""),
+        (LsystemCpp, ".lcpp", """\
+    LpyPatternCaptures captures;
+    if (InLeftContext($A(m), captures)) {
+        produce $(captures.at("m"));
+    }
+"""),
+    ],
+)
+def test_module_capture_query_can_reinsert_the_matched_module(tmp_path, loader, suffix, body):
+    model = tmp_path / ("module-capture-query" + suffix)
+    model.write_text("Axiom: A(7)B\nproduction:\nB:\n" + body + "endlsystem\n")
+    result = loader(str(model)).derive()
+    assert [(module.name, module.args) for module in result] == [("A", [7]), ("A", [7])]
+
+
+@pytest.mark.parametrize("loader, suffix", [(lpy.Lsystem, ".lpy"), (LsystemCpp, ".lcpp")])
+def test_malformed_module_capture_requires_a_named_variable(tmp_path, loader, suffix):
+    model = tmp_path / ("invalid-module-capture" + suffix)
+    model.write_text("Axiom: A\nproduction:\n$A(42):\n    produce B\nendlsystem\n")
+    with pytest.raises((ValueError, RuntimeError, SyntaxError), match="Expected a named module capture"):
+        loader(str(model))

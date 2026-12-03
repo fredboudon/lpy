@@ -24,8 +24,6 @@ struct RepetitionNode {
     std::optional<SourceSpan> maximum;
 };
 
-using PatternExpression = std::variant<std::monostate, AlternativeNode, RepetitionNode>;
-
 enum class CaptureKind { Named, Ignored, PositionalPack, KeywordPack };
 
 struct ConstraintNode {
@@ -41,6 +39,13 @@ struct CaptureNode {
 struct FixedValueNode {
     SourceSpan expression;
 };
+
+struct ModuleCaptureNode {
+    CaptureNode variable;
+    SourceSpan target;
+};
+
+using PatternExpression = std::variant<std::monostate, AlternativeNode, RepetitionNode, ModuleCaptureNode>;
 
 using PatternArgumentNode = std::variant<CaptureNode, FixedValueNode>;
 
@@ -69,6 +74,7 @@ public:
 
     PatternNode parse(SourceSpan span) const;
     PatternExpression expression(ModuleKind kind, const LstringArguments& arguments, std::size_t line) const;
+    ModuleCaptureNode moduleCapture(ModuleCaptureOperands operands) const;
     std::vector<PatternArgumentNode> arguments(const LstringArguments& raw) const;
 
 private:

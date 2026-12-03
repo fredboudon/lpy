@@ -56,9 +56,13 @@ LstringModule parseModule(Cursor& cursor, std::string_view source, const Lstring
         throw ParseError(std::string("Invalid symbol '") + ch + "' in AxialTree.", line);
     const auto nameEnd = start + name.length;
     cursor.advance(nameEnd);
-    LstringModule module{{start, nameEnd, line}, {start, nameEnd, line}, {}, {}, {}, {}};
+    LstringModule module{{start, nameEnd, line}, {start, nameEnd, line}, {}, {}, {}, {}, {}};
     auto open = skipHorizontalSpace(spelling, nameEnd, spelling.size());
-    if (open == spelling.size() || spelling[open] == options.delimiter) return module;
+    if (open == spelling.size() || spelling[open] == options.delimiter) {
+        if (name.form == ModuleForm::Insertion || name.form == ModuleForm::Capture)
+            throw ParseError("Missing operand for '$'", line);
+        return module;
+    }
     if (spelling[open] != '(' && name.form != ModuleForm::Plain) {
         cursor.advance(open);
         switch (name.form) {
@@ -67,17 +71,26 @@ LstringModule parseModule(Cursor& cursor, std::string_view source, const Lstring
             module.shorthand = SourceSpan{open, open + 1, cursor.line};
             cursor.advance(++open);
             break;
-        case ModuleForm::Variable: {
+        case ModuleForm::Insertion: {
             auto end = open;
-            while (end < spelling.size() &&
-                   isIdentifierPart(spelling[end])) ++end;
-            module.shorthand = SourceSpan{open, end, cursor.line};
+            if (!isIdentifierStart(spelling[open])) throw ParseError("Expected a module variable after '$'", line);
+            while (end < spelling.size() && isIdentifierPart(spelling[end])) ++end;
+            module.insertion = ModuleInsertionNode{{open, end, cursor.line}};
             cursor.advance(end);
             break;
         }
-        case ModuleForm::Capture:
-            module.capturedModule = std::make_unique<LstringModule>(parseModule(cursor, source, options, resolve));
+        case ModuleForm::Capture: {
+            const auto target = parseModule(cursor, source, options, [&](SourceSpan span) {
+                const auto resolved = resolve(span);
+                if (resolved.form != ModuleForm::Plain)
+                    throw ParseError("Expected a module class after '$'", span.line);
+                return resolved;
+            });
+            if (target.arguments.hasEmptyArgument || target.arguments.values.size() != 1)
+                throw ParseError("Expected '$Module(variable)' in pattern", line);
+            module.capture = ModuleCaptureOperands{target.arguments.values.front(), target.name};
             break;
+        }
         }
     }
     if (open < spelling.size() && spelling[open] == '(') {
@@ -87,7 +100,16 @@ LstringModule parseModule(Cursor& cursor, std::string_view source, const Lstring
         if (close == spelling.size()) throw ParseError("Missing ')' in module arguments", line);
         module.argumentList = SourceSpan{open + 1, close, cursor.line};
         module.arguments = parseLstringArguments(source, cursor.layout, *module.argumentList, options.argumentToken);
-        if (options.unpackArguments) parseUnpacking(module.arguments, cursor.layout);
+        const auto& args = module.arguments.values;
+        if (name.form == ModuleForm::Insertion) {
+            if (module.arguments.hasEmptyArgument || args.size() != 1)
+                throw ParseError("Expected one module expression in '$()'", line);
+            module.insertion = ModuleInsertionNode{args.front()};
+        } else if (name.form == ModuleForm::Capture) {
+            if (module.arguments.hasEmptyArgument || args.size() != 2)
+                throw ParseError("Expected '$(variable, Module)' in pattern", line);
+            module.capture = ModuleCaptureOperands{args[0], args[1]};
+        } else if (options.unpackArguments) parseUnpacking(module.arguments, cursor.layout);
         cursor.advance(close + 1);
     }
     module.source.end = cursor.offset;
