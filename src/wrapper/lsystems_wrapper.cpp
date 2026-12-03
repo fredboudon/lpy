@@ -91,5 +91,8 @@ BOOST_PYTHON_MODULE(__lpy_kernel__)
     export_cpp_modules();
     export_cpp_patterns();
     export_cpp_matching();
+    export_cpp_lsyscontext();
+    export_cpp_lsysrule();
+    export_cpp_lsystem();
 	def("cleanLpy",&cleanLpy);
 };

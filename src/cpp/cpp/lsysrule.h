@@ -55,7 +55,15 @@ public:
             throw std::invalid_argument("Duplicate rule parameter '" + formalParameters_[duplicate] + "'");
     }
 
-    void consider(Filter filter) { filter_ = filter; }
+    void consider(Filter filter) {
+        if (filter != ownedFilter_.get()) ownedFilter_.reset();
+        filter_ = filter;
+    }
+
+    void consider(std::shared_ptr<const ModuleFilter> filter) {
+        filter_ = filter.get();
+        ownedFilter_ = std::move(filter);
+    }
     std::string name() const { return formatHeader(); }
 
 private:
@@ -70,6 +78,7 @@ private:
     }
 
     Body body_;
+    std::shared_ptr<const ModuleFilter> ownedFilter_;
 };
 
 } // namespace cpp

@@ -3,6 +3,10 @@ import pytest
 from openalea import lpy
 from openalea.lpy import (
     IteratorCaptureCpp,
+    LsysContext,
+    LsysContextCpp,
+    LsysRuleCpp,
+    LsystemCpp,
     MatchModuleCpp,
     MatchingEngineCpp,
     Module,
@@ -15,6 +19,8 @@ from openalea.lpy import (
     PatternModuleCpp,
     PatternStringCpp,
     PatternVariableCpp,
+    eBackward,
+    nproduceCpp,
 )
 
 
@@ -107,3 +113,130 @@ def test_cpp_axial_filter_and_native_capture_objects():
     assert isinstance(position, IteratorCaptureCpp) and position.position == 2
     assert isinstance(module, MatchModuleCpp) and module.args == [8]
     assert MatchingEngineCpp.left_match(source, PatternStringCpp(PatternModuleCpp(start.mclass)), -1, IgnoreModule()) == []
+
+
+def test_cpp_context_manages_declarations_and_restores_python_context():
+    python_context = LsysContext()
+    python_context.makeCurrent()
+    try:
+        context = LsysContextCpp()
+        module_class = context.declare("CppScopedModule", ("weight",))
+        context.declareAlias("CppScopedAlias", module_class)
+        assert context.isDeclared(module_class)
+        assert [module.name for module in context.declaredModules()] == ["CppScopedModule"]
+        assert ModuleClassTable.get().find("CppScopedAlias") is None
+        with pytest.raises(RuntimeError, match="leave native context"):
+            with context as active:
+                active.group = 2
+                assert LsysContextCpp.current().getGroup() == 2
+                assert ModuleClassTable.get().find("CppScopedAlias").id == module_class.id
+                active.nproduce(MatchModuleCpp(module_class, [5]))
+                assert active.get_nproduction()[0].args == [5]
+                active.reset_nproduction()
+                assert not active.get_nproduction()
+                raise RuntimeError("leave native context")
+        assert python_context.isCurrent()
+        assert LsysContextCpp.current() is None
+        assert ModuleClassTable.get().find("CppScopedAlias") is None
+    finally:
+        python_context.done()
+
+
+def test_cpp_rule_wraps_captures_contexts_and_a_python_callable():
+    value = PatternArgumentCpp.capture("value")
+    item = PatternModuleCpp("CppRuleInput", [value])
+    left = PatternModuleCpp("CppRuleLeft", [PatternArgumentCpp.capture("left")])
+    result = MatchModuleCpp("CppRuleOutput", [7])
+    rule = LsysRuleCpp(item, lambda captures: result if sum(captures) == 7 else None, left=left)
+    source = ModuleStringCpp([MatchModuleCpp("CppRuleLeft", [5]), MatchModuleCpp("CppRuleInput", [2])])
+    assert rule.parameterNames() == ["left", "value"]
+    assert rule.match(source, start=1) == (2, [5, 2])
+    assert rule.reverse_match(source) == (0, [5, 2])
+    assert rule.match(source, start=0) is None
+    assert rule.apply([5, 2])[0].args == [7]
+    assert rule([5, 0]) is None
+    assert [module.name for module in rule.process(source)] == ["CppRuleLeft", "CppRuleOutput"]
+    assert LsysRuleCpp(item, lambda captures: []).apply([2]) is not None
+    with pytest.raises(TypeError, match="body must be callable"):
+        LsysRuleCpp(item, 42)
+
+
+def test_cpp_lsystem_derives_decomposes_and_interprets_with_its_context():
+    system = LsystemCpp()
+    system.filename = "models/native.lcpp"
+    system.axiom = [MatchModuleCpp("CppEngineInput", [4])]
+    system.derivationLength = 1
+    system.context().backward()
+    system.context().group = 1
+    assert system.direction == eBackward
+    assert system.getShortFilename() == "native.lcpp"
+
+    def produce(captures):
+        context = LsysContextCpp.current()
+        assert context.getIterationNb() == 1
+        assert context.getGroup() == 1
+        nproduceCpp(MatchModuleCpp("CppEngineBefore", [captures[0]]))
+        return [MatchModuleCpp("CppEngineMid", [captures[0] + 1])]
+
+    system.addProductionRule(
+        LsysRuleCpp(PatternModuleCpp("CppEngineInput", [PatternArgumentCpp.capture("value")]), produce), group=1
+    )
+    system.addDecompositionRule(
+        LsysRuleCpp(PatternModuleCpp("CppEngineMid", [PatternArgumentCpp.capture("value")]),
+                    lambda captures: MatchModuleCpp("CppEngineDone", captures))
+    )
+    system.addInterpretationRule(
+        LsysRuleCpp(PatternModuleCpp("CppEngineDone", [PatternArgumentCpp.capture("value")]),
+                    lambda captures: MatchModuleCpp("CppEngineDrawing", captures))
+    )
+    assert system.nbProductionRules(1) == 1
+    assert system.productionRule(-1, -1).parameterNames() == ["value"]
+    assert system.nbTotalRules() == 3
+    for generated in (system.derive(), system.derive(1), system.derive(system.axiom, 1)):
+        assert [(module.name, module.args) for module in generated] == [
+            ("CppEngineBefore", [4]), ("CppEngineDone", [5]),
+        ]
+    assert [module.name for module in system.interpret(generated)] == ["CppEngineBefore", "CppEngineDrawing"]
+    assert system.decompose([MatchModuleCpp("CppEngineMid", [8])])[0].name == "CppEngineDone"
+    assert LsysContextCpp.current() is None
+    context = system.context()
+    del system
+    assert context.group == 1
+
+
+def test_cpp_lsystem_owns_rule_callbacks_and_filters_after_copying_a_rule():
+    class IgnoreModule(ModuleFilterCpp):
+        def isIgnored(self, module):
+            return module.name == "CppRuleIgnored"
+
+    item = PatternModuleCpp("CppRuleCentre")
+    right = PatternModuleCpp("CppRuleRight")
+    rule = LsysRuleCpp(item, lambda captures: MatchModuleCpp("CppRuleMatched"), right=right)
+    rule.consider(IgnoreModule())
+    system = LsystemCpp()
+    system.addProductionRule(rule)
+    del rule
+    source = [MatchModuleCpp(name) for name in ("CppRuleCentre", "CppRuleIgnored", "CppRuleRight")]
+    assert [module.name for module in system.derive(source, 1)] == [
+        "CppRuleMatched", "CppRuleIgnored", "CppRuleRight",
+    ]
+
+
+def test_cpp_rule_body_failure_leaves_the_context_reusable():
+    system = LsystemCpp()
+    system.axiom = MatchModuleCpp("CppRuleRetry")
+    failed = False
+
+    def body(captures):
+        nonlocal failed
+        if not failed:
+            failed = True
+            nproduceCpp(MatchModuleCpp("CppRuleDiscarded"))
+            raise ValueError("rule failed")
+        return (module for module in [MatchModuleCpp("CppRuleRetried")])
+
+    system.addProductionRule(LsysRuleCpp(PatternModuleCpp("CppRuleRetry"), body))
+    with pytest.raises(ValueError, match="rule failed"):
+        system.derive()
+    assert LsysContextCpp.current() is None
+    assert [module.name for module in system.derive()] == ["CppRuleRetried"]
