@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #pragma once
 
+#include "contextquery.h"
 #include "module.h"
 #include "../global.h"
 #include <algorithm>
@@ -31,6 +32,7 @@ public:
     using Arguments = typename Backend::Arguments;
     using IteratorMap = typename Backend::IteratorMap;
     using Filter = typename Backend::Filter;
+    using Query = ContextQuery<Matching>;
 
     virtual ~LsysRule() = default;
 
@@ -122,10 +124,26 @@ public:
                                        lastMatched, right, filter_, contextArgs, map)) return false;
             Backend::append_captures(captures, contextArgs);
         }
-        prepareMatch(MatchLocations{begin, sourceEnd, left, right, lastMatched, map, std::move(derivedContext)});
+        MatchLocations match{begin, sourceEnd, left, right, lastMatched, map, std::move(derivedContext)};
+        prepareMatch(match);
+        if (activeMatch_ && activeMatch_->collecting && &activeMatch_->rule == this) {
+            activeMatch_->query.emplace(begin, sourceEnd, left, right, lastMatched, filter_, map);
+            activeMatch_->derivedContext = std::move(match.derivedContext);
+        }
         arguments = std::move(captures);
         end = direction == eForward ? afterPredecessor : position;
         return true;
+    }
+
+    template<class Apply>
+    bool matchAndApply(const String& source, Iterator position, const String& destination,
+                       Iterator& end, IteratorMap* map, eDirection direction, Apply apply) const {
+        MatchScope scope(*this);
+        Arguments captures;
+        if (!match(source, position, destination, end, captures, map, direction))
+            return false;
+        scope.collecting = false;
+        return apply(captures);
     }
 
     bool reverse_match(const String& source, Iterator position, const String& destination,
@@ -157,10 +175,11 @@ public:
         const auto end = source.end();
         const bool forward = direction == eForward;
         for (auto position = forward ? begin : std::prev(end); position != end;) {
-            Arguments arguments;
             auto next = position;
-            if (match(source, position, destination, next, arguments, nullptr, direction) &&
-                next != position && applyTo(destination, arguments, nullptr, direction)) {
+            if (matchAndApply(source, position, destination, next, nullptr, direction,
+                              [&](const Arguments& arguments) {
+                                  return next != position && applyTo(destination, arguments, nullptr, direction);
+                              })) {
                 position = next;
             } else {
                 Backend::insert_module(destination, *position, direction);
@@ -185,9 +204,32 @@ protected:
         std::shared_ptr<const String> derivedContext;
     };
 
+    Query* currentQuery() const {
+        return activeMatch_ && &activeMatch_->rule == this && activeMatch_->query
+            ? &*activeMatch_->query : nullptr;
+    }
+
     virtual void prepareMatch(const MatchLocations&) const {}
     virtual std::optional<String> execute(const Arguments* arguments) const = 0;
 
+private:
+    struct MatchScope;
+    inline static thread_local MatchScope* activeMatch_ = nullptr;
+
+    // The source and iterator map are only valid during the matched application.
+    struct MatchScope {
+        const LsysRule& rule;
+        std::optional<Query> query;
+        std::shared_ptr<const String> derivedContext;
+        MatchScope* previous;
+        bool collecting = true;
+
+        explicit MatchScope(const LsysRule& rule)
+            : rule(rule), previous(activeMatch_) { activeMatch_ = this; }
+        ~MatchScope() { activeMatch_ = previous; }
+    };
+
+protected:
     void clearRule() {
         id_ = groupId_ = 0;
         prefix_ = 'p';

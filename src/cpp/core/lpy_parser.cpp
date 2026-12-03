@@ -82,6 +82,11 @@ std::optional<ProductionCommand> productionCommandAt(std::string_view source, st
     return end < source.size() && source[end] == '_' ? std::nullopt : std::optional{command};
 }
 
+std::string_view contextQueryKeyword(ContextSide side)
+{
+    return side == ContextSide::Left ? "InLeftContext" : "InRightContext";
+}
+
 RuleExtent readRule(std::string_view layout)
 {
     auto end = lineEnd(layout, 0);

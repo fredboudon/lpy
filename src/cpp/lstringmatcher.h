@@ -30,6 +30,8 @@
 
 #include "axialtree.h"
 #include "lsyscontext.h"
+#include "matching.h"
+#include "core/contextquery.h"
 
 
 #ifndef __lstring_matcher_h__
@@ -42,18 +44,6 @@ LPY_BEGIN_NAMESPACE
 
 class LstringMatcher : public TOOLS(RefCountObject) {
 public:
-	AxialTree::const_iterator begin;
-	AxialTree::const_iterator end;
-
-	AxialTree::const_iterator leftpos;
-
-	AxialTree::const_iterator rightpos;
-	AxialTree::const_iterator rightlastmatch;
-
-    AxialTree::IteratorMap* iteratormap;
-
-    ConsiderFilterPtr filter;
-
 	LstringMatcher(AxialTree::const_iterator _begin,
 				   AxialTree::const_iterator _end,
 				   AxialTree::const_iterator _leftpos,
@@ -76,7 +66,7 @@ public:
 	bool pInRightContext(size_t patternid, boost::python::dict& args);
 	bool inRightContext(const PatternString& pattern, boost::python::dict& args);
 private:
-	void update_returned_args(boost::python::dict& args, const std::vector<std::string>& varnames, const ArgList& values) const;
+    core::ContextQuery<MatchingEngine> query_;
 };
 
 typedef RCPtr<LstringMatcher> LstringMatcherPtr;

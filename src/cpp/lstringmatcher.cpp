@@ -42,8 +42,7 @@ LstringMatcher::LstringMatcher(AxialTree::const_iterator _begin,
 				   AxialTree::const_iterator _rightlastmatch,
                    const ConsiderFilterPtr   _filter,
                    AxialTree::IteratorMap*   _iteratormap):
-  begin(_begin), end(_end), leftpos(_leftpos), 
-  rightpos(_rightpos), rightlastmatch(_rightlastmatch), filter(_filter), iteratormap(_iteratormap)
+  query_(_begin, _end, _leftpos, _rightpos, _rightlastmatch, _filter, _iteratormap)
 {
 }
 
@@ -58,22 +57,10 @@ LstringMatcher::set(AxialTree::const_iterator _begin,
                      const ConsiderFilterPtr   _filter,
                      AxialTree::IteratorMap*   _iteratormap)
 {
-	begin    = _begin ; end = _end;
-	leftpos  = _leftpos ; 
-	rightpos = _rightpos ; rightlastmatch = _rightlastmatch ; 
-    filter   = _filter;
-    iteratormap = _iteratormap;
+    query_ = {_begin, _end, _leftpos, _rightpos, _rightlastmatch, _filter, _iteratormap};
 }
 
 /*---------------------------------------------------------------------------*/
-void LstringMatcher::update_returned_args(boost::python::dict& args, const std::vector<std::string>& varnames, const ArgList& values) const
-{
-	std::vector<std::string>::const_iterator itVar = varnames.begin();
-	ArgList::const_iterator itValue = values.begin();
-	for(;itVar != varnames.end() && itValue != values.end(); ++itVar, ++itValue)
-		args[*itVar] = *itValue;
-}
-
 bool LstringMatcher::pInLeftContext(size_t patternid, boost::python::dict& args)
 {
    PatternString leftcontext = PatternStringManager::get().get_pattern(patternid);
@@ -82,16 +69,11 @@ bool LstringMatcher::pInLeftContext(size_t patternid, boost::python::dict& args)
 
 bool LstringMatcher::inLeftContext(const PatternString& pattern, boost::python::dict& args)
 {
-	AxialTree::const_iterator endposLeft;
-	ArgList values;
-	if(!pattern.empty()){
-		if(!MatchingEngine::left_match(leftpos,begin,end,
-			pattern.const_rbegin(),pattern.const_rend(),
-			endposLeft,filter,values, iteratormap)) return false;
-		leftpos = endposLeft;
-		update_returned_args(args, pattern.getVarNames(), values);
-	}
-	return true;
+    const auto values = query_.left(pattern);
+    if (!values) return false;
+    core::ContextQuery<MatchingEngine>::forEachCapture(pattern, *values,
+        [&](const std::string& name, const boost::python::object& value) { args[name] = value; });
+    return true;
 }
 
 /*---------------------------------------------------------------------------*/
@@ -105,17 +87,11 @@ bool LstringMatcher::pInRightContext(size_t patternid, boost::python::dict& args
 
 bool LstringMatcher::inRightContext(const PatternString& pattern, boost::python::dict& args)
 {
-	AxialTree::const_iterator endposRigth;
-	ArgList values;
-	if(!pattern.empty()){
-		if(!MatchingEngine::right_match(rightpos,begin,end,
-			pattern.const_begin(),pattern.const_end(),
-			rightlastmatch, endposRigth,filter, values, iteratormap)) 
-			return false;
-		rightpos = endposRigth;
-		update_returned_args(args, pattern.getVarNames(), values);
-	}
-	return true;
+    const auto values = query_.right(pattern);
+    if (!values) return false;
+    core::ContextQuery<MatchingEngine>::forEachCapture(pattern, *values,
+        [&](const std::string& name, const boost::python::object& value) { args[name] = value; });
+    return true;
 }
 
 /*---------------------------------------------------------------------------*/

@@ -42,6 +42,12 @@ LPY_BEGIN_NAMESPACE
 class LPY_API MatchingEngine {
 
 public:
+    using Iterator = AxialTree::const_iterator;
+    using IteratorMap = AxialTree::IteratorMap;
+    using Filter = ConsiderFilterPtr;
+    using Arguments = ArgList;
+    using PatternString = LPY(PatternString);
+
     enum eModuleMatchingMethod {
             eMSimple = 0,
             eMWithStar,

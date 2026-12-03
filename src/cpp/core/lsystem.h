@@ -385,10 +385,12 @@ private:
     static bool rewriteAt(const String& source, const RuleMap& rules, String& destination, Iterator current,
                           Iterator& next, IteratorMap* map, eDirection direction, Accept accept, Apply apply) {
         for (const auto* rule : rules[current->getClassId()]) {
-            Arguments captures;
             auto candidate = current;
-            if (rule->match(source, current, destination, candidate, captures, map, direction) &&
-                accept(candidate) && apply(*rule, destination, captures, current, candidate, direction)) {
+            if (rule->matchAndApply(source, current, destination, candidate, map, direction,
+                                    [&](Arguments& captures) {
+                                        return accept(candidate) &&
+                                               apply(*rule, destination, captures, current, candidate, direction);
+                                    })) {
                 next = candidate;
                 return true;
             }

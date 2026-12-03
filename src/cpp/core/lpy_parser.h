@@ -54,6 +54,7 @@ LPY_API RuleHeader splitRule(std::string_view source);
 struct ModuleArguments {
     std::size_t close;
     std::size_t lastComma;
+    std::size_t lastTopLevelComma;
 };
 
 struct NoToken {
@@ -67,6 +68,7 @@ ModuleArguments readModuleArguments(std::string_view source, std::size_t open, S
 {
     auto depth = 1u;
     auto lastComma = open + 1;
+    auto separator = std::string_view::npos;
     for (auto pos = open + 1; pos < source.size();) {
         const auto next = skipToken(pos);
         if (next != pos) {
@@ -75,18 +77,21 @@ ModuleArguments readModuleArguments(std::string_view source, std::size_t open, S
         }
         switch (source[pos]) {
         case '(': ++depth; break;
-        case ')': if (--depth == 0) return {pos, lastComma}; break;
-        case ',': lastComma = pos; break;
+        case ')': if (--depth == 0) return {pos, lastComma, separator}; break;
+        case ',':
+            lastComma = pos;
+            if (depth == 1) separator = pos;
+            break;
         }
         ++pos;
     }
-    return {source.size(), lastComma};
+    return {source.size(), lastComma, separator};
 }
 
 enum class ProductionCommand { Produce, Nproduce, MakeString };
 enum class ProductionTerminator { Newline, SemicolonOrNewline };
 
-struct TranslatedProduction {
+struct TranslatedCode {
     std::string code;
     std::size_t end;
 };
@@ -98,7 +103,7 @@ LPY_API std::string_view productionKeyword(ProductionCommand command);
 // readModule advances past one module and returns the data needed by emit.
 // skipComment returns its end, or its input offset for ordinary source.
 template<class ReadModule, class SkipComment, class Emit>
-std::optional<TranslatedProduction> translateProduction(
+std::optional<TranslatedCode> translateProduction(
     std::string_view layout, std::size_t start, ProductionTerminator terminator,
     ReadModule readModule, SkipComment skipComment, Emit emit)
 {
@@ -147,7 +152,48 @@ std::optional<TranslatedProduction> translateProduction(
         if (skipHorizontalSpace(layout, cursor, end) != end)
             throw std::runtime_error("expected end of line after " + std::string(keyword));
     }
-    return TranslatedProduction{emit(*command, modules, lines), semicolon ? lastModuleEnd : cursor};
+    return TranslatedCode{emit(*command, modules, lines), semicolon ? lastModuleEnd : cursor};
+}
+
+enum class ContextSide { Left, Right };
+
+struct ContextQuerySyntax {
+    ContextSide side;
+    std::string_view pattern;
+    std::string_view patternLayout;
+    std::optional<std::string_view> captures;
+};
+
+LPY_API std::string_view contextQueryKeyword(ContextSide side);
+
+template<class SkipToken, class Emit>
+std::optional<TranslatedCode> translateContextQuery(std::string_view source, std::string_view layout,
+                                                    std::size_t start, SkipToken skipToken, Emit emit)
+{
+    const auto left = matchKeyword(layout, start, contextQueryKeyword(ContextSide::Left));
+    const auto side = left.empty() ? ContextSide::Right : ContextSide::Left;
+    const auto word = left.empty() ? matchKeyword(layout, start, contextQueryKeyword(side)) : left;
+    if (word.empty() || (start && layout[start - 1] == '_')) return std::nullopt;
+    const auto afterKeyword = start + word.size();
+    if (afterKeyword < layout.size() && layout[afterKeyword] == '_') return std::nullopt;
+    const auto open = skipHorizontalSpace(layout, afterKeyword, layout.size());
+    if (open == layout.size() || layout[open] != '(')
+        throw std::runtime_error("expected '(' after " + std::string(word));
+    const auto args = readModuleArguments(layout, open, skipToken);
+    if (args.close == layout.size())
+        throw std::runtime_error("missing ')' at the end of " + std::string(word));
+    const auto split = std::min(args.close, args.lastTopLevelComma);
+    const auto size = split - open - 1;
+    ContextQuerySyntax query{side, source.substr(open + 1, size), layout.substr(open + 1, size), {}};
+    if (split != args.close) {
+        const auto captures = trim(source.substr(split + 1, args.close - split - 1));
+        if (!captures.empty()) query.captures = captures;
+    }
+    auto result = emit(query);
+    const auto sourceLines = std::count(layout.begin() + start, layout.begin() + args.close, '\n');
+    const auto resultLines = std::count(result.begin(), result.end(), '\n');
+    if (resultLines < sourceLines) result.insert(result.size() - 1, sourceLines - resultLines, '\n');
+    return TranslatedCode{std::move(result), args.close + 1};
 }
 
 } // namespace core::syntax

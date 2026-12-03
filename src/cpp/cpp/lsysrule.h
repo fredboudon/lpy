@@ -38,11 +38,18 @@ class LsysRule : public core::LsysRule<detail::RuleBackend> {
 public:
     // An empty string consumes the predecessor. std::nullopt declines the match.
     using Body = std::function<std::optional<ModuleString>(const MatchArguments&)>;
+    using ContextBody = std::function<std::optional<ModuleString>(const MatchArguments&, Query*)>;
 
     LsysRule(Pattern predecessor, Body body, std::size_t id = 0, std::size_t group = 0, char prefix = 'p')
         : LsysRule(Patterns{std::move(predecessor), {}, {}, {}, {}}, std::move(body), id, group, prefix) {}
 
     LsysRule(Patterns patterns, Body body, std::size_t id = 0, std::size_t group = 0, char prefix = 'p')
+        : LsysRule(std::move(patterns), withContext(std::move(body)), id, group, prefix) {}
+
+    LsysRule(Pattern predecessor, ContextBody body, std::size_t id = 0, std::size_t group = 0, char prefix = 'p')
+        : LsysRule(Patterns{std::move(predecessor), {}, {}, {}, {}}, std::move(body), id, group, prefix) {}
+
+    LsysRule(Patterns patterns, ContextBody body, std::size_t id = 0, std::size_t group = 0, char prefix = 'p')
         : Base(id, group, prefix), body_(std::move(body)) {
         if (!body_) throw std::invalid_argument("A rule needs a body");
         if (patterns.predecessor.empty()) throw std::invalid_argument("A rule needs a predecessor");
@@ -67,17 +74,22 @@ public:
     std::string name() const { return formatHeader(); }
 
 private:
+    static ContextBody withContext(Body body) {
+        if (!body) return {};
+        return [body = std::move(body)](const MatchArguments& arguments, Query*) { return body(arguments); };
+    }
+
     std::optional<ModuleString> execute(const MatchArguments* arguments) const override {
         const MatchArguments empty;
         const auto& captures = arguments ? *arguments : empty;
         if (captures.size() != nbParameters()) throw std::invalid_argument("Incorrect number of rule arguments");
         auto* context = LsysContext::current();
-        if (!context) return body_(captures);
+        if (!context) return body_(captures, currentQuery());
         context->reset_nproduction();
-        return context->finishProduction(body_(captures));
+        return context->finishProduction(body_(captures, currentQuery()));
     }
 
-    Body body_;
+    ContextBody body_;
     std::shared_ptr<const ModuleFilter> ownedFilter_;
 };
 

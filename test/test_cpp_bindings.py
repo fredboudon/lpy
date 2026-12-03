@@ -412,3 +412,52 @@ def test_makestring_builds_a_value_before_producing_it(tmp_path, loader, suffix,
     assert [(module.name, module.args) for module in result] == [
         ("B", [3]), ("C", [4]), ("E", [3]),
     ]
+
+
+@pytest.mark.parametrize(
+    "loader, suffix, helper, body",
+    [
+        (lpy.Lsystem, ".lpy", """\
+def read_left(captures):
+    return InLeftContext(,A(left), captures)
+""", """\
+    captures = {}
+    assert not InLeftContext(G)
+    assert read_left(captures)
+    assert InLeftContext(D) and not InLeftContext(D)
+    assert not InRightContext(C(unmatched) G, captures)
+    assert InRightContext(C(right), captures)
+    assert "unmatched" not in captures
+    assert InRightContext(E(7))
+    assert not InRightContext(E(7))
+    produce F(captures["left"] + captures["right"])
+"""),
+        (LsystemCpp, ".lcpp", """\
+bool read_left(LpyCaptures& captures) {
+    return InLeftContext(,A(left), captures);
+}
+""", """\
+    LpyCaptures captures;
+    if (InLeftContext(G) || !read_left(captures)) return;
+    if (!InLeftContext(D) || InLeftContext(D)) return;
+    if (InRightContext(C(unmatched) G, captures)) return;
+    if (!InRightContext(C(right), captures) || captures.count("unmatched")) return;
+    if (!InRightContext(E(7)) || InRightContext(E(7))) return;
+    produce F(captures.at("left") + captures.at("right"))
+"""),
+    ],
+)
+def test_context_queries_follow_axial_context_and_capture_values(tmp_path, loader, suffix, helper, body):
+    model = tmp_path / ("context-queries" + suffix)
+    model.write_text(
+        helper + "Axiom: D ,A(2)[X]B[K]C(5)E(7)\nderivation length: 1\nproduction:\nB:\n" + body + "endlsystem\n"
+    )
+    system = loader(str(model))
+    result = system.derive()
+    assert [(module.name, module.args) for module in result if module.name in ("B", "F")] == [("F", [7])]
+
+    if suffix == ".lcpp":
+        rule = system.productionRule()
+        assert rule.match(system.axiom, start=6) == (7, [])
+        with pytest.raises(RuntimeError, match="Context query requires an active rule match"):
+            rule.apply()

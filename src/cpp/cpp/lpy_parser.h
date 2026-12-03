@@ -22,6 +22,7 @@ struct SourceModel {
     std::size_t iterations = 1;
     std::vector<SourceBlock> declarations;
     std::vector<SourceRule> rules;
+    std::vector<MatchingEngine::PatternString> queries;
 };
 
 SourceModel readModel(const std::string& filename);

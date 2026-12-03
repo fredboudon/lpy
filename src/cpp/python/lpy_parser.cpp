@@ -292,7 +292,7 @@ static std::size_t skipLstringComment(std::string_view source, std::size_t pos, 
     return std::min(syntax::lineEnd(source, pos), std::min(source.find(delimiter, pos + 1), source.size()));
 }
 
-static std::optional<syntax::TranslatedProduction> translatePythonProduction(
+static std::optional<syntax::TranslatedCode> translatePythonProduction(
     SourceIterator begin, SourceIterator pos, SourceIterator end, int lineno)
 {
     if (*pos != 'p' && *pos != 'n' && *pos != 'm') return std::nullopt;
@@ -318,6 +318,33 @@ static std::optional<syntax::TranslatedProduction> translatePythonProduction(
                 }
                 const auto prefix = command == syntax::ProductionCommand::Produce ? "return pproduce" : "pproduce";
                 return prefix + emitParametricProduction(modules, lines);
+            });
+    } catch (const std::runtime_error& error) {
+        LsysSyntaxError(error.what(), "", lineno);
+    }
+    return std::nullopt;
+}
+
+static std::optional<syntax::TranslatedCode> translatePythonContextQuery(
+    SourceIterator begin, SourceIterator pos, SourceIterator end, int lineno)
+{
+    if (*pos != 'I') return std::nullopt;
+    const std::string_view source(&*begin, end - begin);
+    try {
+        return syntax::translateContextQuery(source, source, pos - begin,
+            [&](std::size_t offset) {
+                const auto ch = source[offset];
+                if (ch == '#') return syntax::lineEnd(source, offset);
+                if (ch == '"' || ch == '\'') return pythonStringEnd(source, offset);
+                return offset;
+            },
+            [&](const syntax::ContextQuerySyntax& query) {
+                const PatternString pattern(std::string(query.pattern), lineno);
+                const auto id = PatternStringManager::get().register_pattern(pattern);
+                auto code = "p" + std::string(syntax::contextQueryKeyword(query.side)) + "(" + TOOLS(number)(id);
+                if (query.captures) code += ", " + std::string(*query.captures);
+                else LsysWarning("No parameter dictionnay found in arguments. ", "", lineno);
+                return code + ")";
             });
     } catch (const std::runtime_error& error) {
         LsysSyntaxError(error.what(), "", lineno);
@@ -759,32 +786,19 @@ Lsystem::set( const std::string&   _rules , std::string * pycode,
 		  }
 		  else toendlineA(_it,endpycode);
 		  break;
-		case 'I': // python comments before rules
-		  _it2 = _it;
-			if (has_keyword_pattern(_it,begcode,endpycode,"InLeftContext") || has_keyword_pattern(_it,begcode,endpycode,"InRightContext")){
-				code+=std::string(beg,_it2);
-				while(_it != endpycode && (*_it == ' ' || *_it == '\t') )++_it;
-		
-				if(*_it != '(') LsysParserSyntaxError("Cannot find opening bracket of InContext");
-				std::string::const_iterator eit = next_token(_it,endpycode);
-				std::string::const_iterator epit = eit-1;
-				while (epit != _it && *epit != ',') {
-					--epit;
-					if (epit != _it && *epit == ')') 
-						while (epit != _it && *epit != '(') --epit;
-				}
-				if (epit == _it){
-					LsysParserWarning("No parameter dictionnay found in arguments. ");
-					epit = eit-1;
-				}
+        case 'I':
+          if (const auto query = translatePythonContextQuery(begcode, _it, endpycode, lineno)) {
+            code.append(beg, _it);
+            code += query->code;
+            const auto end = begcode + query->end;
+            lineno += std::count(_it, end, '\n');
+            _it = beg = end;
+          } else {
+            ++_it;
+            toendlineA(_it,endpycode);
+          }
+          break;
 
-				PatternString q(std::string(_it+1,epit),lineno);
-				size_t pid = PatternStringManager::get().register_pattern(q);
-				code += std::string("p")+std::string(_it2,_it+1)+TOOLS(number)(pid)+std::string(epit,eit);
-				beg = eit;
-			}
-			else { if(_it!=endpycode)++_it; toendlineA(_it,endpycode); }
-		  break;
 		default:
 		  toendlineA(_it,endpycode);
 		  break;
@@ -1203,27 +1217,12 @@ LsysRule::getCoreCode() {
         llineno += std::count(_it, end, '\n');
         _lastit = _it = end;
     }
-    else if (has_keyword_pattern(_it,_beg,_end,"InLeftContext") || has_keyword_pattern(_it,_beg,_end,"InRightContext")){
-		definition.insert(definition.end(),_lastit,_cit);
-		while(_it != _end && (*_it == ' ' || *_it == '\t') )++_it;
-		
-		if(*_it != '(') LsysError("Cannot find opening bracket of InContext","",lineno==-1?lineno:lineno+llineno);
-		std::string::const_iterator eit = next_token(_it,_end);
-		std::string::const_iterator epit = eit-1;
-		while (epit != _it && *epit != ',') {
-			--epit;
-			if (epit != _it && *epit == ')') 
-				while (epit != _it && *epit != '(') --epit;
-		}
-		if (epit == _it){
-			LsysWarning("No parameter dictionnay found in arguments. ","",lineno==-1?lineno:lineno+llineno);
-			epit = eit-1;
-		}
-
-		PatternString q(std::string(_it+1,epit),lineno==-1?lineno:lineno+llineno);
-		size_t pid = PatternStringManager::get().register_pattern(q);
-		definition += std::string("p")+std::string(_cit,_it+1)+TOOLS(number)(pid)+std::string(epit,eit);
-		_lastit = eit;
+    else if (const auto query = translatePythonContextQuery(_beg, _it, _end, lineno == -1 ? lineno : lineno + llineno)) {
+        definition.insert(definition.end(), _lastit, _cit);
+        definition += query->code;
+        const auto end = _beg + query->end;
+        llineno += std::count(_it, end, '\n');
+        _lastit = _it = end;
     }
 	else _it++;
   }

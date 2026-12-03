@@ -34,8 +34,11 @@ void writeSource(std::ostream& output, const SourceModel& model)
     output << R"cpp(
 #include <cstddef>
 #include <initializer_list>
+#include <map>
+#include <stdexcept>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 #ifdef _WIN32
@@ -46,12 +49,41 @@ void writeSource(std::ostream& output, const SourceModel& model)
 
 namespace {
 using Emit = void (*)(void*, const char*, std::size_t, const double*, std::size_t) noexcept;
+using Capture = bool (*)(void*, const char*, std::size_t, double) noexcept;
+using Query = int (*)(void*, bool, std::size_t, void*, Capture) noexcept;
 
 struct LpyModule {
     std::string name;
     std::vector<double> args;
 };
 using LpyString = std::vector<LpyModule>;
+using LpyCaptures = std::map<std::string, double>;
+
+struct QueryScope {
+    void* state;
+    Query query;
+    const QueryScope* previous;
+    inline static thread_local const QueryScope* current = nullptr;
+
+    QueryScope(void* state, Query query) : state(state), query(query), previous(current) { current = this; }
+    ~QueryScope() { current = previous; }
+};
+
+bool lpy_query(bool left, std::size_t index, LpyCaptures* captures = nullptr) {
+    const auto* scope = QueryScope::current;
+    if (!scope) throw std::logic_error("Context query requires an active rule match");
+    const auto capture = [](void* target, const char* name, std::size_t length, double value) noexcept {
+        try {
+            static_cast<LpyCaptures*>(target)->insert_or_assign(std::string(name, length), value);
+            return true;
+        } catch (...) {
+            return false;
+        }
+    };
+    const int result = scope->query(scope->state, left, index, captures, capture);
+    if (result < 0) throw std::runtime_error("Context query failed");
+    return result != 0;
+}
 
 struct Producer {
     void* output;
@@ -79,7 +111,8 @@ struct Producer {
     for (std::size_t index = 0; index < model.rules.size(); ++index) {
         const auto& rule = model.rules[index];
         output << "LPY_EXPORT int " << ruleSymbol(index)
-               << "(const double* args, void* output, Emit emit) noexcept {\n"
+               << "(const double* args, void* output, Emit emit, Query query) noexcept {\n"
+               << "    QueryScope activeQuery(output, query);\n"
                << "    Producer lpy_produce{output, emit};\n"
                << "    [[maybe_unused]] const auto nsproduce = [&](const LpyString& modules) {\n"
                << "        for (const auto& module : modules)\n"
@@ -103,11 +136,13 @@ struct Producer {
 }
 
 using Emit = void (*)(void*, const char*, std::size_t, const double*, std::size_t) noexcept;
-using CompiledBody = int (*)(const double*, void*, Emit) noexcept;
+using Capture = bool (*)(void*, const char*, std::size_t, double) noexcept;
+using Query = int (*)(void*, bool, std::size_t, void*, Capture) noexcept;
+using CompiledBody = int (*)(const double*, void*, Emit, Query) noexcept;
 
 class CompiledModel {
 public:
-    explicit CompiledModel(const SourceModel& model)
+    explicit CompiledModel(const SourceModel& model) : queries(model.queries)
     {
         if (!directory_.isValid()) throw std::runtime_error("cannot create temporary build directory");
         const auto source = directory_.filePath("model.cpp");
@@ -162,6 +197,8 @@ public:
         return reinterpret_cast<CompiledBody>(address);
     }
 
+    const std::vector<MatchingEngine::PatternString> queries;
+
 private:
     QTemporaryDir directory_;
     QLibrary library_;
@@ -170,6 +207,8 @@ private:
 struct Production {
     ModuleString modules;
     std::exception_ptr error;
+    const CompiledModel& model;
+    LsysRule::Query* context;
 };
 
 void emitModule(void* output, const char* name, std::size_t length,
@@ -196,6 +235,28 @@ double numericCapture(const MatchValue& argument)
     }, *scalar);
 }
 
+int queryContext(void* output, bool left, std::size_t index, void* target, Capture capture) noexcept
+{
+    auto& production = *static_cast<Production*>(output);
+    if (production.error) return -1;
+    try {
+        if (!production.context) throw std::logic_error("Context query requires an active rule match");
+        const auto& pattern = production.model.queries.at(index);
+        const auto values = left ? production.context->left(pattern) : production.context->right(pattern);
+        if (!values) return 0;
+        if (target) {
+            LsysRule::Query::forEachCapture(pattern, *values, [&](const std::string& name, const MatchValue& value) {
+                if (!capture(target, name.data(), name.size(), numericCapture(value)))
+                    throw std::runtime_error("Cannot store C++ context capture '" + name + "'");
+            });
+        }
+        return 1;
+    } catch (...) {
+        production.error = std::current_exception();
+        return -1;
+    }
+}
+
 } // namespace
 
 void Lsystem::read(const std::string& filename)
@@ -215,12 +276,13 @@ void Lsystem::read(const std::string& filename)
             const auto body = compiled->body(index);
             const auto location = filename + ":" + std::to_string(rule.body.firstLine);
             loaded.addProductionRule(LsysRule({predecessor},
-                [compiled, body, location](const MatchArguments& arguments) -> std::optional<ModuleString> {
+                [compiled, body, location](const MatchArguments& arguments, LsysRule::Query* query)
+                    -> std::optional<ModuleString> {
                     std::vector<double> numbers;
                     numbers.reserve(arguments.size());
                     for (const auto& argument : arguments) numbers.push_back(numericCapture(argument));
-                    Production output;
-                    const int applied = body(numbers.data(), &output, emitModule);
+                    Production output{{}, {}, *compiled, query};
+                    const int applied = body(numbers.data(), &output, emitModule, queryContext);
                     if (output.error) std::rethrow_exception(output.error);
                     if (applied < 0) throw std::runtime_error(location + ": exception in C++ rule body");
                     if (!applied) return std::nullopt;
