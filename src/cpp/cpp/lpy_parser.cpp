@@ -1,6 +1,5 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #include "lpy_parser.h"
-#include "../core/lpy_parser.h"
 
 #include <algorithm>
 #include <charconv>
@@ -120,7 +119,7 @@ ModuleToken readModule(Text source, Text layout, std::size_t& pos, const SourceM
     std::size_t length = 0;
     classes.findPrefix(token.begin(), token.end(), length);
     for (const auto& line : model.moduleLines) {
-        for (const auto& module : line.modules) {
+        for (const auto& module : line.declarations) {
             if (module.name.size() > length && token.substr(0, module.name.size()) == module.name)
                 length = module.name.size();
         }
@@ -266,17 +265,18 @@ std::string translateCpp(Text source, Text layout, std::size_t& line, Translatio
     return result;
 }
 
-SourceRule readRule(Text source, Text layout, std::size_t& line, SourceModel& model)
+SourceRule readRule(Text source, Text layout, const syntax::RuleNode& node,
+                    std::size_t& line, SourceModel& model)
 {
-    const auto header = syntax::splitRule(layout.substr(0, syntax::lineEnd(layout, 0)));
-    if (header.end == header.body || header.kind != syntax::RuleBody::Code || header.isStatic)
+    if (node.header.end == node.body.begin || node.bodyKind != syntax::RuleBody::Code || node.isStatic)
         throw std::runtime_error("expected a production rule header ending in ':'");
+    const auto header = node.header.text(layout);
     std::size_t pos = 0;
-    const auto module = readModule(source.substr(0, header.end), layout.substr(0, header.end), pos, model);
-    if (!trim(layout.substr(pos, header.end - pos)).empty())
+    const auto module = readModule(node.header.text(source), header, pos, model);
+    if (!trim(header.substr(pos)).empty())
         throw std::runtime_error("expected a single module in the predecessor");
-    const auto end = syntax::lineEnd(layout, header.body);
-    if (!trim(layout.substr(header.body, end - header.body)).empty() || end == layout.size())
+    const auto end = syntax::lineEnd(layout, node.body.begin);
+    if (end >= node.body.end || !trim(layout.substr(node.body.begin, end - node.body.begin)).empty())
         throw std::runtime_error("expected an indented C++ rule body after ':'");
 
     auto captures = arguments(module.arguments);
@@ -285,11 +285,11 @@ SourceRule readRule(Text source, Text layout, std::size_t& line, SourceModel& mo
         if (!identifier(name) || name == "lpy_produce" || !names.insert(name).second)
             throw std::runtime_error("invalid or duplicate capture name '" + name + "'");
     }
-    const auto body = end + 1;
-    if (layout.find_first_not_of(" \t\r\n", body) == Text::npos)
+    const auto body = layout.substr(end + 1, node.body.end - end - 1);
+    if (body.find_first_not_of(" \t\r\n") == Text::npos)
         throw std::runtime_error("expected an indented C++ rule body after ':'");
     const auto firstLine = ++line;
-    auto code = translateCpp(source.substr(body), layout.substr(body), line, TranslationScope::Rule, model);
+    auto code = translateCpp(source.substr(end + 1, body.size()), body, line, TranslationScope::Rule, model);
     return {module.name, std::move(captures), {firstLine, std::move(code)}};
 }
 
@@ -305,81 +305,54 @@ SourceModel readModel(const std::string& filename)
     const std::string source = buffer.str();
     const std::string layout = cppLayout(source);
 
+    auto tree = syntax::Parser(source, layout).parse();
     SourceModel model;
     bool axiomSeen = false;
-    bool production = false;
-    std::size_t braces = 0;
-    std::size_t nextDeclarationLine = 0;
     std::size_t line = 1;
     try {
-        for (std::size_t start = 0; start < source.size();) {
-            const auto content = Text(layout).substr(start);
-            const auto end = syntax::lineEnd(content, 0);
-            const auto visible = content.substr(0, end);
-            const auto directive = braces == 0 ? syntax::readDirective(visible) : syntax::DirectiveToken{};
-            const auto tail = trim(visible.substr(directive.length));
-            const auto value = !tail.empty() && tail.front() == ':' ? trim(tail.substr(1)) : Text{};
-            const auto next = start + std::min(end + 1, content.size());
-            if (!production && directive.kind == syntax::Directive::Module &&
-                (visible.size() == directive.length || syntax::isIndented(visible.substr(directive.length)))) {
-                auto declaration = syntax::parseModuleDeclarations(visible.substr(directive.length));
-                if (declaration.modules.empty()) throw std::runtime_error("expected a module declaration");
-                const auto offset = directive.length + declaration.end;
-                auto parsed = syntax::parseModuleMetadata(Text(source).substr(start + offset, end - offset),
-                                                          visible.substr(offset));
-                if (!parsed.metadata.otherAttributes.empty())
+        for (auto& node : tree.nodes) {
+            line = std::visit([](const auto& entry) { return entry.source.line; }, node);
+            if (const auto* host = std::get_if<syntax::HostCodeNode>(&node)) {
+                if (!host->trivia) model.declarations.push_back({line, std::string(host->source.text(source))});
+            } else if (auto* declaration = std::get_if<syntax::ModuleNode>(&node)) {
+                if (declaration->declarations.empty()) throw std::runtime_error("expected a module declaration");
+                if (!declaration->metadata.otherAttributes.empty())
                     throw std::runtime_error("Unsupported module attribute '" +
-                                             parsed.metadata.otherAttributes.front() + "'");
-                model.moduleLines.push_back({line, std::move(declaration.modules), std::move(parsed.metadata)});
-            } else if (!production && directive.kind == syntax::Directive::Axiom && !tail.empty() && tail.front() == ':') {
-                if (axiomSeen) throw std::runtime_error("duplicate Axiom directive");
-                axiomSeen = true;
-                auto pos = syntax::skipHorizontalSpace(visible, value.data() - visible.data(), end);
-                while (pos < end) {
-                    const auto token = readModule(Text(source).substr(start, end), visible, pos, model);
-                    SourceModule<double> module{token.name, {}};
-                    for (const auto& argument : arguments(token.arguments))
-                        module.arguments.push_back(number(argument));
-                    model.axiom.push_back(std::move(module));
-                    pos = syntax::skipHorizontalSpace(visible, pos, end);
+                                             declaration->metadata.otherAttributes.front() + "'");
+                model.moduleLines.push_back(std::move(*declaration));
+            } else if (const auto* directive = std::get_if<syntax::DirectiveNode>(&node)) {
+                const auto argument = directive->argument.text(layout);
+                switch (directive->kind) {
+                case syntax::Directive::Axiom: {
+                    if (axiomSeen) throw std::runtime_error("duplicate Axiom directive");
+                    axiomSeen = true;
+                    std::size_t pos = 0;
+                    while (pos < argument.size()) {
+                        const auto token = readModule(directive->argument.text(source), argument, pos, model);
+                        SourceModule<double> module{token.name, {}};
+                        for (const auto& value : arguments(token.arguments))
+                            module.arguments.push_back(number(value));
+                        model.axiom.push_back(std::move(module));
+                        pos = syntax::skipHorizontalSpace(argument, pos, argument.size());
+                    }
+                    break;
                 }
-            } else if (directive.kind == syntax::Directive::DerivationLength && !tail.empty() && tail.front() == ':') {
-                if (value.empty()) throw std::runtime_error("expected a nonnegative derivation length");
-                const auto parsed = std::from_chars(value.begin(), value.end(), model.iterations);
-                if (parsed.ec != std::errc{} || parsed.ptr != value.end())
-                    throw std::runtime_error("expected a nonnegative derivation length");
-            } else if (directive.kind == syntax::Directive::Production && tail == ":") {
-                production = true;
-            } else if (directive.kind == syntax::Directive::EndLsystem && tail.empty()) {
-                production = false;
-            } else if (!production) {
-                if (line != nextDeclarationLine) {
-                    model.declarations.push_back({line, {}});
+                case syntax::Directive::DerivationLength: {
+                    if (argument.empty()) throw std::runtime_error("expected a nonnegative derivation length");
+                    const auto parsed = std::from_chars(argument.begin(), argument.end(), model.iterations);
+                    if (parsed.ec != std::errc{} || parsed.ptr != argument.end())
+                        throw std::runtime_error("expected a nonnegative derivation length");
+                    break;
                 }
-                model.declarations.back().code.append(source, start, next - start);
-                nextDeclarationLine = line + 1;
-                for (const char ch : visible) {
-                    if (ch == '{') ++braces;
-                    else if (ch == '}' && braces) --braces;
+                case syntax::Directive::Production:
+                case syntax::Directive::EndLsystem:
+                    break;
+                default:
+                    throw std::runtime_error("unsupported directive in .lcpp");
                 }
-            } else if (!trim(visible).empty()) {
-                if (syntax::isIndented(visible))
-                    throw std::runtime_error("unexpected indentation before production rule");
-                const auto extent = syntax::readRule(content);
-                auto ruleLine = line;
-                try {
-                    model.rules.push_back(readRule(Text(source).substr(start, extent.length),
-                                                   content.substr(0, extent.length), ruleLine, model));
-                } catch (...) {
-                    line = ruleLine;
-                    throw;
-                }
-                start += extent.length;
-                line += extent.newlines;
-                continue;
+            } else {
+                model.rules.push_back(readRule(source, layout, std::get<syntax::RuleNode>(node), line, model));
             }
-            start = next;
-            ++line;
         }
         if (!axiomSeen) throw std::runtime_error("missing Axiom directive");
         if (model.rules.empty()) throw std::runtime_error("expected at least one production rule");

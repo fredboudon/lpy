@@ -31,7 +31,7 @@
 #include "lsystem.h"
 #include "matching.h"
 #include "lpy_parser.h"
-#include "../core/lpy_parser.h"
+#include "../core/parsing/syntax_tree.h"
 #include <plantgl/tool/util_string.h>
 #include <plantgl/python/extract_list.h>
 #include <QtCore/QFileInfo>
@@ -352,6 +352,20 @@ static std::optional<syntax::TranslatedCode> translatePythonContextQuery(
     return std::nullopt;
 }
 
+static syntax::ModuleNode readPythonModuleNode(const syntax::Parser& parser, syntax::SourceSpan input,
+                                               std::size_t argumentsBegin, char delimiter = '\n')
+{
+    try {
+        return parser.moduleDeclaration(input, argumentsBegin,
+            MatchingEngine::getModuleMatchingMethod() != MatchingEngine::eMSimple, delimiter);
+    } catch (const std::invalid_argument& error) {
+        LsysError(error.what());
+    } catch (const std::runtime_error& error) {
+        LsysSyntaxError(error.what());
+    }
+    return {input, {}, {}};
+}
+
 /*---------------------------------------------------------------------------*/
 
 size_t LsysContext::initialiseFrom(const std::string& _lcode)
@@ -494,13 +508,15 @@ Lsystem::set( const std::string&   _rules , std::string * pycode,
     return true;
   };
 
+  const std::string_view source(rules.data(), endpycode - begcode);
+  const syntax::Parser syntaxParser(source, source);
   const auto readRule = [&]() {
     beg = _it;
-    const auto extent = syntax::readRule(std::string_view(&*_it, std::distance(_it, endpycode)));
-    for (const auto line : extent.unindentedBlankLines)
+    const auto node = syntaxParser.rule(_it - begcode, lineno);
+    for (const auto line : node.unindentedBlankLines)
       LsysWarning("IndentationWarning: missing indent.", filename, lineno + line);
-    _it += extent.length;
-    lineno += extent.newlines;
+    _it = begcode + node.source.end;
+    lineno += node.newlines;
     rule.assign(beg, _it);
   };
 
@@ -557,8 +573,11 @@ Lsystem::set( const std::string&   _rules , std::string * pycode,
 		  _it2 = _it;
           if(has_directive(_it,begcode,endpycode,syntax::Directive::Module)){
             code+=std::string(beg,_it2);
-			LpyParsing::ModLineDeclaration modules = LpyParsing::parse_moddeclaration_line(_it,endpycode);
-            const auto& metadata = modules.second;
+			const syntax::SourceSpan input{static_cast<std::size_t>(_it2 - begcode), source.size(),
+                                            static_cast<std::size_t>(lineno)};
+            const auto node = readPythonModuleNode(syntaxParser, input, _it - begcode);
+            _it = begcode + node.source.end;
+            const auto& metadata = node.metadata;
             const int scale = metadata.scale ? extract<int>(__context.evaluate(*metadata.scale))()
                                              : ModuleClass::DEFAULT_SCALE;
             ModuleClassList inheritance;
@@ -567,26 +586,23 @@ Lsystem::set( const std::string&   _rules , std::string * pycode,
                 if (!base) LsysError("Undefined base class '" + name + "'.", "", lineno);
                 inheritance.push_back(std::move(base));
             }
-			for(LpyParsing::ModDeclarationList::const_iterator itmod = modules.first.begin(); 
-				 itmod != modules.first.end(); ++itmod){
-				ModuleClassPtr mod;
-				if(!itmod->alias){
-					mod = ModuleClassTable::get().declare(itmod->name);
-				    __context.declare(mod);
-                    mod->setParameterNames(itmod->parameters);
-				}
-				else {
-					mod = ModuleClassTable::get().alias(itmod->name, *itmod->alias);
-					__context.declareAlias(itmod->name,mod);
-				}
-				if (scale != ModuleClass::DEFAULT_SCALE) { ModuleVTable::ensure(*mod); mod->setScale(scale); }
-				if (!inheritance.empty()) { ModuleVTable::ensure(*mod); mod->setBases(inheritance); }
-			}
-            for(LpyParsing::ModDeclarationList::const_iterator itmod = modules.first.begin(); 
-                 itmod != modules.first.end(); ++itmod){
-                if (itmod != modules.first.begin()) code += " ; ";
-                if (LpyParsing::isValidVariableName(itmod->name))
-                    code += itmod->name+" = ModuleClass.get('"+itmod->name+"')";
+            for (const auto& declaration : node.declarations) {
+                ModuleClassPtr mod;
+                if (!declaration.alias) {
+                    mod = ModuleClassTable::get().declare(declaration.name);
+                    __context.declare(mod);
+                    mod->setParameterNames(declaration.parameters);
+                } else {
+                    mod = ModuleClassTable::get().alias(declaration.name, *declaration.alias);
+                    __context.declareAlias(declaration.name, mod);
+                }
+                if (scale != ModuleClass::DEFAULT_SCALE) { ModuleVTable::ensure(*mod); mod->setScale(scale); }
+                if (!inheritance.empty()) { ModuleVTable::ensure(*mod); mod->setBases(inheritance); }
+            }
+            for (auto it = node.declarations.begin(); it != node.declarations.end(); ++it) {
+                if (it != node.declarations.begin()) code += " ; ";
+                if (LpyParsing::isValidVariableName(it->name))
+                    code += it->name + " = ModuleClass.get('" + it->name + "')";
             }
             code+=" # "+std::string(_it2,_it);
 			beg = _it;
@@ -1559,17 +1575,11 @@ LpyParsing::parse_moddeclaration_line(std::string::const_iterator& beg,
 								 std::string::const_iterator endpos,
 								 char delim)
 {
-    auto modules = LpyParsing::parse_moddeclist(beg, endpos, delim);
-    if (beg == endpos) return {std::move(modules), {}};
-    try {
-        const std::string_view source(&*beg, endpos - beg);
-        auto parsed = syntax::parseModuleMetadata(source, source, delim);
-        beg += parsed.end;
-        return {std::move(modules), std::move(parsed.metadata)};
-    } catch (const std::runtime_error& error) {
-        LsysSyntaxError(error.what());
-    }
-    return {};
+    if (beg == endpos) return {};
+    const std::string_view source(&*beg, endpos - beg);
+    auto node = readPythonModuleNode(syntax::Parser(source, source), {0, source.size(), 1}, 0, delim);
+    beg += node.source.end;
+    return {std::move(node.declarations), std::move(node.metadata)};
 }
 
 

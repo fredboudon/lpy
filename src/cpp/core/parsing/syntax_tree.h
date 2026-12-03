@@ -1,0 +1,71 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+#pragma once
+
+#include "lpy_parser.h"
+#include <variant>
+
+LPY_BEGIN_NAMESPACE
+namespace core::syntax {
+
+// Half-open byte offsets into the original source, with a one-based line number.
+struct SourceSpan {
+    std::size_t begin;
+    std::size_t end;
+    std::size_t line;
+
+    std::string_view text(std::string_view source) const { return source.substr(begin, end - begin); }
+};
+
+struct HostCodeNode {
+    SourceSpan source;
+    bool trivia = false;
+};
+
+struct DirectiveNode {
+    SourceSpan source;
+    Directive kind;
+    SourceSpan argument;
+};
+
+struct ModuleNode {
+    SourceSpan source;
+    std::vector<ModuleDeclaration> declarations;
+    ModuleMetadata metadata;
+};
+
+struct RuleNode {
+    SourceSpan source;
+    SourceSpan header;
+    SourceSpan body;
+    RuleBody bodyKind;
+    bool isStatic;
+    std::size_t newlines;
+    std::vector<std::size_t> unindentedBlankLines;
+};
+
+using SyntaxNode = std::variant<HostCodeNode, DirectiveNode, ModuleNode, RuleNode>;
+
+struct SyntaxTree {
+    std::vector<SyntaxNode> nodes;
+};
+
+// Source and layout have identical offsets. Layout can hide host strings and
+// comments. The resulting tree contains offsets, not views into either input.
+class LPY_API Parser {
+public:
+    Parser(std::string_view source, std::string_view layout) : source_(source), layout_(layout) {
+        if (source.size() != layout.size()) throw std::invalid_argument("Source and layout lengths differ");
+    }
+
+    SyntaxTree parse() const;
+    ModuleNode moduleDeclaration(SourceSpan input, std::size_t argumentsBegin,
+                                 bool allowVariadicParameters = false, char delimiter = '\n') const;
+    RuleNode rule(std::size_t start, std::size_t line) const;
+
+private:
+    std::string_view source_;
+    std::string_view layout_;
+};
+
+} // namespace core::syntax
+LPY_END_NAMESPACE

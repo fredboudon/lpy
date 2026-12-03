@@ -131,7 +131,7 @@ struct Producer {
         if (!line.metadata.scale) continue;
         output << "LPY_EXPORT int " << scaleSymbol(index) << "(int* scale) noexcept {\n"
                << "    try { *scale = lpy_scale_value(\n";
-        writeBlock(output, {line.line, *line.metadata.scale});
+        writeBlock(output, {line.source.line, *line.metadata.scale});
         output << "); return 0; } catch (...) { return -1; }\n}\n";
     }
     for (std::size_t index = 0; index < model.rules.size(); ++index) {
@@ -373,14 +373,14 @@ void Lsystem::read(const std::string& filename)
         // Build declarations in source order without publishing their metadata until loading succeeds.
         for (std::size_t index = 0; index < source.moduleLines.size(); ++index) {
             const auto& line = source.moduleLines[index];
-            const auto scale = line.metadata.scale ? compiled->scale(index, line.line) : core::ModuleClass::DEFAULT_SCALE;
+            const auto scale = line.metadata.scale ? compiled->scale(index, line.source.line) : core::ModuleClass::DEFAULT_SCALE;
             core::ModuleClassList bases;
             for (const auto& name : line.metadata.bases) {
                 auto base = bindings->findClass(name);
                 if (!base) throw std::invalid_argument("Undefined base class '" + name + "'");
                 bases.push_back(std::move(base));
             }
-            for (const auto& module : line.modules) {
+            for (const auto& module : line.declarations) {
                 const auto type = resolveDeclaration(module);
                 auto& staged = metadata.try_emplace(type.get(), StagedMetadata{type, {}, {}}).first->second;
                 if (!module.alias) staged.parameters = module.parameters;

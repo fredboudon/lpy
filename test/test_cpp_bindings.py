@@ -657,3 +657,36 @@ endlsystem
     finally:
         python_context.done()
         MatchingEngineCpp.setInheritanceModuleMatchingActivated(previous)
+
+
+@pytest.mark.parametrize(
+    "loader, suffix, host",
+    [
+        (lpy.Lsystem, ".lpy", "increment = 2\n"),
+        (LsystemCpp, ".lcpp", "constexpr double increment = 2;\n"),
+    ],
+)
+def test_module_aliases_and_bases_are_lowered_in_source_order(tmp_path, loader, suffix, host):
+    base = "module OrderedNode(weight): scale = 2\n"
+    alias = "module OrderedAlias = OrderedNode\n"
+    child = "module OrderedChild(result): base = OrderedAlias\n"
+    rules = """\
+Axiom: OrderedAlias(4)
+derivation length: 1
+production:
+OrderedAlias(weight):
+    produce OrderedChild(weight + increment, weight)
+endlsystem
+"""
+    model = tmp_path / ("ordered" + suffix)
+    model.write_text(base + host + alias + child + rules)
+    system = loader(str(model))
+    result = system.derive()
+    assert result[0].name == "OrderedChild"
+    assert result[0].getParameter("result") == 6
+    assert result[0].getParameter("weight") == 4
+
+    invalid_model = tmp_path / ("base-before-alias" + suffix)
+    invalid_model.write_text(base + host + child + alias + rules)
+    with pytest.raises((ValueError, RuntimeError), match="Undefined base class 'OrderedAlias'"):
+        loader(str(invalid_model))

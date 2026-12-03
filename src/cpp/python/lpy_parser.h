@@ -32,7 +32,7 @@
 #define __LPY_PARSER_H__
 
 #include "../lpy_config.h"
-#include "../core/lpy_parser.h"
+#include "../core/parsing/lpy_parser.h"
 #include <string>
 #include <vector>
 #include <plantgl/tool/util_types.h>
