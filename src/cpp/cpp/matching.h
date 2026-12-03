@@ -45,14 +45,17 @@ struct NativeMatching {
         const auto* capture = argument.getCapture();
         return capture && capture->isKwds();
     }
-    static bool has_condition(const PatternArgument& argument) { return argument.getValue(); }
+    static bool has_condition(const PatternArgument& argument) {
+        return argument.getValue() || argument.getConstraint();
+    }
     static bool is_compatible(const PatternArgument& argument, const PatternValue& value) {
         if (const auto* literal = argument.getValue()) return *literal == value;
+        if (const auto* condition = argument.getConstraint()) return (*condition)(value);
         return argument.getCapture();
     }
     static bool is_compatible(const PatternArgument& argument, const MatchValue& value) {
         if (const auto* scalar = std::get_if<PatternValue>(&value.value)) return is_compatible(argument, *scalar);
-        return argument.getCapture();
+        return argument.getCapture() && !argument.getConstraint();
     }
 
     static MatchValue name_value(const Module& module) { return {PatternValue{module.name()}}; }

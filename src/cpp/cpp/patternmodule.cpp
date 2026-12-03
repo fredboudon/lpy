@@ -9,6 +9,13 @@ PatternArgument PatternArgument::capture(std::string name)
     return PatternArgument(PatternVariable(std::move(name)));
 }
 
+PatternArgument PatternArgument::constrainedCapture(std::string name, Constraint condition)
+{
+    auto argument = capture(std::move(name));
+    argument.condition_ = std::make_shared<const Constraint>(std::move(condition));
+    return argument;
+}
+
 PatternArgument PatternArgument::literal(PatternValue value)
 {
     return PatternArgument(std::move(value));
@@ -69,7 +76,7 @@ bool PatternArgument::operator==(const PatternArgument& other) const
     const auto* pattern = getSubpattern();
     const auto* otherPattern = other.getSubpattern();
     if (pattern && otherPattern) return pattern == otherPattern || *pattern == *otherPattern;
-    return content_ == other.content_;
+    return content_ == other.content_ && condition_ == other.condition_;
 }
 
 PatternArgument::Subpattern* PatternArgument::editSubpattern()

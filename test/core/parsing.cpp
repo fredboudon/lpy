@@ -151,4 +151,17 @@ if InLeftContext(A(left), captured) and InRightContext(B(right)):
     static_assert(syntax::isIdentifier("value_2") && !syntax::isIdentifier("2value"));
     static_assert(syntax::isVariableName(" **args", true) && !syntax::isVariableName("**args"));
     static_assert(syntax::isDecimalLiteral("-.25e+3") && !syntax::isDecimalLiteral("1e+"));
+
+    const std::string arguments = "value if value > 2, -3, -, *args, **kw";
+    const auto raw = syntax::parseLstringArguments(arguments, arguments, {0, arguments.size(), 9});
+    const syntax::PatternParser argumentParser(arguments, arguments, {}, {}, {});
+    const auto types = argumentParser.arguments(raw);
+    const auto& constrained = std::get<syntax::CaptureNode>(types.at(0));
+    assert(constrained.name.text(arguments) == "value");
+    assert(constrained.constraint->expression.text(arguments) == "value > 2");
+    assert(constrained.constraint->expression.line == 9);
+    assert(std::get<syntax::FixedValueNode>(types.at(1)).expression.text(arguments) == "-3");
+    assert(std::get<syntax::CaptureNode>(types.at(2)).kind == syntax::CaptureKind::Ignored);
+    assert(std::get<syntax::CaptureNode>(types.at(3)).kind == syntax::CaptureKind::PositionalPack);
+    assert(std::get<syntax::CaptureNode>(types.at(4)).kind == syntax::CaptureKind::KeywordPack);
 }

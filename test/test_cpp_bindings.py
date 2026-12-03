@@ -840,3 +840,33 @@ def test_context_query_reads_nested_patterns(tmp_path, loader, suffix, body):
     model.write_text("Axiom: ABC\nproduction:\nC:\n" + body + "endlsystem\n")
     result = loader(str(model)).derive()
     assert [module.name for module in result] == ["A", "B", "D"]
+
+
+@pytest.mark.parametrize(
+    "loader, suffix, host",
+    [
+        (lpy.Lsystem, ".lpy", "def accepts(n):\n    return 3 < n < 7\n"),
+        (LsystemCpp, ".lcpp", "bool accepts(double n) { return n > 3 && n < 7; }\n"),
+    ],
+)
+def test_pattern_arguments_capture_match_fixed_values_and_check_constraints(tmp_path, loader, suffix, host):
+    model = tmp_path / ("typed-pattern-arguments" + suffix)
+    model.write_text(host + """
+Axiom: A(1,8,7)A(2,8,5)A(1,8,2)A(1,8,4)
+production:
+A(1, -, n if accepts(n)):
+    produce B(n)
+endlsystem
+""")
+    result = loader(str(model)).derive()
+    assert [(module.name, module.args) for module in result] == [
+        ("A", [1, 8, 7]), ("A", [2, 8, 5]), ("A", [1, 8, 2]), ("B", [4]),
+    ]
+
+
+@pytest.mark.parametrize("loader, suffix", [(lpy.Lsystem, ".lpy"), (LsystemCpp, ".lcpp")])
+def test_pattern_argument_reports_missing_constraint_expression(tmp_path, loader, suffix):
+    model = tmp_path / ("empty-pattern-condition" + suffix)
+    model.write_text("Axiom: A(1)\nproduction:\nA(n if):\n    produce B(n)\nendlsystem\n")
+    with pytest.raises((ValueError, SyntaxError, RuntimeError), match="Missing expression after 'if' in pattern"):
+        loader(str(model))

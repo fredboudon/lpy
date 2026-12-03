@@ -26,9 +26,36 @@ struct RepetitionNode {
 
 using PatternExpression = std::variant<std::monostate, AlternativeNode, RepetitionNode>;
 
+enum class CaptureKind { Named, Ignored, PositionalPack, KeywordPack };
+
+struct ConstraintNode {
+    SourceSpan expression;
+};
+
+struct CaptureNode {
+    SourceSpan name;
+    CaptureKind kind;
+    std::optional<ConstraintNode> constraint;
+};
+
+struct FixedValueNode {
+    SourceSpan expression;
+};
+
+using PatternArgumentNode = std::variant<CaptureNode, FixedValueNode>;
+
+struct PatternArgumentOptions {
+    bool underscoreIgnored = false;
+    bool implicitConstraint = false;
+};
+
+LPY_API PatternArgumentNode parsePatternArgument(std::string_view layout, SourceSpan span,
+                                                  PatternArgumentOptions options = {});
+
 struct PatternTerm {
     LstringModule module;
     PatternExpression expression;
+    std::vector<PatternArgumentNode> arguments;
 };
 
 using ResolvePatternOperator = std::function<ModuleKind(SourceSpan)>;
@@ -37,10 +64,12 @@ using ResolvePatternOperator = std::function<ModuleKind(SourceSpan)>;
 class LPY_API PatternParser {
 public:
     PatternParser(std::string_view source, std::string_view layout, LstringOptions options,
-                  ModuleResolver resolve, ResolvePatternOperator classify, LstringComment comment = {});
+                  ModuleResolver resolve, ResolvePatternOperator classify,
+                  PatternArgumentOptions arguments = {}, LstringComment comment = {});
 
     PatternNode parse(SourceSpan span) const;
     PatternExpression expression(ModuleKind kind, const LstringArguments& arguments, std::size_t line) const;
+    std::vector<PatternArgumentNode> arguments(const LstringArguments& raw) const;
 
 private:
     PatternNode parse(SourceSpan span, const LstringOptions& options) const;
@@ -50,6 +79,7 @@ private:
     LstringOptions options_;
     ModuleResolver resolve_;
     ResolvePatternOperator classify_;
+    PatternArgumentOptions arguments_;
     LstringComment comment_;
 };
 

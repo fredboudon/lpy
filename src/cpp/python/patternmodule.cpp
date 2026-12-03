@@ -128,27 +128,9 @@ PatternModule::~PatternModule() { }
 
 
 
-#define check_var_order(var,itarg,endarg,shouldBeArgs) \
-	if(var.isKwds()) { \
-		if (itarg == endarg-1) ; \
-		else { LsysError("Invalid syntax : invalid variable name '"+*itarg+"'","",lineno); } \
-	} \
-	else if(var.isArgs()) { \
-		if (itarg == endarg-1) ; \
-        else if (itarg == args.end()-2) shouldBeArgs = true; \
-		else { LsysError("Invalid syntax : invalid variable name '"+*itarg+"'","",lineno); } \
-	} \
-	else if (shouldBeArgs) { \
-		LsysError("Invalid syntax : invalid variable name '"+getAt(size()-1).str()+"'","",lineno); \
-	} \
-
-
 void PatternModule::__processPatternModule(const std::string& argstr, int lineno)
 {
-  if (isRepExp() || isOr()) {
-      LpyParsing::parsePatternExpression(*this, argstr, lineno);
-  }
-  else if (getClass() == ModuleClass::GetModule) {
+  if (getClass() == ModuleClass::GetModule) {
 	  // get all arguments. suppose to have 2 : one var and one class
 	  std::vector<std::string> args = LpyParsing::parse_arguments(argstr);
 	  if (args.size() != 2)LsysError("Invalid construction of $.","",lineno);
@@ -166,49 +148,7 @@ void PatternModule::__processPatternModule(const std::string& argstr, int lineno
 	  if (p.size() != 0)LsysError("Invalid construction of $.","",lineno);
 	  append(LsysVar(boost::python::object(p.getClass())));
   }
-  else {
-	  std::vector<std::string> args = LpyParsing::parse_arguments(argstr);
-	  bool shouldBeArgs = false;
-	  bool error = false;
-	  std::string msgerror;
-
-	  for(std::vector<std::string>::const_iterator itarg = args.begin(); itarg != args.end(); ++itarg){
-		  bool notvar = true;
-		  if (MatchingEngine::getModuleMatchingMethod() == MatchingEngine::eMWithStarNValueConstraint){
-			 std::pair<std::string,std::string> vartxt;
-			 try {
-				 vartxt = LpyParsing::parse_variable(*itarg,lineno);				 
-				 notvar = false;
-			  }
-			  catch (boost::python::error_already_set) {   PyErr_Clear(); /* PyErr_Print();*/ }
-			  if (!notvar){
-				if(vartxt.first == "-"){
-					append(LsysVar(vartxt.first));
-				}
-				else if(LpyParsing::isValidVariableName(vartxt.first)){
-					LsysVar var(vartxt.first);
-				    if(!vartxt.second.empty()) var.setCondition(vartxt.second,lineno);
-					check_var_order(var,itarg,args.end(),shouldBeArgs)
-				    append(var);
-				}
-			  }
-			  else {
-			      object o = LsysContext::currentContext()->try_evaluate(*itarg);
-			      if(o != object()){ append(o); notvar = true; }
-			  }
-		  }
-		  else {
-			  if(*itarg == "-" || LpyParsing::isValidVariableName(*itarg)){
-				  LsysVar var(*itarg);
-				  check_var_order(var,itarg,args.end(),shouldBeArgs);
-				  append(var);
-			  }
-			  else LsysError(*itarg+" is invalid","",lineno);
-		  }
-		  // var order checking
-
-	  }
-  }
+  else LpyParsing::parsePatternArguments(*this, argstr, lineno);
 }
 
 std::vector<std::string> PatternModule::getVarNames() const

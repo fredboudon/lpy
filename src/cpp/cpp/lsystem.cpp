@@ -22,6 +22,7 @@ using detail::SourceModel;
 
 std::string ruleSymbol(std::size_t index) { return "lpy_rule_" + std::to_string(index); }
 std::string scaleSymbol(std::size_t index) { return "lpy_scale_" + std::to_string(index); }
+std::string constraintSymbol(std::size_t index) { return "lpy_constraint_" + std::to_string(index); }
 
 void writeBlock(std::ostream& output, const SourceBlock& block)
 {
@@ -170,6 +171,13 @@ struct Producer {
         writeBlock(output, {line.source.line, *line.metadata.scale});
         output << "); return 0; } catch (...) { return -1; }\n}\n";
     }
+    for (std::size_t index = 0; index < model.constraints.size(); ++index) {
+        const auto& constraint = model.constraints[index];
+        output << "LPY_EXPORT int " << constraintSymbol(index) << "(double " << constraint.variable
+               << ") noexcept {\n    try { return static_cast<bool>((\n";
+        writeBlock(output, constraint.expression);
+        output << ")); } catch (...) { return -1; }\n}\n";
+    }
     for (std::size_t index = 0; index < model.rules.size(); ++index) {
         const auto& rule = model.rules[index];
         output << "LPY_EXPORT int " << ruleSymbol(index)
@@ -212,6 +220,7 @@ struct CaptureView {
 };
 
 using CompiledBody = int (*)(const CaptureView*, void*, Emit, Query) noexcept;
+using CompiledConstraint = int (*)(double) noexcept;
 
 class CompiledModel {
 public:
@@ -265,6 +274,18 @@ public:
     CompiledBody body(std::size_t index)
     {
         return resolve<CompiledBody>(ruleSymbol(index));
+    }
+
+    CompiledConstraint constraint(std::size_t index)
+    {
+        return resolve<CompiledConstraint>(constraintSymbol(index));
+    }
+
+    bool matches(CompiledConstraint predicate, double value, const std::string& location) const
+    {
+        const auto result = predicate(value);
+        if (result < 0) throw std::runtime_error(location + ": exception in C++ pattern constraint");
+        return result != 0;
     }
 
     int scale(std::size_t index, std::size_t line)
@@ -332,14 +353,21 @@ void emitModule(void* output, const char* name, std::size_t length,
     }
 }
 
+std::optional<double> numericValue(const PatternValue& scalar)
+{
+    return std::visit([](const auto& value) -> std::optional<double> {
+        if constexpr (std::is_arithmetic_v<std::decay_t<decltype(value)>>) return static_cast<double>(value);
+        else return std::nullopt;
+    }, scalar);
+}
+
 double numericCapture(const MatchValue& argument)
 {
     const auto* scalar = std::get_if<PatternValue>(&argument.value);
-    if (!scalar) throw std::invalid_argument("C++ rule requires numeric captures");
-    return std::visit([](const auto& value) -> double {
-        if constexpr (std::is_arithmetic_v<std::decay_t<decltype(value)>>) return static_cast<double>(value);
-        else throw std::invalid_argument("C++ rule requires numeric captures");
-    }, *scalar);
+    if (scalar) {
+        if (const auto value = numericValue(*scalar)) return *value;
+    }
+    throw std::invalid_argument("C++ rule requires numeric captures");
 }
 
 CaptureView captureView(const MatchValue& argument, std::deque<std::vector<CaptureView>>& storage)
@@ -465,7 +493,16 @@ void Lsystem::read(const std::string& filename)
                 for (const auto& argument : token.arguments) {
                     if (const auto* nested = std::get_if<detail::SourcePattern>(&argument))
                         module.append(PatternArgument::subpattern(build(build, *nested)));
-                    else module.append(std::get<PatternArgument>(argument));
+                    else if (const auto* constrained = std::get_if<detail::SourceConstrainedCapture>(&argument)) {
+                        const auto& condition = source.constraints.at(constrained->condition);
+                        const auto predicate = compiled->constraint(constrained->condition);
+                        const auto location = filename + ":" + std::to_string(condition.expression.firstLine);
+                        module.append(PatternArgument::constrainedCapture(condition.variable,
+                            [compiled, predicate, location](const PatternValue& value) {
+                                const auto number = numericValue(value);
+                                return number && compiled->matches(predicate, *number, location);
+                            }));
+                    } else module.append(std::get<PatternArgument>(argument));
                 }
                 pattern.push_back(std::move(module));
             }

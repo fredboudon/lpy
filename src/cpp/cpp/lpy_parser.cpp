@@ -150,28 +150,40 @@ PatternArgument repetitionBound(Text text)
     return PatternArgument::literal(value);
 }
 
-SourcePattern lowerCppPattern(const syntax::PatternNode& node, Text source)
+SourcePattern lowerCppPattern(const syntax::PatternNode& node, Text source, SourceModel& model)
 {
     SourcePattern pattern;
     pattern.reserve(node.terms.size());
     for (const auto& term : node.terms) {
         SourcePatternModule module{std::string(term.module.name.text(source)), {}};
-        const auto& arguments = checkedArguments(term.module);
+        checkedArguments(term.module);
         if (const auto* alternative = std::get_if<syntax::AlternativeNode>(&term.expression)) {
             for (const auto& choice : alternative->choices)
-                module.arguments.emplace_back(lowerCppPattern(choice, source));
+                module.arguments.emplace_back(lowerCppPattern(choice, source, model));
         } else if (const auto* repetition = std::get_if<syntax::RepetitionNode>(&term.expression)) {
-            module.arguments.emplace_back(lowerCppPattern(repetition->pattern, source));
+            module.arguments.emplace_back(lowerCppPattern(repetition->pattern, source, model));
             for (const auto& bound : {repetition->minimum, repetition->maximum}) {
                 if (bound) module.arguments.emplace_back(repetitionBound(bound->text(source)));
             }
         } else {
-            for (const auto& span : arguments) {
-                const auto argument = span.text(source);
-                if (argument == "_") module.arguments.emplace_back(PatternArgument::capture("-"));
-                else if (syntax::isIdentifier(argument))
-                    module.arguments.emplace_back(PatternArgument::capture(std::string(argument)));
-                else module.arguments.emplace_back(PatternArgument::literal(number(std::string(argument))));
+            for (const auto& argument : term.arguments) {
+                if (const auto* capture = std::get_if<syntax::CaptureNode>(&argument)) {
+                    if (capture->kind == syntax::CaptureKind::Ignored) {
+                        module.arguments.emplace_back(PatternArgument::capture("-"));
+                    } else if (capture->kind != syntax::CaptureKind::Named) {
+                        throw syntax::ParseError("Variadic captures are unavailable in .lcpp", capture->name.line);
+                    } else if (capture->constraint) {
+                        const auto expression = capture->constraint->expression;
+                        module.arguments.emplace_back(SourceConstrainedCapture{model.constraints.size()});
+                        model.constraints.push_back({std::string(capture->name.text(source)),
+                                                     {expression.line, std::string(expression.text(source))}});
+                    } else {
+                        module.arguments.emplace_back(PatternArgument::capture(std::string(capture->name.text(source))));
+                    }
+                } else {
+                    const auto value = std::get<syntax::FixedValueNode>(argument).expression;
+                    module.arguments.emplace_back(PatternArgument::literal(number(std::string(value.text(source)))));
+                }
             }
         }
         pattern.push_back(std::move(module));
@@ -179,26 +191,29 @@ SourcePattern lowerCppPattern(const syntax::PatternNode& node, Text source)
     return pattern;
 }
 
-SourcePattern readPattern(Text source, Text layout, syntax::SourceSpan span, const SourceModel& model)
+SourcePattern readPattern(Text source, Text layout, syntax::SourceSpan span, SourceModel& model)
 {
     const syntax::PatternParser parser(source, layout, {}, cppModuleResolver(layout, model),
-        [&](syntax::SourceSpan name) { return patternKind(name.text(source), model); });
-    return lowerCppPattern(parser.parse(span), source);
+        [&](syntax::SourceSpan name) { return patternKind(name.text(source), model); }, {true, false});
+    return lowerCppPattern(parser.parse(span), source, model);
 }
 
 void collectCaptures(const SourcePattern& pattern, std::vector<SourceCapture>& captures,
-                     std::set<std::string>& names, bool structured = false)
+                     std::set<std::string>& names, const SourceModel& model, bool structured = false)
 {
     for (const auto& module : pattern) {
         for (const auto& argument : module.arguments) {
             if (const auto* nested = std::get_if<SourcePattern>(&argument)) {
-                collectCaptures(*nested, captures, names, true);
-            } else if (const auto& value = std::get<PatternArgument>(argument); value.isNamed()) {
-                const auto name = value.varname();
-                if (name == "lpy_produce" || !names.insert(name).second)
-                    throw std::runtime_error("invalid or duplicate capture name '" + name + "'");
-                captures.push_back({name, structured});
+                collectCaptures(*nested, captures, names, model, true);
+                continue;
             }
+            const auto* constrained = std::get_if<SourceConstrainedCapture>(&argument);
+            const auto name = constrained ? model.constraints.at(constrained->condition).variable
+                                          : std::get<PatternArgument>(argument).varname();
+            if (name.empty() || name == "-") continue;
+            if (name == "lpy_produce" || !names.insert(name).second)
+                throw std::runtime_error("invalid or duplicate capture name '" + name + "'");
+            captures.push_back({name, structured});
         }
     }
 }
@@ -280,7 +295,7 @@ SourceRule readRule(Text source, Text layout, const syntax::RuleNode& node,
         read(header.predecessor), read(header.left), read(header.newLeft), read(header.right), read(header.newRight)};
     std::vector<SourceCapture> captures;
     std::set<std::string> names;
-    for (const auto* pattern : patterns.inSourceOrder()) collectCaptures(*pattern, captures, names);
+    for (const auto* pattern : patterns.inSourceOrder()) collectCaptures(*pattern, captures, names, model);
     const auto body = layout.substr(end + 1, node.body.end - end - 1);
     if (body.find_first_not_of(" \t\r\n") == Text::npos)
         throw std::runtime_error("expected an indented C++ rule body after ':'");

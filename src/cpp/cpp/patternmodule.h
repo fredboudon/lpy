@@ -4,6 +4,7 @@
 #include "../core/patternmodule.h"
 #include "patternstring.h"
 #include <cstdint>
+#include <functional>
 #include <variant>
 
 LPY_BEGIN_NAMESPACE
@@ -24,14 +25,17 @@ using PatternValue = std::variant<bool, std::int64_t, std::uint64_t, double, std
 class LPY_API PatternArgument {
 public:
     using Subpattern = PatternString<PatternModule>;
+    using Constraint = std::function<bool(const PatternValue&)>;
 
     static PatternArgument capture(std::string name);
+    static PatternArgument constrainedCapture(std::string name, Constraint condition);
     static PatternArgument literal(PatternValue value);
     static PatternArgument subpattern(Subpattern pattern);
     static PatternArgument moduleClass(core::ModuleClassPtr type);
 
     const PatternVariable* getCapture() const;
     const PatternValue* getValue() const;
+    const Constraint* getConstraint() const { return condition_.get(); }
     const Subpattern* getSubpattern() const;
     core::ModuleClassPtr getModuleClass() const;
 
@@ -50,6 +54,7 @@ private:
     Subpattern* editSubpattern();
 
     Content content_;
+    std::shared_ptr<const Constraint> condition_;
 };
 
 namespace detail {

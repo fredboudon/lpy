@@ -1,13 +1,48 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #include "pattern.h"
+#include "lexical.h"
 
 LPY_BEGIN_NAMESPACE
 namespace core::syntax {
 
+PatternArgumentNode parsePatternArgument(std::string_view layout, SourceSpan span, PatternArgumentOptions options)
+{
+    const auto text = span.text(layout);
+    if (text == "-" || (options.underscoreIgnored && text == "_"))
+        return CaptureNode{span, CaptureKind::Ignored, {}};
+
+    auto pos = std::size_t{0};
+    auto kind = CaptureKind::Named;
+    if (!text.empty() && text.front() == '*') {
+        pos = text.substr(0, 2) == "**" ? 2 : 1;
+        kind = pos == 2 ? CaptureKind::KeywordPack : CaptureKind::PositionalPack;
+    }
+    if (pos == text.size() || !isIdentifierStart(text[pos])) return FixedValueNode{span};
+    while (pos < text.size() && isIdentifierPart(text[pos])) ++pos;
+    CaptureNode capture{{span.begin, span.begin + pos, span.line}, kind, {}};
+    auto expr = text.find_first_not_of(" \t\r\n", pos);
+    if (expr == std::string_view::npos) return capture;
+
+    if (expr > pos && text.substr(expr, 2) == "if" &&
+        (expr + 2 == text.size() || !isIdentifierPart(text[expr + 2]))) {
+        expr = text.find_first_not_of(" \t\r\n", expr + 2);
+        if (expr == std::string_view::npos) throw ParseError("Missing expression after 'if' in pattern", span.line, true);
+    } else if (options.implicitConstraint) {
+        // Historical LPy accepts conditions beginning directly with the capture name.
+        expr = 0;
+    } else {
+        return FixedValueNode{span};
+    }
+    const auto line = span.line + std::count(text.begin(), text.begin() + expr, '\n');
+    capture.constraint = ConstraintNode{{span.begin + expr, span.end, line}};
+    return capture;
+}
+
 PatternParser::PatternParser(std::string_view source, std::string_view layout, LstringOptions options,
-                             ModuleResolver resolve, ResolvePatternOperator classify, LstringComment comment)
+                             ModuleResolver resolve, ResolvePatternOperator classify,
+                             PatternArgumentOptions arguments, LstringComment comment)
     : source_(source), layout_(layout), options_(std::move(options)), resolve_(std::move(resolve)),
-      classify_(std::move(classify)), comment_(std::move(comment))
+      classify_(std::move(classify)), arguments_(arguments), comment_(std::move(comment))
 {}
 
 PatternNode PatternParser::parse(SourceSpan span) const
@@ -21,8 +56,11 @@ PatternNode PatternParser::parse(SourceSpan span, const LstringOptions& options)
     PatternNode pattern{lstring.source, {}};
     pattern.terms.reserve(lstring.modules.size());
     for (auto& module : lstring.modules) {
-        auto nested = expression(classify_(module.name), module.arguments, module.source.line);
-        pattern.terms.push_back({std::move(module), std::move(nested)});
+        const auto kind = classify_(module.name);
+        auto nested = expression(kind, module.arguments, module.source.line);
+        auto ordinary = std::holds_alternative<std::monostate>(nested) && kind != ModuleKind::ModuleCapture
+                        ? arguments(module.arguments) : std::vector<PatternArgumentNode>{};
+        pattern.terms.push_back({std::move(module), std::move(nested), std::move(ordinary)});
     }
     return pattern;
 }
@@ -49,6 +87,14 @@ PatternExpression PatternParser::expression(ModuleKind kind, const LstringArgume
     default:
         return {};
     }
+}
+
+std::vector<PatternArgumentNode> PatternParser::arguments(const LstringArguments& raw) const
+{
+    std::vector<PatternArgumentNode> result;
+    result.reserve(raw.values.size());
+    for (const auto& span : raw.values) result.push_back(parsePatternArgument(layout_, span, arguments_));
+    return result;
 }
 
 } // namespace core::syntax

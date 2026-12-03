@@ -22,9 +22,18 @@ struct SourceModule {
 struct SourcePatternModule;
 using SourcePattern = std::vector<SourcePatternModule>;
 
+struct SourceConstrainedCapture {
+    std::size_t condition;
+};
+
+struct SourceConstraint {
+    std::string variable;
+    SourceBlock expression;
+};
+
 struct SourcePatternModule {
     std::string name;
-    std::vector<std::variant<PatternArgument, SourcePattern>> arguments;
+    std::vector<std::variant<PatternArgument, SourcePattern, SourceConstrainedCapture>> arguments;
 };
 
 struct SourceCapture {
@@ -45,6 +54,7 @@ struct SourceModel {
     std::vector<SourceBlock> declarations;
     std::vector<SourceRule> rules;
     std::vector<SourcePattern> queries;
+    std::vector<SourceConstraint> constraints;
 };
 
 SourceModel readModel(const std::string& filename);

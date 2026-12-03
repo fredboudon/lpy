@@ -317,7 +317,8 @@ static syntax::PatternParser pythonPatternParser(const std::string& source, int 
     return {source, source, {'\n', true, pythonArgumentToken}, pythonModuleResolver(source.cbegin(), false),
             [&source](syntax::SourceSpan name) {
                 return ModuleClassTable::get().getClass(std::string(name.text(source)))->kind();
-            }, pythonLstringComment(source, lineno)};
+            }, {false, MatchingEngine::getModuleMatchingMethod() == MatchingEngine::eMWithStarNValueConstraint},
+            pythonLstringComment(source, lineno)};
 }
 
 static PatternString lowerPythonPattern(const syntax::PatternNode& node, std::string_view source, int lineno);
@@ -336,19 +337,60 @@ static void lowerPythonPatternExpression(PatternModule& module, const syntax::Pa
     }
 }
 
+static void lowerPythonPatternArguments(PatternModule& module,
+                                        const std::vector<syntax::PatternArgumentNode>& arguments,
+                                        std::string_view source, int lineno)
+{
+    const auto method = MatchingEngine::getModuleMatchingMethod();
+    const bool constraints = method == MatchingEngine::eMWithStarNValueConstraint;
+    bool expectKeywords = false;
+    for (std::size_t index = 0; index < arguments.size(); ++index) {
+        const auto& argument = arguments[index];
+        if (const auto* capture = std::get_if<syntax::CaptureNode>(&argument)) {
+            const auto name = std::string(capture->name.text(source));
+            const auto line = lineno < 0 ? -1 : static_cast<int>(capture->name.line);
+            if ((capture->constraint && !constraints) ||
+                ((capture->kind == syntax::CaptureKind::PositionalPack ||
+                  capture->kind == syntax::CaptureKind::KeywordPack) && method == MatchingEngine::eMSimple))
+                LsysError(name + " is invalid", "", line);
+
+            LsysVar variable(name);
+            const auto remaining = arguments.size() - index - 1;
+            if ((variable.isKwds() && remaining != 0) || (variable.isArgs() && remaining > 1) ||
+                (expectKeywords && !variable.isKwds()))
+                LsysError("Invalid syntax : invalid variable name '" + name + "'", "", line);
+            expectKeywords = variable.isArgs() && remaining == 1;
+            if (capture->constraint) {
+                const auto expression = capture->constraint->expression;
+                variable.setCondition(std::string(expression.text(source)),
+                                      lineno < 0 ? -1 : static_cast<int>(expression.line));
+            }
+            module.append(variable);
+        } else {
+            const auto expression = std::get<syntax::FixedValueNode>(argument).expression;
+            const auto value = std::string(expression.text(source));
+            if (!constraints) LsysError(value + " is invalid", "", lineno);
+            const auto evaluated = LsysContext::currentContext()->try_evaluate(value);
+            if (evaluated != boost::python::object()) module.append(LsysVar(evaluated));
+        }
+    }
+}
+
 static PatternString lowerPythonPattern(const syntax::PatternNode& node, std::string_view source, int lineno)
 {
     PatternString result;
     result.reserve(node.terms.size());
     for (const auto& term : node.terms) {
         const auto line = lineno < 0 ? -1 : static_cast<int>(term.module.source.line);
-        if (std::holds_alternative<std::monostate>(term.expression)) {
+        const auto type = ModuleClassTable::get().getClass(std::string(term.module.name.text(source)));
+        if (type == ModuleClass::GetModule || term.module.shorthand) {
             const auto module = materializePythonModule(term.module, source, false, line);
             result.append(PatternModule(module.id, module.rawArguments, line));
         } else {
-            const auto type = ModuleClassTable::get().getClass(std::string(term.module.name.text(source)));
             PatternModule module(type->getId());
-            lowerPythonPatternExpression(module, term.expression, source, lineno);
+            if (std::holds_alternative<std::monostate>(term.expression))
+                lowerPythonPatternArguments(module, term.arguments, source, lineno);
+            else lowerPythonPatternExpression(module, term.expression, source, lineno);
             result.append(module);
         }
     }
@@ -368,13 +410,16 @@ PatternString LpyParsing::parsePattern(const std::string& source, int lineno)
     return {};
 }
 
-void LpyParsing::parsePatternExpression(PatternModule& module, const std::string& source, int lineno)
+void LpyParsing::parsePatternArguments(PatternModule& module, const std::string& source, int lineno)
 {
     try {
         const auto line = lineno < 0 ? 1u : static_cast<std::size_t>(lineno);
         const auto args = syntax::parseLstringArguments(source, source, {0, source.size(), line}, pythonArgumentToken);
-        const auto node = pythonPatternParser(source, lineno).expression(module.getClass()->kind(), args, line);
-        lowerPythonPatternExpression(module, node, source, lineno);
+        const auto parser = pythonPatternParser(source, lineno);
+        const auto node = parser.expression(module.getClass()->kind(), args, line);
+        if (std::holds_alternative<std::monostate>(node))
+            lowerPythonPatternArguments(module, parser.arguments(args), source, lineno);
+        else lowerPythonPatternExpression(module, node, source, lineno);
     } catch (const syntax::ParseError& error) {
         const auto line = lineno < 0 ? -1 : static_cast<int>(error.line);
         if (error.invalidValue) LsysError(error.what(), "", line);
@@ -1172,36 +1217,23 @@ bool LpyParsing::isValidVariableName(std::string::const_iterator beg, std::strin
 }
 
 std::pair<std::string,std::string> LpyParsing::parse_variable(std::string::const_iterator beg,
-						 						             std::string::const_iterator end,
-															 int lineno)
+                                                             std::string::const_iterator end, int lineno)
 {
-	std::string::const_iterator it = beg;
-	while (it != end && *it == ' ' && *it == '\t')++it;
-	std::string::const_iterator begname = it;
-	std::string::const_iterator begfilter = begname;
-	if(it == end)LsysError("Error parsing variable name (1)","",lineno);
-	if(*it == '-'){ ++it;  
-		while (it != end && *it == ' ' && *it == '\t')++it;
-		if(it == end) return std::pair<std::string,std::string>("-","");
-		else LsysError("Error parsing variable name with '-' (3)","",lineno);
-	}
-	if(*it == '*'){ ++it; begfilter = it; }
-	if(it == end) LsysError("Error parsing variable name (2)","",lineno);
-	if(*it == '*'){ ++it; begfilter = it; }
-	if(it != end && syntax::isIdentifierStart(*it))++it;
-	else LsysError("Error parsing variable name (2)","",lineno);
-	while(it != end && syntax::isIdentifierPart(*it))++it;
-	std::string varname(begname,it);
-	while (it != end && *it == ' ' && *it == '\t')++it;
-	if(it == end) return std::pair<std::string,std::string>(varname,"");
-	if (*it == 'i' && (++it) != end &&  *it == 'f'){
-		while (it != end && *it == ' ' && *it == '\t')++it;
-		if(it == end)LsysError("Error parsing filter of variable","",lineno);
-		begfilter = it;
-	}
-	return std::pair<std::string,std::string>(varname,std::string(begfilter,end));
+    const auto source = beg == end ? std::string_view{} : std::string_view(&*beg, end - beg);
+    const auto text = syntax::trim(source);
+    try {
+        const auto arg = syntax::parsePatternArgument(text, {0, text.size(), 1}, {false, true});
+        if (const auto* capture = std::get_if<syntax::CaptureNode>(&arg)) {
+            const auto constraint = capture->constraint;
+            return {std::string(capture->name.text(text)),
+                    constraint ? std::string(constraint->expression.text(text)) : std::string{}};
+        }
+        LsysError("Error parsing variable name", "", lineno);
+    } catch (const syntax::ParseError& error) {
+        LsysError(error.what(), "", lineno);
+    }
+    return {};
 }
-
 
 /*---------------------------------------------------------------------------*/
 
