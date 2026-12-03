@@ -343,42 +343,31 @@ std::string Lsystem::getFilename() const
 
 LsysRule& Lsystem::__addProductionRule(const std::string& code, size_t group, int lineno, const ConsiderFilterPtr filter)
 {
-    LsysRule rule(nbRules(eProduction, group), group, 'p', lineno);
-    rule.set(code);
-    rule.consider(filter);
-    return registerRule(std::move(rule), eProduction, group);
+    return __addRule(code, eProduction, group, lineno, filter);
 }
 
 LsysRule& Lsystem::__addDecompositionRule(const std::string& code, size_t group, int lineno, const ConsiderFilterPtr filter)
 {
-    LsysRule rule(nbRules(eDecomposition, group), group, 'd', lineno);
-    rule.set(code);
-    rule.consider(filter);
-    return registerRule(std::move(rule), eDecomposition, group);
+    return __addRule(code, eDecomposition, group, lineno, filter);
 }
 
 LsysRule& Lsystem::__addInterpretationRule(const std::string& code, size_t group, int lineno, const ConsiderFilterPtr filter)
 {
-    LsysRule rule(nbRules(eInterpretation, group), group, 'h', lineno);
-    rule.set(code);
-    rule.consider(filter);
-    if (!rule.isContextFree()) LsysWarning("Interpretation rules should be context free. Contexts not supported for multiple iterations.");
-    return registerRule(std::move(rule), eInterpretation, group);
+    return __addRule(code, eInterpretation, group, lineno, filter);
 }
 
-LsysRule&
-Lsystem::__addRule( const std::string& rule, int type, size_t group, int lineno, const ConsiderFilterPtr filter ){
-  switch(type){
-  case 1:
-	return __addDecompositionRule(rule,group,lineno,filter);
-	break;
-  case 2:
-	return __addInterpretationRule(rule,group,lineno,filter);
-	break;
-  default:
-	return __addProductionRule(rule,group,lineno,filter);
-	break;
-  }
+LsysRule& Lsystem::__addRule(const std::string& source, int type, size_t group, int lineno,
+                            const ConsiderFilterPtr filter, const core::syntax::RuleNode* node)
+{
+    const auto kind = type == eDecomposition ? eDecomposition : type == eInterpretation ? eInterpretation : eProduction;
+    const char prefix = kind == eDecomposition ? 'd' : kind == eInterpretation ? 'h' : 'p';
+    LsysRule rule(nbRules(kind, group), group, prefix, lineno);
+    if (node) rule.setFromSyntax(*node, source);
+    else rule.set(source);
+    rule.consider(filter);
+    if (kind == eInterpretation && !rule.isContextFree())
+        LsysWarning("Interpretation rules should be context free. Contexts not supported for multiple iterations.");
+    return registerRule(std::move(rule), kind, group);
 }
 
 void

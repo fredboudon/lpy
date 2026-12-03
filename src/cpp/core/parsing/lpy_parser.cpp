@@ -257,6 +257,12 @@ RuleExtent readRule(std::string_view layout)
 RuleHeader splitRule(std::string_view source)
 {
     for (std::size_t pos = 0; pos < source.size(); ++pos) {
+        if (source[pos] == '(') {
+            const auto close = readModuleArguments(source, pos).close;
+            if (close == source.size()) break;
+            pos = close;
+            continue;
+        }
         if (source[pos] == ':') {
             const auto body = source.find_first_not_of(" \t", pos + 1);
             constexpr std::string_view marker = "@static";

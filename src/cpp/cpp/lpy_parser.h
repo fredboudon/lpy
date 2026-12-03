@@ -2,6 +2,7 @@
 #pragma once
 
 #include "matching.h"
+#include "../core/lsysrule.h"
 #include "../core/parsing/syntax_tree.h"
 
 LPY_BEGIN_NAMESPACE
@@ -12,16 +13,18 @@ struct SourceBlock {
     std::string code;
 };
 
-struct SourceRule {
-    std::string predecessor;
-    std::vector<std::string> captures;
-    SourceBlock body;
-};
-
 template<class Arg>
 struct SourceModule {
     std::string name;
     std::vector<Arg> arguments;
+};
+
+using SourcePattern = std::vector<SourceModule<PatternArgument>>;
+
+struct SourceRule {
+    core::RulePatterns<SourcePattern> patterns;
+    std::vector<std::string> captures;
+    SourceBlock body;
 };
 
 struct SourceModel {
@@ -30,7 +33,7 @@ struct SourceModel {
     std::size_t iterations = 1;
     std::vector<SourceBlock> declarations;
     std::vector<SourceRule> rules;
-    std::vector<std::vector<SourceModule<PatternArgument>>> queries;
+    std::vector<SourcePattern> queries;
 };
 
 SourceModel readModel(const std::string& filename);

@@ -57,9 +57,18 @@ struct ModuleNode {
     ModuleMetadata metadata;
 };
 
+struct RulePatternSpans {
+    SourceSpan predecessor;
+    std::optional<SourceSpan> left;
+    std::optional<SourceSpan> newLeft;
+    std::optional<SourceSpan> right;
+    std::optional<SourceSpan> newRight;
+};
+
 struct RuleNode {
     SourceSpan source;
     SourceSpan header;
+    RulePatternSpans patterns;
     SourceSpan body;
     RuleBody bodyKind;
     bool isStatic;
@@ -107,6 +116,7 @@ public:
     ModuleNode moduleDeclaration(SourceSpan input, std::size_t argumentsBegin,
                                  bool allowVariadicParameters = false, char delimiter = '\n') const;
     RuleNode rule(std::size_t start, std::size_t line, HostSyntax host = HostSyntax::Braced) const;
+    RulePatternSpans rulePatterns(SourceSpan header) const;
     CodeBody code(SourceSpan span, HostSyntax host, CodeScope scope) const;
 
 private:

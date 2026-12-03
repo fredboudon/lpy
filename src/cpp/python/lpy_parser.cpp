@@ -122,68 +122,6 @@ bool notOnlySpace(std::string::const_iterator beg, std::string::const_iterator e
 }
 
 /*---------------------------------------------------------------------------*/
-std::string::const_iterator next_token(std::string::const_iterator _it2,
-									   std::string::const_iterator end,
-									   bool withbrackets = true)
-{
-    if(_it2 != end){
-		  if(*_it2 == '"'){ // skip string
-			_it2++;
-			while(_it2 != end && *_it2 != '"')_it2++;
-			if(_it2 != end)_it2++;
-		  }
-		  else if(*_it2 == '\''){ // skip string
-			_it2++;
-			while(_it2 != end && *_it2 != '\'')_it2++;
-			if(_it2 != end)_it2++;
-		  }
-		  else if(*_it2 == '('){ // skip expression
-			int nbOpenParenthesis = 1;
-			while(_it2 != end && (*_it2 != ')' || nbOpenParenthesis > 0)){
-				_it2++;
-				if(_it2 != end) {
-					if(*_it2 == '(') ++nbOpenParenthesis;
-					else if (*_it2 == ')') --nbOpenParenthesis;
-					// skip strings
-					else if(*_it2 == '"') { _it2++; while(_it2 != end && *_it2 != '"')_it2++; }
-					else if(*_it2 == '\''){ _it2++; while(_it2 != end && *_it2 != '\'')_it2++; }
-                }
-			}
-			if(_it2 != end)_it2++;
-		  }
-		 else if(withbrackets && *_it2 == '['){ // skip array
-			int nbOpenBracket = 1;
-			while(_it2 != end && (*_it2 != ']' || nbOpenBracket > 0)){
-				_it2++;
-				if(_it2 != end) {
-					if(*_it2 == '[') ++nbOpenBracket;
-					else if (*_it2 == ']') --nbOpenBracket;
-					// skip strings
-					else if(*_it2 == '"') { _it2++; while(_it2 != end && *_it2 != '"')_it2++; }
-					else if(*_it2 == '\''){ _it2++; while(_it2 != end && *_it2 != '\'')_it2++; }
-                }
-			}
-			if(_it2 != end)_it2++;
-		  }
-		  else if(withbrackets && *_it2 == '{'){ // skip dict
-			int nbOpenBracket = 1;
-			while(_it2 != end && (*_it2 != '}' || nbOpenBracket > 0)){
-				_it2++;
-				if(_it2 != end) {
-					if(*_it2 == '{') ++nbOpenBracket;
-					else if (*_it2 == '}') --nbOpenBracket;
-					// skip strings
-					else if(*_it2 == '"') { _it2++; while(_it2 != end && *_it2 != '"')_it2++; }
-					else if(*_it2 == '\''){ _it2++; while(_it2 != end && *_it2 != '\'')_it2++; }
-                }
-			}
-			if(_it2 != end)_it2++;
-		  }
-		  else _it2++;
-	}
-	return _it2;
-}
-
 /*---------------------------------------------------------------------------*/
 
 
@@ -622,7 +560,7 @@ Lsystem::set( const std::string&   _rules , std::string * pycode,
       } else if (const auto* rule = std::get_if<syntax::RuleNode>(&entry)) {
           for (const auto offset : rule->unindentedBlankLines)
               LsysWarning("IndentationWarning: missing indent.", filename, lineno + offset);
-          auto& compiled = __addRule(std::string(original), mode, group, lineno, currentConsider);
+          auto& compiled = __addRule(rules, mode, group, lineno, currentConsider, rule);
           code += compiled.getCoreCode(*rule, rules);
           addedcode += compiled.getCallerCode();
       } else {
@@ -804,24 +742,52 @@ Lsystem::set( const std::string&   _rules , std::string * pycode,
 
 /*---------------------------------------------------------------------------*/
 
-void LsysRule::set( const std::string& rule ){
-  __codelength = std::count(rule.begin(), rule.end(), '\n');
-  const auto parsed = syntax::splitRule(rule);
-  if (parsed.end == rule.size())
-    LsysError("Ill-formed Rule : unfound delimiter ':' in " + rule, "", lineno);
-  __definition = rule.substr(parsed.body);
-  if (parsed.kind == syntax::RuleBody::Successor)
-    __definition.insert(0, " --> ");
-  const auto header = rule.substr(0, parsed.end);
-  parseHeader(header);
-  refreshQueryFlag();
-  // check variables
-  if(parsed.isStatic) setStatic();
-  else {
-	if (LsysContext::current()->optimizationLevel >= 2)
-		keepOnlyRelevantVariables();
-	parseParameters();
-  }
+void LsysRule::set(const std::string& rule)
+{
+    const auto layout = pythonLayout(rule);
+    const auto split = syntax::splitRule(layout);
+    if (split.end == rule.size())
+        LsysError("Ill-formed Rule : unfound delimiter ':' in " + rule, "", lineno);
+    const auto firstLine = lineno < 0 ? 1u : static_cast<std::size_t>(lineno);
+    try {
+        const auto patterns = syntax::Parser(rule, layout).rulePatterns({0, split.end, firstLine});
+        setParsed(rule, patterns, rule.substr(split.body), split.kind, split.isStatic,
+                  std::count(rule.begin(), rule.end(), '\n'));
+    } catch (const syntax::ParseError& error) {
+        LsysError(error.what(), "", lineno < 0 ? -1 : static_cast<int>(error.line));
+    }
+}
+
+void LsysRule::setFromSyntax(const syntax::RuleNode& node, const std::string& source)
+{
+    if (node.header.end == node.body.begin)
+        LsysError("Ill-formed Rule : unfound delimiter ':' in " + std::string(node.source.text(source)), "", lineno);
+    setParsed(source, node.patterns, std::string(node.body.text(source)), node.bodyKind, node.isStatic, node.newlines);
+}
+
+void LsysRule::setParsed(const std::string& source, const syntax::RulePatternSpans& patterns,
+                         std::string definition, syntax::RuleBody bodyKind, bool isStatic, std::size_t newlines)
+{
+    __codelength = newlines;
+    __definition = std::move(definition);
+    if (bodyKind == syntax::RuleBody::Successor) __definition.insert(0, " --> ");
+
+    const auto pattern = [&](std::optional<syntax::SourceSpan> span) {
+        if (!span) return PatternString();
+        return PatternString(std::string(span->text(source)), lineno < 0 ? -1 : static_cast<int>(span->line));
+    };
+    patterns_.predecessor = pattern(patterns.predecessor);
+    if (patterns.left) patterns_.left = pattern(patterns.left);
+    if (patterns.newLeft) patterns_.newLeft = pattern(patterns.newLeft);
+    if (patterns.right) patterns_.right = pattern(patterns.right);
+    if (patterns.newRight) patterns_.newRight = pattern(patterns.newRight);
+
+    refreshQueryFlag();
+    if (isStatic) setStatic();
+    else {
+        if (LsysContext::current()->optimizationLevel >= 2) keepOnlyRelevantVariables();
+        parseParameters();
+    }
 }
 
 /*---------------------------------------------------------------------------*/
@@ -871,76 +837,6 @@ std::string LsysRule::getCoreCode(const syntax::CodeBody& body, const std::strin
 
 /*---------------------------------------------------------------------------*/
 	
-// cg < ncg << pred >> ncd > cd
-void 
-LsysRule::parseHeader( const std::string& header){
-  std::string::const_iterator it = header.begin();
-  std::string::const_iterator beg = header.begin();
-  std::string::const_iterator end = header.end();
-  std::string cg;
-  std::string ncg;
-  std::string pred;
-  std::string ncd;
-  std::string cd;
-  bool begncd = false;
-  while(it != end){
-	if(*it == '<'){
-
-	  if(!pred.empty())LsysError("Ill-formed Rule Header : "+header,"",lineno);
-	  if(*(it+1) == '<'){
-		if(ncg.empty())ncg = std::string(beg,it);
-		else LsysError("Ill-formed Rule Header : "+header,"",lineno);
-		it++;
-	  }
-	  else {
-		if(cg.empty()) cg = std::string(beg,it);
-		else LsysError("Ill-formed Rule Header : "+header,"",lineno);
-	  }
-	  beg = it+1;
-	}
-
-	else if(*it == '>'){
-		
-		if(*(it+1) == '>') {
-          if (begncd || !ncd.empty())LsysError("Ill-formed Rule Header : Two new left contexts found : "+header,"",lineno);
-          else { 
-              if(pred.empty()) pred = std::string(beg,it); 
-              else LsysError("Ill-formed Rule Header : Two Predecessors found : "+header,"",lineno);          
-              begncd = true; it++; 
-          }
-      }
-      else {
-          if (begncd) { 
-              ncd = std::string(beg,it); begncd = false;  }
-          else {
-            if(pred.empty()) pred = std::string(beg,it);
-            else LsysError("Ill-formed Rule Header : Two Predecessors found : "+header,"",lineno);
-          }
-      }
-      if(pred.empty())LsysError("Ill-formed Rule Header : No Predecessor found : "+header,"",lineno);
-	  beg = it+1;
-    }
-	it = next_token(it,end,false);
-	// it++;
-  }
-  if(pred.empty()){
-	pred = std::string(beg,it);
-	if(pred.empty()) LsysError("Ill-formed Rule Header : No Predecessor found : "+header,"",lineno);
-  }
-  else if (beg !=end){
-      if (begncd)ncd = std::string(beg,it);
-      else cd = std::string(beg,it);
-  }
-  if (!ncg.empty() && !ncd.empty())LsysError("Ill-formed Rule Header : New left and right contexts found : "+header,"",lineno);
-
-  patterns_.predecessor = PatternString(pred,lineno);
-  if(!cg.empty())patterns_.left = PatternString(cg,lineno);
-  if(!ncg.empty())patterns_.newLeft = PatternString(ncg,lineno);
-  if(!cd.empty())patterns_.right = PatternString(cd,lineno);
-  if(!ncd.empty())patterns_.newRight = PatternString(ncd,lineno);
-}
-
-
 /*---------------------------------------------------------------------------*/
 
 std::string LpyParsing::lstring2py(const std::string& lcode,

@@ -399,27 +399,29 @@ void Lsystem::read(const std::string& filename)
             for (const auto value : token.arguments) module.append(value);
             axiom.push_back(std::move(module));
         }
-        for (const auto& tokens : source.queries) {
+        const auto buildPattern = [&](const detail::SourcePattern& tokens) {
             MatchingEngine::PatternString pattern;
             for (const auto& token : tokens) {
                 PatternModule module(bindings->getClass(token.name));
                 for (const auto& argument : token.arguments) module.append(argument);
                 pattern.push_back(std::move(module));
             }
-            bindings->queries.push_back(std::move(pattern));
-        }
+            return pattern;
+        };
+        for (const auto& tokens : source.queries) bindings->queries.push_back(buildPattern(tokens));
         Lsystem loaded;
         loaded.setFilename(filename);
         loaded.setAxiom(axiom);
         loaded.setDerivationLength(source.iterations);
         for (std::size_t index = 0; index < source.rules.size(); ++index) {
             const auto& rule = source.rules[index];
-            PatternModule predecessor(bindings->getClass(rule.predecessor));
-            for (const auto& parameter : rule.captures)
-                predecessor.append(PatternArgument::capture(parameter));
+            const auto& patterns = rule.patterns;
+            LsysRule::Patterns nativePatterns{
+                buildPattern(patterns.predecessor), buildPattern(patterns.left), buildPattern(patterns.newLeft),
+                buildPattern(patterns.right), buildPattern(patterns.newRight)};
             const auto body = compiled->body(index);
             const auto location = filename + ":" + std::to_string(rule.body.firstLine);
-            loaded.addProductionRule(LsysRule({predecessor},
+            loaded.addProductionRule(LsysRule(std::move(nativePatterns),
                 [compiled, bindings, body, location](const MatchArguments& arguments, LsysRule::Query* query)
                     -> std::optional<ModuleString> {
                     std::vector<double> numbers;

@@ -751,3 +751,39 @@ endlsystem
     assert [(module.name, module.args) for module in result] == [
         ("A", []), ("SharedStringNode", [3, 7]), ("C", [9]), ("B", []),
     ]
+
+
+@pytest.mark.parametrize("loader, suffix", [(lpy.Lsystem, ".lpy"), (LsystemCpp, ".lcpp")])
+@pytest.mark.parametrize(
+    "axiom, header, extra_rule, backward, expected",
+    [
+        ("A(2)B(3)C(5)D(7)", "A(a) < B(b)C(c) > D(d)", "", False,
+         [("A", [2]), ("E", [2735]), ("D", [7])]),
+        ("A(2)B(3)C(5)", "A(a) < D(d) << B(b) > C(c)", "A(a):\n    produce D(a + 5)\n", False,
+         [("D", [7]), ("E", [2735]), ("C", [5])]),
+        ("A(2)B(3)C(5)", "A(a) < B(b) >> D(d) > C(c)", "C(c):\n    produce D(c + 5)\n", True,
+         [("A", [2]), ("E", [3035]), ("D", [10])]),
+    ],
+)
+def test_rule_header_contexts(tmp_path, loader, suffix, axiom, header, extra_rule, backward, expected):
+    model = tmp_path / ("rule-contexts" + suffix)
+    model.write_text(
+        f"Axiom: {axiom}\nderivation length: 1\nproduction:\n"
+        f"{header}:\n    produce E(1000 * a + 100 * d + 10 * b + c)\n"
+        f"{extra_rule}endlsystem\n"
+    )
+    system = loader(str(model))
+    if backward:
+        system.context().backward()
+    result = system.derive()
+    assert [(module.name, module.args) for module in result] == expected
+
+
+@pytest.mark.parametrize(
+    "loader, suffix, error", [(lpy.Lsystem, ".lpy", SyntaxError), (LsystemCpp, ".lcpp", RuntimeError)]
+)
+def test_rule_header_rejects_both_new_contexts(tmp_path, loader, suffix, error):
+    model = tmp_path / ("bad-rule-contexts" + suffix)
+    model.write_text("Axiom: B\nproduction:\nA << B >> C:\n    produce D\nendlsystem\n")
+    with pytest.raises(error, match="New left and right contexts found"):
+        loader(str(model))

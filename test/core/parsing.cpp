@@ -111,4 +111,22 @@ if InLeftContext(A(left), captured) and InRightContext(B(right)):
     const std::string_view trailing = "value, ";
     const auto incomplete = syntax::parseLstringArguments(trailing, trailing, {0, trailing.size(), 1});
     assert(incomplete.hasEmptyArgument && incomplete.values.size() == 1);
+
+    const std::string forward = "A(a) < B(b) << C(x if x < 3 and x >> 1) D > E(e):\n    produce F\n";
+    const auto leftRule = syntax::Parser(forward, forward).rule(0, 7, syntax::HostSyntax::Indented);
+    assert(leftRule.patterns.left->text(forward) == "A(a)");
+    assert(leftRule.patterns.newLeft->text(forward) == "B(b)");
+    assert(leftRule.patterns.predecessor.text(forward) == "C(x if x < 3 and x >> 1) D");
+    assert(leftRule.patterns.predecessor.line == 7);
+    assert(leftRule.patterns.right->text(forward) == "E(e)");
+    assert(!leftRule.patterns.newRight);
+
+    const std::string backward = "A(a) < B(b) >> C(c) > D(d) --> E(b)";
+    const auto rightRule = syntax::Parser(backward, backward).rule(0, 1, syntax::HostSyntax::Indented);
+    assert(rightRule.bodyKind == syntax::RuleBody::Successor);
+    assert(rightRule.patterns.left->text(backward) == "A(a)");
+    assert(rightRule.patterns.predecessor.text(backward) == "B(b)");
+    assert(rightRule.patterns.newRight->text(backward) == "C(c)");
+    assert(rightRule.patterns.right->text(backward) == "D(d)");
+    assert(!rightRule.patterns.newLeft);
 }

@@ -233,20 +233,78 @@ CodeBody Parser::code(SourceSpan span, HostSyntax host, CodeScope scope) const
     return body;
 }
 
+RulePatternSpans Parser::rulePatterns(SourceSpan header) const
+{
+    const auto layout = layout_.substr(0, header.end);
+    auto begin = header.begin;
+    const auto span = [&](std::size_t end) {
+        const auto first = std::min(layout.find_first_not_of(" \t\r\n", begin), end);
+        const auto last = first == end ? end : layout.find_last_not_of(" \t\r\n", end - 1) + 1;
+        const auto line = header.line + std::count(layout.begin() + header.begin, layout.begin() + first, '\n');
+        return SourceSpan{first, last, line};
+    };
+    const auto fail = [&](const char* reason) {
+        throw ParseError(std::string("Ill-formed Rule Header : ") + reason + " : " +
+                         std::string(header.text(source_)), header.line);
+    };
+    RulePatternSpans result{};
+    std::optional<SourceSpan> predecessor;
+    bool afterNewRight = false;
+    for (auto pos = begin; pos < layout.size(); ++pos) {
+        const auto ch = layout[pos];
+        // Brackets outside arguments are axial modules and can appear on one side of a separator.
+        if (ch == '(') {
+            const auto close = readModuleArguments(layout, pos).close;
+            if (close == layout.size()) fail("Unclosed module arguments");
+            pos = close;
+            continue;
+        }
+        if (ch != '<' && ch != '>') continue;
+        const bool doubled = pos + 1 < layout.size() && layout[pos + 1] == ch;
+        const auto part = span(pos);
+        if (ch == '<') {
+            auto& context = doubled ? result.newLeft : result.left;
+            if (predecessor || context) fail("Unexpected left context");
+            if (part.begin != part.end) context = part;
+        } else if (afterNewRight && !doubled) {
+            if (part.begin != part.end) result.newRight = part;
+            afterNewRight = false;
+        } else {
+            if (predecessor) fail("Unexpected right context");
+            if (part.begin == part.end) fail("No Predecessor found");
+            predecessor = part;
+            afterNewRight = doubled;
+        }
+        pos += doubled;
+        begin = pos + 1;
+    }
+
+    const auto tail = span(header.end);
+    if (!predecessor) {
+        if (tail.begin == tail.end) fail("No Predecessor found");
+        predecessor = tail;
+    } else if (tail.begin != tail.end) {
+        (afterNewRight ? result.newRight : result.right) = tail;
+    }
+    if (result.newLeft && result.newRight) fail("New left and right contexts found");
+    result.predecessor = *predecessor;
+    return result;
+}
+
 RuleNode Parser::rule(std::size_t start, std::size_t line, HostSyntax host) const
 {
     auto extent = readRule(layout_.substr(start));
     const auto firstLineEnd = lineEnd(layout_, start);
     const auto end = start + extent.length;
-    const auto header = splitRule(host == HostSyntax::Braced ? layout_.substr(start, firstLineEnd - start)
-                                                             : source_.substr(start, extent.length));
+    const auto header = splitRule(layout_.substr(start, (host == HostSyntax::Braced ? firstLineEnd : end) - start));
+    const SourceSpan head{start, start + header.end, line};
     auto bodyStart = start + (header.kind == RuleBody::Successor ? header.end : header.body);
     auto bodyLine = line + std::count(layout_.begin() + start, layout_.begin() + bodyStart, '\n');
     if (host == HostSyntax::Braced && firstLineEnd < end) {
         bodyStart = firstLineEnd + 1;
         bodyLine = line + 1;
     }
-    return {{start, end, line}, {start, start + header.end, line},
+    return {{start, end, line}, head, rulePatterns(head),
             {start + header.body, end, line}, header.kind, header.isStatic,
             extent.newlines, std::move(extent.unindentedBlankLines),
             code({bodyStart, end, bodyLine}, host, CodeScope::Rule)};

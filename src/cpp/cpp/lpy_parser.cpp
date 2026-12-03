@@ -138,12 +138,11 @@ double number(const std::string& text)
     return value;
 }
 
-std::vector<SourceModule<PatternArgument>> readQueryPattern(Text source, Text layout, syntax::SourceSpan span,
-                                                           const SourceModel& model)
+SourcePattern readPattern(Text source, Text layout, syntax::SourceSpan span, const SourceModel& model)
 {
-    const auto syntax = parseCppLstring(source, layout, span, model);
-    std::vector<SourceModule<PatternArgument>> pattern;
-    for (const auto& token : syntax.modules) {
+    const auto lstring = parseCppLstring(source, layout, span, model);
+    SourcePattern pattern;
+    for (const auto& token : lstring.modules) {
         SourceModule<PatternArgument> module{std::string(token.name.text(source)), {}};
         for (const auto& span : checkedArguments(token)) {
             const auto argument = span.text(source);
@@ -172,7 +171,7 @@ std::string lowerCppBody(Text source, Text layout, const syntax::CodeBody& body,
         bool padInsideCall = false;
         if (const auto* query = std::get_if<syntax::ContextQueryNode>(&entry)) {
             const auto id = model.queries.size();
-            model.queries.push_back(readQueryPattern(source, layout, query->pattern, model));
+            model.queries.push_back(readPattern(source, layout, query->pattern, model));
             code << "lpy_query(" << (query->side == syntax::ContextSide::Left ? "true" : "false") << ", " << id;
             if (query->captures) code << ", &(" << query->captures->text(source) << ')';
             code << ')';
@@ -221,27 +220,34 @@ SourceRule readRule(Text source, Text layout, const syntax::RuleNode& node,
 {
     if (node.header.end == node.body.begin || node.bodyKind != syntax::RuleBody::Code || node.isStatic)
         throw std::runtime_error("expected a production rule header ending in ':'");
-    const auto predecessor = parseCppLstring(source, layout, node.header, model);
-    if (predecessor.modules.size() != 1)
-        throw std::runtime_error("expected a single module in the predecessor");
-    const auto& module = predecessor.modules.front();
     const auto end = syntax::lineEnd(layout, node.body.begin);
     if (end >= node.body.end || !trim(layout.substr(node.body.begin, end - node.body.begin)).empty())
         throw std::runtime_error("expected an indented C++ rule body after ':'");
 
+    const auto read = [&](std::optional<syntax::SourceSpan> span) {
+        return span ? readPattern(source, layout, *span, model) : SourcePattern{};
+    };
+    const auto& header = node.patterns;
+    core::RulePatterns<SourcePattern> patterns{
+        read(header.predecessor), read(header.left), read(header.newLeft), read(header.right), read(header.newRight)};
     std::vector<std::string> captures;
     std::set<std::string> names;
-    for (const auto& argument : checkedArguments(module)) {
-        std::string name(argument.text(source));
-        if (!identifier(name) || name == "lpy_produce" || !names.insert(name).second)
-            throw std::runtime_error("invalid or duplicate capture name '" + name + "'");
-        captures.push_back(std::move(name));
+    for (const auto* pattern : patterns.inSourceOrder()) {
+        for (const auto& module : *pattern) {
+            for (const auto& argument : module.arguments) {
+                if (!argument.isNamed()) continue;
+                const auto& name = argument.getCapture()->varname();
+                if (name == "lpy_produce" || !names.insert(name).second)
+                    throw std::runtime_error("invalid or duplicate capture name '" + name + "'");
+                captures.push_back(name);
+            }
+        }
     }
     const auto body = layout.substr(end + 1, node.body.end - end - 1);
     if (body.find_first_not_of(" \t\r\n") == Text::npos)
         throw std::runtime_error("expected an indented C++ rule body after ':'");
     auto code = lowerCppBody(source, layout, node.code, line, model);
-    return {std::string(module.name.text(source)), std::move(captures), {node.code.source.line, std::move(code)}};
+    return {std::move(patterns), std::move(captures), {node.code.source.line, std::move(code)}};
 }
 
 } // namespace

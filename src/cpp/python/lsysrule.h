@@ -47,7 +47,7 @@ class PglMutex;
 
 LPY_BEGIN_NAMESPACE
 
-namespace core::syntax { struct RuleNode; struct CodeBody; }
+namespace core::syntax { struct RuleNode; struct RulePatternSpans; struct CodeBody; enum class RuleBody; }
 
 
 namespace python {
@@ -84,6 +84,7 @@ public:
 	~LsysRule() override;
 
 	void set( const std::string& code );
+    void setFromSyntax(const core::syntax::RuleNode& node, const std::string& source);
 
 	void consider(const ConsiderFilterPtr consider);
 	void consider(const std::string& modules);
@@ -157,7 +158,6 @@ public:
 
 protected:
 
-	void parseHeader( const std::string& name);
 	void parseParameters();
 	void initStaticProduction();
 
@@ -171,6 +171,8 @@ protected:
     std::optional<AxialTree> execute(const ArgList* arguments) const override;
 
 private:
+    void setParsed(const std::string& source, const core::syntax::RulePatternSpans& patterns,
+                   std::string definition, core::syntax::RuleBody bodyKind, bool isStatic, std::size_t newlines);
     std::string getCoreCode(const core::syntax::CodeBody& body, const std::string& source, bool successorPrefix);
     void __precall_function( size_t nbargs = 0 ) const;
     void __precall_function( size_t nbargs,  const ArgList& obj ) const;

@@ -5,6 +5,7 @@
 #include "module.h"
 #include "../global.h"
 #include <algorithm>
+#include <array>
 #include <iterator>
 #include <optional>
 
@@ -18,6 +19,10 @@ struct RulePatterns {
     Pattern newLeft;
     Pattern right;
     Pattern newRight;
+
+    auto inSourceOrder() const {
+        return std::array{&left, &newLeft, &predecessor, &newRight, &right};
+    }
 };
 
 template<class Backend>
@@ -251,8 +256,7 @@ protected:
 
     void collectFormalParameters() {
         formalParameters_.clear();
-        for (const Pattern* pattern : {&patterns_.left, &patterns_.newLeft, &patterns_.predecessor,
-                                       &patterns_.newRight, &patterns_.right}) {
+        for (const auto* pattern : patterns_.inSourceOrder()) {
             const auto names = pattern->getVarNames();
             formalParameters_.insert(formalParameters_.end(), names.begin(), names.end());
         }
