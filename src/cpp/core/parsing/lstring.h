@@ -1,0 +1,60 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+#pragma once
+
+#include "syntax_tree.h"
+#include <functional>
+#include <memory>
+
+LPY_BEGIN_NAMESPACE
+namespace core::syntax {
+
+struct LstringArguments {
+    std::vector<SourceSpan> values;
+    bool hasEmptyArgument = false;
+};
+
+struct LstringModule {
+    SourceSpan source;
+    SourceSpan name;
+    std::optional<SourceSpan> argumentList;
+    LstringArguments arguments;
+    // Unparenthesized surface and variable operands, and implicit capture patterns.
+    std::optional<SourceSpan> shorthand;
+    std::unique_ptr<LstringModule> capturedModule;
+};
+
+struct LstringNode {
+    SourceSpan source;
+    std::vector<LstringModule> modules;
+};
+
+enum class ModuleForm { Plain, Surface, Variable, Capture };
+
+struct ModuleName {
+    std::size_t length = 0;
+    ModuleForm form = ModuleForm::Plain;
+};
+
+// Returns the first byte after a host token, or the input position for punctuation.
+using ArgumentToken = std::function<std::size_t(std::string_view, std::size_t)>;
+
+struct LstringOptions {
+    char delimiter = '\0';
+    // A backend can either mask host tokens in layout or recognize them inside arguments.
+    bool hashComments = false;
+    ArgumentToken argumentToken;
+};
+
+// Names are resolved in source order at the point where a backend lowers the
+// operand. Declarations and aliases can change the longest recognized prefix.
+using ModuleResolver = std::function<ModuleName(SourceSpan)>;
+using LstringComment = std::function<void(SourceSpan)>;
+
+LPY_API LstringArguments parseLstringArguments(std::string_view source, std::string_view layout, SourceSpan span,
+                                              const ArgumentToken& token = {});
+LPY_API LstringNode parseLstring(std::string_view source, std::string_view layout, SourceSpan span,
+                                const LstringOptions& options, const ModuleResolver& resolve,
+                                const LstringComment& comment = {});
+
+} // namespace core::syntax
+LPY_END_NAMESPACE

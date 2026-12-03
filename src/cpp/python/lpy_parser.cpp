@@ -31,7 +31,7 @@
 #include "lsystem.h"
 #include "matching.h"
 #include "lpy_parser.h"
-#include "../core/parsing/syntax_tree.h"
+#include "../core/parsing/lstring.h"
 #include <plantgl/tool/util_string.h>
 #include <plantgl/python/extract_list.h>
 #include <QtCore/QFileInfo>
@@ -220,10 +220,14 @@ float LpyParsing::getFormatVersion(std::string::const_iterator& it, std::string:
 
 #define WindowSpecificEndline 13
 
-using ParsedModule = std::pair<size_t, std::string>;
 using SourceIterator = std::string::const_iterator;
 
-static ParsedModule parseAModule(SourceIterator& pos, SourceIterator end, bool production, int lineno);
+struct ParsedModule {
+    std::size_t id;
+    std::string rawArguments;
+    std::vector<std::string> arguments;
+};
+
 static std::string emitPythonLstring(const std::vector<ParsedModule>& modules);
 static std::string emitParametricProduction(const std::vector<ParsedModule>& modules,
                                             std::size_t sourceLines, size_t* pprod_id = nullptr);
@@ -241,16 +245,14 @@ static std::size_t pythonStringEnd(std::string_view source, std::size_t start)
     return source.size();
 }
 
-static std::size_t skipLstringComment(std::string_view source, std::size_t pos, char delimiter, int lineno)
+static void checkLstringComment(std::string_view source, std::size_t pos, int lineno)
 {
-    if (source[pos] != '#') return pos;
     if (LsysContext::current()->warnWithSharpModule()) {
         const auto next = syntax::skipHorizontalSpace(source, pos + 1, source.size());
         if (next < source.size() && source[next] == '(')
             LsysSyntaxError("Found symbol '#' after Lstring. Considered as begining of comments in Lpy (Compatibility pb with cpfg). Use '_' instead.", "", lineno);
         LsysWarning("Found symbol '#' after Lstring. Considered as begining of comments", "", lineno);
     }
-    return std::min(syntax::lineEnd(source, pos), std::min(source.find(delimiter, pos + 1), source.size()));
 }
 
 static std::string pythonLayout(std::string_view source)
@@ -270,6 +272,94 @@ static std::string pythonLayout(std::string_view source)
         }
     }
     return layout;
+}
+
+static std::size_t pythonArgumentToken(std::string_view source, std::size_t pos)
+{
+    if (source[pos] == '#') return syntax::lineEnd(source, pos);
+    if (source[pos] == '"' || source[pos] == '\'') return pythonStringEnd(source, pos);
+    return pos;
+}
+
+static syntax::LstringNode readPythonLstring(std::string_view source, syntax::SourceSpan span,
+                                            SourceIterator origin, char delimiter, bool production, int lineno)
+{
+    try {
+        return syntax::parseLstring(source, source, span, {delimiter, true, pythonArgumentToken}, [&](syntax::SourceSpan name) {
+            std::size_t length = 0;
+            const auto type = python::parseModuleClass(origin + name.begin, origin + name.end, length);
+            if (!type) return syntax::ModuleName{};
+            auto form = syntax::ModuleForm::Plain;
+            if (type == ModuleClass::GetModule)
+                form = production ? syntax::ModuleForm::Variable : syntax::ModuleForm::Capture;
+            else if (type == ModuleClass::CpfgSurface) form = syntax::ModuleForm::Surface;
+            return syntax::ModuleName{length, form};
+        }, [&](syntax::SourceSpan comment) {
+            checkLstringComment(source.substr(0, span.end), comment.begin,
+                               lineno < 0 ? -1 : static_cast<int>(comment.line));
+        });
+    } catch (const syntax::ParseError& error) {
+        LsysSyntaxError(error.what(), "", lineno < 0 ? -1 : static_cast<int>(error.line));
+    }
+    return {span, {}};
+}
+
+static ParsedModule materializePythonModule(const syntax::LstringModule& module, std::string_view source,
+                                            bool production, int lineno)
+{
+    auto& table = ModuleClassTable::get();
+    const auto type = table.getClass(std::string(module.name.text(source)));
+    ParsedModule parsed{type->getId(), {}, {}};
+    if (module.capturedModule) {
+        const auto target = materializePythonModule(*module.capturedModule, source, production, lineno);
+        const auto targetType = table.getClass(target.id);
+        if (targetType == ModuleClass::GetModule)
+            LsysSyntaxError("Invalid construction for get module '$'" + targetType->name + ".", "", lineno);
+        parsed.rawArguments = target.rawArguments + "," + targetType->name;
+        return parsed;
+    }
+    if (module.shorthand) {
+        const auto text = module.shorthand->text(source);
+        if (type == ModuleClass::GetModule) {
+            parsed.rawArguments = text;
+            return parsed;
+        }
+        parsed.arguments.push_back("'" + std::string(text) + "'");
+        parsed.rawArguments = parsed.arguments.back() + ",";
+    }
+    for (const auto& argument : module.arguments.values)
+        parsed.arguments.emplace_back(argument.text(source));
+
+    if (module.argumentList) {
+        const auto list = *module.argumentList;
+        if (production && !module.arguments.values.empty()) {
+            const auto last = module.arguments.values.back();
+            const auto value = last.text(source);
+            if (!value.empty() && value.front() == '*') {
+                const auto stars = value.substr(0, 2) == "**" ? 2 : 1;
+                const auto name = source.substr(last.begin + stars, list.end - last.begin - stars);
+                if (LpyParsing::isValidVariableName(std::string(name))) {
+                    parsed.arguments.back() = "PackedArgs(" + std::string(name) + ")";
+                    parsed.rawArguments.append(source.substr(list.begin, last.begin - list.begin));
+                    parsed.rawArguments += parsed.arguments.back();
+                    return parsed;
+                }
+            }
+        }
+        parsed.rawArguments.append(list.text(source));
+    }
+    return parsed;
+}
+
+static std::vector<ParsedModule> materializePythonLstring(const syntax::LstringNode& node, std::string_view source,
+                                                          bool production, int lineno)
+{
+    std::vector<ParsedModule> modules;
+    modules.reserve(node.modules.size());
+    for (const auto& module : node.modules)
+        modules.push_back(materializePythonModule(module, source, production,
+                                                 lineno < 0 ? -1 : static_cast<int>(module.source.line)));
+    return modules;
 }
 
 static syntax::CodeBody parsePythonBody(const std::string& source, std::string_view layout,
@@ -292,9 +382,9 @@ static std::string lowerPythonBody(const std::string& source, const syntax::Code
             code.append(host->source.text(source));
         } else if (const auto* production = std::get_if<syntax::ProductionNode>(&entry)) {
             const int line = knownLines ? static_cast<int>(production->source.line) : -1;
-            auto begin = source.cbegin() + production->operand.begin;
-            const auto end = source.cbegin() + production->operand.end;
-            const auto modules = LpyParsing::parselstring(begin, end, production->wrapped ? '\0' : '\n', line, true);
+            const auto lstring = readPythonLstring(source, production->operand, source.cbegin(),
+                                                    production->wrapped ? '\0' : '\n', true, line);
+            const auto modules = materializePythonLstring(lstring, source, true, line);
             const auto original = production->source.text(source);
             const auto sourceLines = std::count(original.begin(), original.end(), '\n');
             if (production->command == syntax::ProductionCommand::MakeString) {
@@ -541,9 +631,8 @@ Lsystem::set( const std::string&   _rules , std::string * pycode,
           switch (directive.kind) {
           case syntax::Directive::Axiom: {
               if (!directive.hasColon) LsysParserSyntaxError("Cannot find ':' after Axiom");
-              auto begin = rules.cbegin() + directive.argument.begin;
-              const auto end = rules.cbegin() + directive.argument.end;
-              const auto axiom = LpyParsing::lstring2py(begin, end, '\n', lineno);
+              const auto parsed = readPythonLstring(rules, directive.argument, rules.cbegin(), '\n', true, lineno);
+              const auto axiom = emitPythonLstring(materializePythonLstring(parsed, rules, true, lineno));
               axiom_lineno = lineno;
               axiom_is_function = directive.block;
               emitExpression(axiom_is_function ? "def " + LsysContext::AxiomVariable + "() :"
@@ -867,7 +956,15 @@ std::string LpyParsing::lstring2py(const std::string& lcode)
 std::string LpyParsing::lstring2py( std::string::const_iterator& beg,
 								    std::string::const_iterator endpos,
 								    char delim, int lineno, int * nbModules){
-  const auto modules = parselstring(beg, endpos, delim, lineno, true);
+  if (beg == endpos) {
+      if (nbModules) *nbModules = 0;
+      return "[]";
+  }
+  const std::string_view source(&*beg, endpos - beg);
+  const auto parsed = readPythonLstring(source, {0, source.size(), lineno < 0 ? 1u : static_cast<std::size_t>(lineno)},
+                                        beg, delim, true, lineno);
+  beg += parsed.source.end;
+  const auto modules = materializePythonLstring(parsed, source, true, lineno);
   if (nbModules) *nbModules = modules.size();
   return emitPythonLstring(modules);
 }
@@ -876,19 +973,19 @@ static std::string emitPythonLstring(const std::vector<ParsedModule>& parsedstri
 {
   std::string result("[");
   bool first = true;
-  for(std::vector<std::pair<size_t,std::string> >::const_iterator it = parsedstring.begin();
+  for(std::vector<ParsedModule>::const_iterator it = parsedstring.begin();
 	  it != parsedstring.end(); ++it){
 		if(!first) result += ",";
 		else first = false;
-		if (it->first == ModuleClass::GetModule->getId()){
-			result += it->second;
+		if (it->id == ModuleClass::GetModule->getId()){
+			result += it->rawArguments;
 		}
 		else {
-			std::string mod_id = TOOLS(number)(it->first);
-			bool has_arg = (it->second.size() > 0);
+			std::string mod_id = TOOLS(number)(it->id);
+			bool has_arg = (it->rawArguments.size() > 0);
 			if (has_arg) result += "(";
 			result += mod_id;
-			if (has_arg) result += ","+it->second+")";
+			if (has_arg) result += ","+it->rawArguments+")";
 		}
   } // end for
   result += "]";
@@ -899,9 +996,13 @@ std::string LpyParsing::lstring2pyparam( std::string::const_iterator& beg,
 								    std::string::const_iterator endpos,
 								    char delim, int lineno,
 									size_t * pprod_id){
-  const auto initial = beg;
-  const auto parsed = parselstring(beg, endpos, delim, lineno, true);
-  return emitParametricProduction(parsed, std::count(initial, beg, '\n'), pprod_id);
+  if (beg == endpos) return emitParametricProduction({}, 0, pprod_id);
+  const std::string_view source(&*beg, endpos - beg);
+  const auto parsed = readPythonLstring(source, {0, source.size(), lineno < 0 ? 1u : static_cast<std::size_t>(lineno)},
+                                        beg, delim, true, lineno);
+  beg += parsed.source.end;
+  return emitParametricProduction(materializePythonLstring(parsed, source, true, lineno),
+                                  std::count(source.begin(), source.begin() + parsed.source.end, '\n'), pprod_id);
 }
 
 static std::string emitParametricProduction(const std::vector<ParsedModule>& parsedstring,
@@ -913,17 +1014,17 @@ static std::string emitParametricProduction(const std::vector<ParsedModule>& par
 	  pprod->append_module_type("None");
   }
   else {
-	  for(std::vector<std::pair<size_t,std::string> >::const_iterator it = parsedstring.begin();
+	  for(std::vector<ParsedModule>::const_iterator it = parsedstring.begin();
 		  it != parsedstring.end(); ++it){
-			  if (it->first == ModuleClass::GetModule->getId()){
+			  if (it->id == ModuleClass::GetModule->getId()){
 				  // in the case of production $ is only followed by a var name.
 				  pprod->append_variable_module();
-				  result += "," + it->second;
+				  result += "," + it->rawArguments;
 			  }
 			  else {
-				  pprod->append_module_type(it->first);
-				  if (!it->second.empty()) {
-					  std::vector<std::string> args = LpyParsing::parse_arguments(it->second);
+				  pprod->append_module_type(it->id);
+				  if (!it->arguments.empty()) {
+					  const auto& args = it->arguments;
 					  for(std::vector<std::string>::const_iterator itArg = args.begin(); itArg != args.end(); ++itArg){
 						  if(LpyParsing::isAConstant(*itArg)){
 							  pprod->append_module_value(LsysContext::current()->evaluate(*itArg));
@@ -958,132 +1059,18 @@ static std::string emitParametricProduction(const std::vector<ParsedModule>& par
 /*---------------------------------------------------------------------------*/
 
 
-static ParsedModule
-parseAModule( std::string::const_iterator& _it,
-			  std::string::const_iterator endpos,
-			  bool production,
-			  int lineno)
+std::vector<std::pair<size_t, std::string>>
+LpyParsing::parselstring(SourceIterator& beg, SourceIterator endpos, char delim, int lineno, bool production)
 {
-	std::string::const_iterator _it2 = _it;
-	bool first = true;
-	size_t mod_id;
-	size_t namesize = 0;
-	std::string mod_args;
-	ModuleClassPtr mod = python::parseModuleClass(_it,endpos,namesize);
-	if (!mod){
-		LsysSyntaxError(std::string("Invalid symbol '")+*_it+"' in AxialTree.","",lineno);
-		// mod = ModuleClassTable::get().declare(*_it); ++_it; 
-	}
-	else {_it += namesize; }
-	while(_it != endpos && (*_it == ' ' || *_it == '\t'))++_it;
-	mod_id = mod->getId();
-	bool has_arg = false;
-	bool isNewExpression = false; 
-	if (mod == ModuleClass::GetModule  ){
-		if (_it != endpos && *_it != '('){
-			has_arg = true;
-			if (!production){
-				// parse the rest as if it was a module
-				std::pair<size_t,std::string> res = parseAModule(_it,endpos,production,lineno);
-				ModuleClassPtr lmod = ModuleClassTable::get().getClass(res.first);
-				if (lmod == ModuleClass::GetModule)
-					LsysSyntaxError(std::string("Invalid construction for get module '$")+lmod->name+"'.","",lineno);
-				// args in this case are made of the variable name and the module class name
-				mod_args = std::string(res.second.begin(),res.second.end())+","+lmod->name;
-			}
-			else {
-				  // for production, get variable name after. Should be separated from the rest with a space
-				 _it2 = _it;
-				 // a variable name is made of _ or alpbetic or numeric char 
-				 while(_it != endpos && (*_it == '_' || isalnum(*_it))) ++_it;
-				 mod_args = std::string(_it2,_it);
-			}
-			isNewExpression = true;
-		}
-	}
-	if(!isNewExpression) {
-		if (mod == ModuleClass::CpfgSurface){
-			if (_it != endpos && *_it != '('){
-				has_arg = true;
-				mod_args = std::string("'")+*_it+"',";
-				_it++;
-			}
-		}
-		if(_it != endpos && *_it == '('){
-            const std::string_view source(&*_it, endpos - _it);
-            const auto args = syntax::readModuleArguments(source, 0, [&](std::size_t offset) {
-                const auto ch = source[offset];
-                if (ch == '#') return syntax::lineEnd(source, offset);
-                if (ch == '"' || ch == '\'') return pythonStringEnd(source, offset);
-                return offset;
-            });
-            if (args.close == source.size())
-                LsysSyntaxError("Invalid syntax in AxialTree", "", lineno);
-            _it2 = _it + 1;
-            auto lastcoma = _it + args.lastComma;
-            _it += args.close + 1;
-			bool without_unpacking = true;
-			if(lastcoma!= endpos && production){
-				// Simulation of unpacking of arguments
-				if(*lastcoma == ',')++lastcoma;
-				while(lastcoma != endpos && (*lastcoma == ' ' || *lastcoma == '\t') )++lastcoma;
-				if(*lastcoma == '*'){
-					std::string::const_iterator lit = lastcoma+1;
-                    if(*lit == '*') ++lit;
-					if (LpyParsing::isValidVariableName(lit,_it-1)){
-						mod_args += std::string(_it2,lastcoma);
-						mod_args += "PackedArgs(";
-						mod_args += std::string(lit,_it);
-						without_unpacking = false;
-					}
-				}
-			}
-			if(without_unpacking)  mod_args += std::string(_it2,_it-1);
-			has_arg = (mod_args.size() > 0);
-		}
-	}
-	std::pair<size_t,std::string> amod;
-	amod.first = mod_id;
-	amod.second = mod_args;
-	return amod;
-}
-
-std::vector<std::pair<size_t,std::string> > 
-LpyParsing::parselstring( std::string::const_iterator& beg,
-					  std::string::const_iterator endpos,
-					  char delim,
-					  int lineno,
-					  bool production)
-{
-  // std::cerr << "parse '" << std::string(beg,endpos) << "'" << std::endl;
-  std::vector<std::pair<size_t,std::string> > result;
-  std::string::const_iterator _it = beg;
-  while(_it != endpos && (*_it == ' ' || *_it == '\t'))_it++;
-  while(_it != endpos && *_it != delim){
-    if (*_it == '#') {
-        const std::string_view source(&*_it, endpos - _it);
-        _it += skipLstringComment(source, 0, delim, lineno);
-    }
-	else if(*_it == '(')
-		LsysSyntaxError("Found module named  '('","",lineno);
-	else if(*_it == ')')
-		LsysSyntaxError("Found module named  ')'","",lineno);
-	else if(*_it == ' ' || *_it == '\t' || *_it == '\n'){
-      // skip space and tabulation in the string
-	  _it++;
-    }
-#ifndef _WIN32
-	else if(*_it == WindowSpecificEndline) {
-	  // if windows end line char appear, skip
-	  _it++;
-	}
-#endif
-	else {		
-		result.push_back(parseAModule(_it,endpos,production,lineno));
-	}
-  } // end while
-  beg = _it;
-  return result;
+    if (beg == endpos) return {};
+    const std::string_view source(&*beg, endpos - beg);
+    const auto node = readPythonLstring(source, {0, source.size(), lineno < 0 ? 1u : static_cast<std::size_t>(lineno)},
+                                        beg, delim, production, lineno);
+    beg += node.source.end;
+    std::vector<std::pair<size_t, std::string>> parsed;
+    for (auto& module : materializePythonLstring(node, source, production, lineno))
+        parsed.emplace_back(module.id, std::move(module.rawArguments));
+    return parsed;
 }
 
 /*---------------------------------------------------------------------------*/
@@ -1191,21 +1178,13 @@ std::string LpyParsing::removeSpaces(const std::string& str)
 std::vector<std::string> LpyParsing::parse_arguments(std::string::const_iterator beg,
 										 std::string::const_iterator end)
 {
-	std::vector<std::string> result;
-    std::string::const_iterator _it = beg;
-	std::string::const_iterator _it2 = _it;
-	while(_it2 != end){
-		while(_it2 != end && *_it2 != ',' && *_it2 != ')'){
-			_it2 = next_token(_it2,end);
-		}
-		if(_it != _it2){
-			/// triming name
-			std::string arg = trim(std::string(_it,_it2));
-			if(!arg.empty()) result.push_back(arg);
-		}
-		if (_it2 != end && *_it2 == ',') { ++_it2;_it = _it2; }
-	}
-	return result;
+    if (beg == end) return {};
+    const std::string_view source(&*beg, end - beg);
+    const auto parsed = syntax::parseLstringArguments(source, source, {0, source.size(), 1}, pythonArgumentToken);
+    std::vector<std::string> result;
+    result.reserve(parsed.values.size());
+    for (const auto& argument : parsed.values) result.emplace_back(argument.text(source));
+    return result;
 }
 
 bool LpyParsing::isValidVariableName(std::string::const_iterator beg,

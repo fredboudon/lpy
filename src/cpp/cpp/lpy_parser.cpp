@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #include "lpy_parser.h"
+#include "../core/parsing/lstring.h"
 
 #include <algorithm>
 #include <charconv>
@@ -104,54 +105,27 @@ std::string cppLayout(Text source)
     return layout;
 }
 
-struct ModuleToken {
-    std::string name;
-    Text arguments;
-};
-
-ModuleToken readModule(Text source, Text layout, std::size_t& pos, const SourceModel& model)
+syntax::LstringNode parseCppLstring(Text source, Text layout, syntax::SourceSpan span, const SourceModel& model)
 {
-    const auto last = syntax::lineEnd(layout, pos);
-    pos = syntax::skipHorizontalSpace(layout, pos, last);
-    if (pos == last) throw std::runtime_error("expected a module");
-    auto& classes = core::ModuleClassTable::get();
-    const auto token = layout.substr(pos, last - pos);
-    std::size_t length = 0;
-    classes.findPrefix(token.begin(), token.end(), length);
-    for (const auto& line : model.moduleLines) {
-        for (const auto& module : line.declarations) {
-            if (module.name.size() > length && token.substr(0, module.name.size()) == module.name)
-                length = module.name.size();
+    return syntax::parseLstring(source, layout, span, {}, [&](syntax::SourceSpan name) {
+        const auto token = name.text(layout);
+        std::size_t length = 0;
+        core::ModuleClassTable::get().findPrefix(token.begin(), token.end(), length);
+        for (const auto& line : model.moduleLines) {
+            for (const auto& module : line.declarations) {
+                if (module.name.size() > length && token.substr(0, module.name.size()) == module.name)
+                    length = module.name.size();
+            }
         }
-    }
-    if (!length && !letter(token.front())) throw std::runtime_error("expected a module name");
-    if (!length) length = 1;
-
-    ModuleToken module{std::string(token.substr(0, length)), {}};
-    pos += length;
-    const auto open = syntax::skipHorizontalSpace(layout, pos, last);
-    if (open == last || layout[open] != '(') return module;
-    const auto close = syntax::readModuleArguments(layout, open).close;
-    if (close == layout.size()) throw std::runtime_error("missing ')' in module arguments");
-    module.arguments = source.substr(open + 1, close - open - 1);
-    pos = close + 1;
-    return module;
+        if (!length && !token.empty() && letter(token.front())) length = 1;
+        return syntax::ModuleName{length};
+    });
 }
 
-std::vector<std::string> arguments(Text text)
+const std::vector<syntax::SourceSpan>& checkedArguments(const syntax::LstringModule& module)
 {
-    std::vector<std::string> result;
-    text = trim(text);
-    while (!text.empty()) {
-        const auto comma = text.find(',');
-        const auto argument = trim(text.substr(0, comma));
-        if (argument.empty()) throw std::runtime_error("empty module argument");
-        result.emplace_back(argument);
-        if (comma == Text::npos) break;
-        text = trim(text.substr(comma + 1));
-        if (text.empty()) throw std::runtime_error("empty module argument");
-    }
-    return result;
+    if (module.arguments.hasEmptyArgument) throw std::runtime_error("empty module argument");
+    return module.arguments.values;
 }
 
 double number(const std::string& text)
@@ -164,20 +138,20 @@ double number(const std::string& text)
     return value;
 }
 
-std::vector<SourceModule<PatternArgument>> readQueryPattern(Text source, Text layout, const SourceModel& model)
+std::vector<SourceModule<PatternArgument>> readQueryPattern(Text source, Text layout, syntax::SourceSpan span,
+                                                           const SourceModel& model)
 {
+    const auto syntax = parseCppLstring(source, layout, span, model);
     std::vector<SourceModule<PatternArgument>> pattern;
-    auto pos = layout.find_first_not_of(" \t\r\n");
-    while (pos != Text::npos) {
-        const auto token = readModule(source, layout, pos, model);
-        SourceModule<PatternArgument> module{token.name, {}};
-        for (const auto& argument : arguments(token.arguments)) {
+    for (const auto& token : syntax.modules) {
+        SourceModule<PatternArgument> module{std::string(token.name.text(source)), {}};
+        for (const auto& span : checkedArguments(token)) {
+            const auto argument = span.text(source);
             if (argument == "_") module.arguments.push_back(PatternArgument::capture("-"));
-            else if (identifier(argument)) module.arguments.push_back(PatternArgument::capture(argument));
-            else module.arguments.push_back(PatternArgument::literal(number(argument)));
+            else if (identifier(argument)) module.arguments.push_back(PatternArgument::capture(std::string(argument)));
+            else module.arguments.push_back(PatternArgument::literal(number(std::string(argument))));
         }
         pattern.push_back(std::move(module));
-        pos = layout.find_first_not_of(" \t\r\n", pos);
     }
     return pattern;
 }
@@ -198,7 +172,7 @@ std::string lowerCppBody(Text source, Text layout, const syntax::CodeBody& body,
         bool padInsideCall = false;
         if (const auto* query = std::get_if<syntax::ContextQueryNode>(&entry)) {
             const auto id = model.queries.size();
-            model.queries.push_back(readQueryPattern(query->pattern.text(source), query->pattern.text(layout), model));
+            model.queries.push_back(readQueryPattern(source, layout, query->pattern, model));
             code << "lpy_query(" << (query->side == syntax::ContextSide::Left ? "true" : "false") << ", " << id;
             if (query->captures) code << ", &(" << query->captures->text(source) << ')';
             code << ')';
@@ -207,27 +181,23 @@ std::string lowerCppBody(Text source, Text layout, const syntax::CodeBody& body,
             const auto& production = std::get<syntax::ProductionNode>(entry);
             const bool expression = production.command == syntax::ProductionCommand::MakeString;
             const bool terminal = production.command == syntax::ProductionCommand::Produce;
-            const auto operand = production.operand.text(source);
-            const auto operandLayout = production.operand.text(layout);
-            auto pos = operandLayout.find_first_not_of(" \t\r\n");
+            const auto successor = parseCppLstring(source, layout, production.operand, model);
             code << (expression ? "LpyString{" : "do { ");
-            if (!expression && pos == Text::npos) code << (terminal ? "lpy_produce(); " : "lpy_produce(\"\"); ");
+            if (!expression && successor.modules.empty())
+                code << (terminal ? "lpy_produce(); " : "lpy_produce(\"\"); ");
             const char* separator = "";
-            while (pos != Text::npos) {
-                const auto module = readModule(operand, operandLayout, pos, model);
+            for (const auto& module : successor.modules) {
                 std::string arguments;
-                if (!module.arguments.empty()) {
-                    const auto begin = static_cast<std::size_t>(module.arguments.data() - source.data());
-                    const auto startLine = span.line + std::count(layout.begin() + span.begin, layout.begin() + begin, '\n');
-                    const syntax::SourceSpan argument{begin, begin + module.arguments.size(), startLine};
+                if (module.argumentList) {
+                    // Preserve the host expression list, including C++ template syntax.
                     const auto nested = syntax::Parser(source, layout).code(
-                        argument, syntax::HostSyntax::Braced, syntax::CodeScope::Host);
+                        *module.argumentList, syntax::HostSyntax::Braced, syntax::CodeScope::Host);
                     arguments = lowerCppBody(source, layout, nested, line, model);
                 }
                 code << separator << (expression ? "{" : "lpy_produce(")
-                     << std::quoted(module.name) << ", {" << arguments << (expression ? "}}" : "}); ");
+                     << std::quoted(std::string(module.name.text(source))) << ", {" << arguments
+                     << (expression ? "}}" : "}); ");
                 separator = expression ? ", " : "";
-                pos = operandLayout.find_first_not_of(" \t\r\n", pos);
             }
             if (terminal) code << "return; ";
             code << (expression ? "}" : "} while (false);");
@@ -251,26 +221,27 @@ SourceRule readRule(Text source, Text layout, const syntax::RuleNode& node,
 {
     if (node.header.end == node.body.begin || node.bodyKind != syntax::RuleBody::Code || node.isStatic)
         throw std::runtime_error("expected a production rule header ending in ':'");
-    const auto header = node.header.text(layout);
-    std::size_t pos = 0;
-    const auto module = readModule(node.header.text(source), header, pos, model);
-    if (!trim(header.substr(pos)).empty())
+    const auto predecessor = parseCppLstring(source, layout, node.header, model);
+    if (predecessor.modules.size() != 1)
         throw std::runtime_error("expected a single module in the predecessor");
+    const auto& module = predecessor.modules.front();
     const auto end = syntax::lineEnd(layout, node.body.begin);
     if (end >= node.body.end || !trim(layout.substr(node.body.begin, end - node.body.begin)).empty())
         throw std::runtime_error("expected an indented C++ rule body after ':'");
 
-    auto captures = arguments(module.arguments);
+    std::vector<std::string> captures;
     std::set<std::string> names;
-    for (const auto& name : captures) {
+    for (const auto& argument : checkedArguments(module)) {
+        std::string name(argument.text(source));
         if (!identifier(name) || name == "lpy_produce" || !names.insert(name).second)
             throw std::runtime_error("invalid or duplicate capture name '" + name + "'");
+        captures.push_back(std::move(name));
     }
     const auto body = layout.substr(end + 1, node.body.end - end - 1);
     if (body.find_first_not_of(" \t\r\n") == Text::npos)
         throw std::runtime_error("expected an indented C++ rule body after ':'");
     auto code = lowerCppBody(source, layout, node.code, line, model);
-    return {module.name, std::move(captures), {node.code.source.line, std::move(code)}};
+    return {std::string(module.name.text(source)), std::move(captures), {node.code.source.line, std::move(code)}};
 }
 
 } // namespace
@@ -311,14 +282,12 @@ SourceModel readModel(const std::string& filename)
                 case syntax::Directive::Axiom: {
                     if (axiomSeen) throw std::runtime_error("duplicate Axiom directive");
                     axiomSeen = true;
-                    std::size_t pos = 0;
-                    while (pos < argument.size()) {
-                        const auto token = readModule(directive->argument.text(source), argument, pos, model);
-                        SourceModule<double> module{token.name, {}};
-                        for (const auto& value : arguments(token.arguments))
-                            module.arguments.push_back(number(value));
+                    const auto axiom = parseCppLstring(source, layout, directive->argument, model);
+                    for (const auto& token : axiom.modules) {
+                        SourceModule<double> module{std::string(token.name.text(source)), {}};
+                        for (const auto& value : checkedArguments(token))
+                            module.arguments.push_back(number(std::string(value.text(source))));
                         model.axiom.push_back(std::move(module));
-                        pos = syntax::skipHorizontalSpace(argument, pos, argument.size());
                     }
                     break;
                 }

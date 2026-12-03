@@ -724,3 +724,30 @@ def test_rule_body_preserves_host_code_and_lpy_operation_order(tmp_path, loader,
     assert [(module.name, module.args) for module in result] == [
         ("A", [2]), ("E", [2]), ("D", [3]), ("F", [7]), ("C", [7]),
     ]
+
+
+@pytest.mark.parametrize(
+    "loader, suffix, host, axiom, arguments",
+    [
+        (lpy.Lsystem, ".lpy", "", "2, (0, 7)[1]",
+         '(x, x + 1)[1], {"v": y, ",)": 0}["v"]'),
+        (LsystemCpp, ".lcpp", "#include <algorithm>\n#include <array>\n", "2, 7",
+         "std::array<double, 2>{x, x + 1}[1], std::max(y, 0.0)"),
+    ],
+)
+def test_lstring_nodes_preserve_module_order_and_host_arguments(tmp_path, loader, suffix, host, axiom, arguments):
+    model = tmp_path / ("shared-lstring" + suffix)
+    model.write_text(host + f"""\
+module SharedStringNode(first, second)
+module SharedStringAlias = SharedStringNode
+Axiom: A SharedStringAlias({axiom}) B
+derivation length: 1
+production:
+SharedStringAlias(x, y):
+    produce SharedStringNode({arguments}) C(x + y)
+endlsystem
+""")
+    result = loader(str(model)).derive()
+    assert [(module.name, module.args) for module in result] == [
+        ("A", []), ("SharedStringNode", [3, 7]), ("C", [9]), ("B", []),
+    ]

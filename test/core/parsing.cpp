@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
-#include "core/parsing/syntax_tree.h"
+#include "core/parsing/lstring.h"
 #include <cassert>
 
 namespace syntax = LPY(core::syntax);
@@ -82,4 +82,33 @@ if InLeftContext(A(left), captured) and InRightContext(B(right)):
     assert(next == mixed.size());
     assert((operations == std::vector<std::string_view>{
         "makestring", "InLeftContext", "InRightContext", "nproduce", "produce"}));
+
+    const std::string lstring = "Node(x, (a, b),\n [1, 2], \"x,y\") [B()] Alias(3)";
+    auto layout = lstring;
+    const auto quote = lstring.find('"');
+    std::fill(layout.begin() + quote, layout.begin() + lstring.rfind('"') + 1, ' ');
+    const auto resolve = [&](syntax::SourceSpan name) {
+        const auto text = name.text(lstring);
+        if (text.substr(0, 4) == "Node") return syntax::ModuleName{4};
+        if (text.substr(0, 5) == "Alias") return syntax::ModuleName{5};
+        return syntax::ModuleName{1};
+    };
+    const auto modules = syntax::parseLstring(lstring, layout, {0, lstring.size(), 1}, {}, resolve);
+    assert(modules.modules.size() == 5);
+    assert(modules.modules[0].name.text(lstring) == "Node");
+    const auto& args = modules.modules[0].arguments;
+    assert(!args.hasEmptyArgument && args.values.size() == 4);
+    assert(args.values[0].text(lstring) == "x");
+    assert(args.values[1].text(lstring) == "(a, b)");
+    assert(args.values[2].text(lstring) == "[1, 2]" && args.values[2].line == 2);
+    assert(args.values[3].text(lstring) == "\"x,y\"");
+    assert(modules.modules[1].name.text(lstring) == "[");
+    assert(modules.modules[2].argumentList && modules.modules[2].arguments.values.empty());
+    assert(modules.modules[3].name.text(lstring) == "]");
+    assert(modules.modules[4].name.text(lstring) == "Alias");
+    assert(modules.modules[4].arguments.values[0].text(lstring) == "3");
+
+    const std::string_view trailing = "value, ";
+    const auto incomplete = syntax::parseLstringArguments(trailing, trailing, {0, trailing.size(), 1});
+    assert(incomplete.hasEmptyArgument && incomplete.values.size() == 1);
 }
