@@ -25,6 +25,8 @@ struct DirectiveNode {
     SourceSpan source;
     Directive kind;
     SourceSpan argument;
+    bool block = false;
+    bool hasColon = true;
 };
 
 struct ModuleNode {
@@ -43,10 +45,30 @@ struct RuleNode {
     std::vector<std::size_t> unindentedBlankLines;
 };
 
-using SyntaxNode = std::variant<HostCodeNode, DirectiveNode, ModuleNode, RuleNode>;
+struct InitialisationNode {
+    SourceSpan source;
+};
+
+using SyntaxNode = std::variant<HostCodeNode, DirectiveNode, ModuleNode, RuleNode, InitialisationNode>;
 
 struct SyntaxTree {
     std::vector<SyntaxNode> nodes;
+};
+
+enum class HostSyntax { Braced, Indented };
+
+struct ParseOptions {
+    HostSyntax host = HostSyntax::Braced;
+    bool allowVariadicParameters = false;
+    std::optional<std::size_t> initialisation;
+};
+
+struct ParseError : std::runtime_error {
+    ParseError(const std::string& message, std::size_t line, bool invalidValue = false)
+        : std::runtime_error(message), line(line), invalidValue(invalidValue) {}
+
+    std::size_t line;
+    bool invalidValue;
 };
 
 // Source and layout have identical offsets. Layout can hide host strings and
@@ -57,7 +79,7 @@ public:
         if (source.size() != layout.size()) throw std::invalid_argument("Source and layout lengths differ");
     }
 
-    SyntaxTree parse() const;
+    SyntaxTree parse(ParseOptions options = {}) const;
     ModuleNode moduleDeclaration(SourceSpan input, std::size_t argumentsBegin,
                                  bool allowVariadicParameters = false, char delimiter = '\n') const;
     RuleNode rule(std::size_t start, std::size_t line) const;

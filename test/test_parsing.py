@@ -113,6 +113,60 @@ def test_multi_line_production(verbose = False):
         lineno = tb.extract_tb(sys.exc_info()[2])[-1][1]
         assert lineno == 10
         
+
+
+def test_python_builds_rules_and_host_code_in_tree_order(tmp_path):
+    fragment = tmp_path / "fragment.lpy"
+    fragment.write_text('events.append("paste")\n')
+    source = f'''\
+events = ["before"]
+%pastefile {fragment}
+note = """
+production:
+module DocstringOnly
+endlsystem
+"""
+module OrderedTreeNode(weight), OrderedTreeResult(value), OrderedTreeDrawing(value), Tail
+events.append(OrderedTreeNode.name)
+def open_branch():
+    nproduce [
+Axiom:
+    nproduce OrderedTreeNode(seed)
+    produce Tail
+derivation length: 1
+production:
+group 1:
+OrderedTreeNode(x):
+    produce OrderedTreeNode(x + 100)
+endgroup
+OrderedTreeNode(x):
+    produce OrderedTreeNode(x + 1)
+decomposition:
+maximum depth: 1
+OrderedTreeNode(x):
+    produce OrderedTreeResult(x)
+interpretation:
+maximum depth: 1
+OrderedTreeResult(x):
+    produce OrderedTreeDrawing(x)
+endlsystem
+events.append("after")
+###### INITIALISATION ######
+def __initialiseContext__(context):
+    context["seed"] = 4
+'''
+    system = Lsystem()
+    generated = system.setCode(source, debug=True)
+    main_source = source.split("###### INITIALISATION ######", 1)[0]
+    assert generated.count("\n") == main_source.count("\n")
+    assert system.context()["events"] == ["before", "paste", "OrderedTreeNode", "after"]
+    assert system.nbProductionRules(1) == 1
+    assert system.nbProductionRules() == system.nbDecompositionRules() == system.nbInterpretationRules() == 1
+    result = system.derive()
+    drawing = system.interpret(result)
+    assert [(module.name, module.args) for module in drawing] == [("OrderedTreeDrawing", [5]), ("Tail", [])]
+
+
 if __name__ == '__main__':    
     test_func = [ (n,v) for n,v in list(globals().items()) if 'test' in n]
     test_func.sort(lambda x,y : cmp(x[1].__code__.co_firstlineno,y[1].__code__.co_firstlineno))

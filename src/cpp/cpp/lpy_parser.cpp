@@ -305,7 +305,12 @@ SourceModel readModel(const std::string& filename)
     const std::string source = buffer.str();
     const std::string layout = cppLayout(source);
 
-    auto tree = syntax::Parser(source, layout).parse();
+    syntax::SyntaxTree tree;
+    try {
+        tree = syntax::Parser(source, layout).parse();
+    } catch (const syntax::ParseError& error) {
+        throw std::runtime_error("line " + std::to_string(error.line) + ": " + error.what());
+    }
     SourceModel model;
     bool axiomSeen = false;
     std::size_t line = 1;
