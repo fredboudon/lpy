@@ -56,6 +56,66 @@ std::size_t skipHorizontalSpace(std::string_view source, std::size_t position, s
     return std::min(source.find_first_not_of(" \t\r", position), limit);
 }
 
+ModuleDeclarations parseModuleDeclarations(std::string_view source, char delimiter, bool allowVariadicParameters)
+{
+    const auto atEnd = [&](std::size_t pos) {
+        return pos == source.size() || source[pos] == delimiter || source[pos] == '\n' ||
+               source[pos] == ':' || source[pos] == '#';
+    };
+    const auto identifierCharacter = [](char ch) { return alnum(ch) || ch == '_'; };
+    std::vector<ModuleDeclaration> modules;
+    std::size_t pos = 0;
+    while (true) {
+        pos = skipHorizontalSpace(source, pos, source.size());
+        if (atEnd(pos)) break;
+        if (!modules.empty()) {
+            if (source[pos] != ',') throw std::runtime_error("Expected ',' between module declarations");
+            pos = skipHorizontalSpace(source, pos + 1, source.size());
+            if (atEnd(pos)) break;
+        }
+        const auto start = pos;
+        while (!atEnd(pos) && std::string_view(" ,\t\r=(").find(source[pos]) == std::string_view::npos) ++pos;
+        if (start == pos) throw std::runtime_error("Expected a module name");
+        ModuleDeclaration module{std::string(source.substr(start, pos - start)), {}, {}, false};
+        pos = skipHorizontalSpace(source, pos, source.size());
+        if (!atEnd(pos) && source[pos] == '=') {
+            const auto target = skipHorizontalSpace(source, pos + 1, source.size());
+            pos = target;
+            while (pos < source.size() && identifierCharacter(source[pos])) ++pos;
+            if (pos == target) throw std::runtime_error("Expected a module name after '='");
+            module.alias = source.substr(target, pos - target);
+        } else if (!atEnd(pos) && source[pos] == '(') {
+            const auto close = readModuleArguments(source, pos).close;
+            if (close == source.size()) throw std::runtime_error("Expected ')' after module parameters");
+            auto parameters = source.substr(pos + 1, close - pos - 1);
+            module.hasParameterText = !parameters.empty();
+            while (!parameters.empty()) {
+                const auto comma = parameters.find(',');
+                auto parameter = parameters.substr(0, comma);
+                const auto first = parameter.find_first_not_of(" \t\r\n");
+                if (first != std::string_view::npos) {
+                    parameter = parameter.substr(first, parameter.find_last_not_of(" \t\r\n") - first + 1);
+                    auto identifier = parameter;
+                    if (allowVariadicParameters && identifier.front() == '*') {
+                        identifier.remove_prefix(identifier.substr(0, 2) == "**" ? 2 : 1);
+                        identifier = trim(identifier);
+                    }
+                    if (identifier.empty() ||
+                        !(std::isalpha(static_cast<unsigned char>(identifier.front())) || identifier.front() == '_') ||
+                        !std::all_of(identifier.begin() + 1, identifier.end(), identifierCharacter))
+                        throw std::invalid_argument("Invalid parameter name '" + std::string(parameter) + "'");
+                    module.parameters.emplace_back(parameter);
+                }
+                if (comma == std::string_view::npos) break;
+                parameters.remove_prefix(comma + 1);
+            }
+            pos = close + 1;
+        }
+        modules.push_back(std::move(module));
+    }
+    return {std::move(modules), pos};
+}
+
 std::string_view productionKeyword(ProductionCommand command)
 {
     switch (command) {

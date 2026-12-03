@@ -30,6 +30,22 @@ LPY_API std::string_view trim(std::string_view source);
 LPY_API bool isIndented(std::string_view line);
 LPY_API std::size_t lineEnd(std::string_view source, std::size_t position);
 
+struct ModuleDeclaration {
+    std::string name;
+    std::vector<std::string> parameters;
+    std::optional<std::string> alias;
+    bool hasParameterText = false;
+};
+
+struct ModuleDeclarations {
+    std::vector<ModuleDeclaration> modules;
+    std::size_t end;
+};
+
+// Begins just after 'module' and stops before metadata, a comment or the line delimiter.
+LPY_API ModuleDeclarations parseModuleDeclarations(std::string_view source, char delimiter = '\n',
+                                                  bool allowVariadicParameters = false);
+
 struct RuleExtent {
     std::size_t length;
     std::size_t newlines;

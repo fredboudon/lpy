@@ -2,6 +2,7 @@
 #pragma once
 
 #include "matching.h"
+#include "../core/lpy_parser.h"
 
 LPY_BEGIN_NAMESPACE
 namespace cpp::detail {
@@ -17,12 +18,19 @@ struct SourceRule {
     SourceBlock body;
 };
 
+template<class Arg>
+struct SourceModule {
+    std::string name;
+    std::vector<Arg> arguments;
+};
+
 struct SourceModel {
-    ModuleString axiom;
+    std::vector<SourceModule<double>> axiom;
+    std::vector<core::syntax::ModuleDeclaration> modules;
     std::size_t iterations = 1;
     std::vector<SourceBlock> declarations;
     std::vector<SourceRule> rules;
-    std::vector<MatchingEngine::PatternString> queries;
+    std::vector<std::vector<SourceModule<PatternArgument>>> queries;
 };
 
 SourceModel readModel(const std::string& filename);

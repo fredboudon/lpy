@@ -357,15 +357,9 @@ LsysContext::declare(const std::string& modules)
 		if(!it->alias){
 			mod = ModuleClassTable::get().declare(it->name);
 			addModule(mod);
-			if(!it->parameters.empty()){
-				std::vector<std::string> args = LpyParsing::parse_arguments(it->parameters);
-				for(std::vector<std::string>::const_iterator itarg = args.begin(); itarg != args.end(); ++itarg){
-					if(!LpyParsing::isValidVariableName(*itarg))LsysError("Invalid parameter name '"+*itarg+"'");
-				}
-			    mod->setParameterNames(args);
-			}
+            if (it->hasParameterText) mod->setParameterNames(it->parameters);
 		}
-		else mod = ModuleClassTable::get().alias(it->name,it->parameters);
+		else mod = ModuleClassTable::get().alias(it->name, *it->alias);
 		ModuleClassTable::get().activate(mod, iscurrent);
 	}
 }

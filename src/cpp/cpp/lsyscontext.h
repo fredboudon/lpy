@@ -54,6 +54,14 @@ public:
     }
 
 private:
+    friend class Lsystem;
+
+    void replaceLoadedDeclarations(const core::ModuleClassList& modules) {
+        clear();
+        for (const auto& module : modules) addModule(module);
+        if (isCurrent()) activateModules();
+    }
+
     struct AppendProduction {
         void operator()(ModuleString& destination, const ModuleString& production) const {
             destination.insert(destination.end(), production.begin(), production.end());

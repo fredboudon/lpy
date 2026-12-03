@@ -11,6 +11,7 @@
 #include <filesystem>
 #include <fstream>
 #include <type_traits>
+#include <unordered_map>
 
 LPY_BEGIN_NAMESPACE
 namespace cpp {
@@ -142,7 +143,7 @@ using CompiledBody = int (*)(const double*, void*, Emit, Query) noexcept;
 
 class CompiledModel {
 public:
-    explicit CompiledModel(const SourceModel& model) : queries(model.queries)
+    explicit CompiledModel(const SourceModel& model)
     {
         if (!directory_.isValid()) throw std::runtime_error("cannot create temporary build directory");
         const auto source = directory_.filePath("model.cpp");
@@ -197,17 +198,26 @@ public:
         return reinterpret_cast<CompiledBody>(address);
     }
 
-    const std::vector<MatchingEngine::PatternString> queries;
-
 private:
     QTemporaryDir directory_;
     QLibrary library_;
 };
 
+struct ModuleBindings {
+    std::unordered_map<std::string, core::ModuleClassPtr> declarations;
+    std::vector<MatchingEngine::PatternString> queries;
+
+    core::ModuleClassPtr getClass(const std::string& name) const {
+        const auto declared = declarations.find(name);
+        if (declared != declarations.end()) return declared->second;
+        return core::ModuleClassTable::get().getClass(name);
+    }
+};
+
 struct Production {
     ModuleString modules;
     std::exception_ptr error;
-    const CompiledModel& model;
+    const ModuleBindings& modulesByName;
     LsysRule::Query* context;
 };
 
@@ -217,7 +227,7 @@ void emitModule(void* output, const char* name, std::size_t length,
     auto& production = *static_cast<Production*>(output);
     if (production.error) return;
     try {
-        MatchModule module(length ? std::string(name, length) : std::string{});
+        MatchModule module(production.modulesByName.getClass(length ? std::string(name, length) : std::string{}));
         for (std::size_t index = 0; index < count; ++index) module.append(values[index]);
         production.modules.push_back(std::move(module));
     } catch (...) {
@@ -241,7 +251,7 @@ int queryContext(void* output, bool left, std::size_t index, void* target, Captu
     if (production.error) return -1;
     try {
         if (!production.context) throw std::logic_error("Context query requires an active rule match");
-        const auto& pattern = production.model.queries.at(index);
+        const auto& pattern = production.modulesByName.queries.at(index);
         const auto values = left ? production.context->left(pattern) : production.context->right(pattern);
         if (!values) return 0;
         if (target) {
@@ -264,24 +274,55 @@ void Lsystem::read(const std::string& filename)
     try {
         const auto source = detail::readModel(filename);
         const auto compiled = std::make_shared<CompiledModel>(source);
+        auto bindings = std::make_shared<ModuleBindings>();
+        auto& table = core::ModuleClassTable::get();
+        core::ModuleClassList declarations;
+        // Resolve classes only after compilation. Declarations retain the registry's
+        // classes without altering other contexts during staging.
+        for (const auto& module : source.modules) {
+            if (bindings->declarations.count(module.name)) continue;
+            auto type = table.find(module.name);
+            if (!type) {
+                type = table.declare(module.name);
+                type->desactivate();
+            }
+            bindings->declarations.emplace(module.name, type);
+            if (std::find(declarations.begin(), declarations.end(), type) == declarations.end())
+                declarations.push_back(std::move(type));
+        }
+        ModuleString axiom;
+        for (const auto& token : source.axiom) {
+            MatchModule module(bindings->getClass(token.name));
+            for (const auto value : token.arguments) module.append(value);
+            axiom.push_back(std::move(module));
+        }
+        for (const auto& tokens : source.queries) {
+            MatchingEngine::PatternString pattern;
+            for (const auto& token : tokens) {
+                PatternModule module(bindings->getClass(token.name));
+                for (const auto& argument : token.arguments) module.append(argument);
+                pattern.push_back(std::move(module));
+            }
+            bindings->queries.push_back(std::move(pattern));
+        }
         Lsystem loaded;
         loaded.setFilename(filename);
-        loaded.setAxiom(source.axiom);
+        loaded.setAxiom(axiom);
         loaded.setDerivationLength(source.iterations);
         for (std::size_t index = 0; index < source.rules.size(); ++index) {
             const auto& rule = source.rules[index];
-            PatternModule predecessor(rule.predecessor);
+            PatternModule predecessor(bindings->getClass(rule.predecessor));
             for (const auto& parameter : rule.captures)
                 predecessor.append(PatternArgument::capture(parameter));
             const auto body = compiled->body(index);
             const auto location = filename + ":" + std::to_string(rule.body.firstLine);
             loaded.addProductionRule(LsysRule({predecessor},
-                [compiled, body, location](const MatchArguments& arguments, LsysRule::Query* query)
+                [compiled, bindings, body, location](const MatchArguments& arguments, LsysRule::Query* query)
                     -> std::optional<ModuleString> {
                     std::vector<double> numbers;
                     numbers.reserve(arguments.size());
                     for (const auto& argument : arguments) numbers.push_back(numericCapture(argument));
-                    Production output{{}, {}, *compiled, query};
+                    Production output{{}, {}, *bindings, query};
                     const int applied = body(numbers.data(), &output, emitModule, queryContext);
                     if (output.error) std::rethrow_exception(output.error);
                     if (applied < 0) throw std::runtime_error(location + ": exception in C++ rule body");
@@ -289,9 +330,11 @@ void Lsystem::read(const std::string& filename)
                     return std::move(output.modules);
                 }, index));
         }
+        for (const auto& module : source.modules)
+            bindings->getClass(module.name)->setParameterNames(module.parameters);
         loaded.ruleRevision_ = ruleRevision_ + 1;
         Base::operator=(loaded);
-        context_.clear();
+        context_.replaceLoadedDeclarations(declarations);
     } catch (const std::exception& error) {
         throw std::runtime_error(filename + ": " + error.what());
     }

@@ -461,3 +461,50 @@ def test_context_queries_follow_axial_context_and_capture_values(tmp_path, loade
         assert rule.match(system.axiom, start=6) == (7, [])
         with pytest.raises(RuntimeError, match="Context query requires an active rule match"):
             rule.apply()
+
+
+def test_module_declarations_share_names_and_parameter_positions(tmp_path):
+    source = """\
+module SharedGrowth(length, weight), SharedYield(total) # named modules
+Axiom: SharedGrowth(2, 5)
+derivation length: 1
+production:
+SharedGrowth(length, weight):
+    produce SharedYield(length + weight)
+endlsystem
+"""
+    lpy_model = tmp_path / "declarations.lpy"
+    lcpp_model = tmp_path / "declarations.lcpp"
+    lpy_model.write_text(source)
+    lcpp_model.write_text(source)
+    python_system = lpy.Lsystem(str(lpy_model))
+    cpp_system = LsystemCpp(str(lcpp_model))
+
+    classes = []
+    for system in (python_system, cpp_system):
+        context = system.context()
+        context.makeCurrent()
+        try:
+            module_class = ModuleClassTable.get().find("SharedGrowth")
+            classes.append(module_class.id)
+            assert module_class.id in {entry.id for entry in context.declaredModules()}
+            assert module_class.parameterNames == ["length", "weight"]
+            axiom = system.axiom
+            assert axiom[0].name == "SharedGrowth"
+            assert axiom[0].getParameter("weight") == 5
+            assert axiom[0].getParameterPosition("weight") == 1
+            result = system.derive()
+            assert result[0].name == "SharedYield"
+            assert result[0].getParameter("total") == 7
+        finally:
+            context.done()
+    assert classes[0] == classes[1]
+
+    invalid_model = tmp_path / "invalid_declarations.lcpp"
+    invalid_model.write_text(source.replace("length, weight),", "weight, length),").replace(
+        "length + weight", "undeclared_function(length, weight)"
+    ))
+    with pytest.raises(RuntimeError, match=r"C\+\+ compilation failed"):
+        cpp_system.read(str(invalid_model))
+    axiom = cpp_system.axiom
+    assert axiom[0].getParameter("weight") == 5

@@ -32,6 +32,7 @@
 #define __LPY_PARSER_H__
 
 #include "../lpy_config.h"
+#include "../core/lpy_parser.h"
 #include <string>
 #include <vector>
 #include <plantgl/tool/util_types.h>
@@ -94,16 +95,8 @@ public:
 
 /*---------------------------------------------------------------------------*/
 	/// Module declaration
-	struct ModDeclaration {
-		std::string name;
-		bool alias;
-		std::string parameters;
-		ModDeclaration(const std::string& _name, const std::string& _parameters = "", bool _alias = false):
-		 name(_name),parameters(_parameters),alias(_alias) { }
-	};
-
-	// typedef std::pair<std::string,std::string> ModDeclaration;
-	typedef std::vector<ModDeclaration> ModDeclarationList;
+    using ModDeclaration = core::syntax::ModuleDeclaration;
+    using ModDeclarationList = std::vector<ModDeclaration>;
 	typedef std::vector<std::string> ModNameList;
 
 	static ModDeclarationList parse_moddeclist(std::string::const_iterator& beg,

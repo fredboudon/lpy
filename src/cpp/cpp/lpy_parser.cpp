@@ -110,7 +110,7 @@ struct ModuleToken {
     Text arguments;
 };
 
-ModuleToken readModule(Text source, Text layout, std::size_t& pos)
+ModuleToken readModule(Text source, Text layout, std::size_t& pos, const SourceModel& model)
 {
     const auto last = syntax::lineEnd(layout, pos);
     pos = syntax::skipHorizontalSpace(layout, pos, last);
@@ -118,8 +118,12 @@ ModuleToken readModule(Text source, Text layout, std::size_t& pos)
     auto& classes = core::ModuleClassTable::get();
     const auto token = layout.substr(pos, last - pos);
     std::size_t length = 0;
-    const auto type = classes.findPrefix(token.begin(), token.end(), length);
-    if (!type && !letter(token.front())) throw std::runtime_error("expected a module name");
+    classes.findPrefix(token.begin(), token.end(), length);
+    for (const auto& module : model.modules) {
+        if (module.name.size() > length && token.substr(0, module.name.size()) == module.name)
+            length = module.name.size();
+    }
+    if (!length && !letter(token.front())) throw std::runtime_error("expected a module name");
     if (!length) length = 1;
 
     ModuleToken module{std::string(token.substr(0, length)), {}};
@@ -159,17 +163,17 @@ double number(const std::string& text)
     return value;
 }
 
-MatchingEngine::PatternString readQueryPattern(Text source, Text layout)
+std::vector<SourceModule<PatternArgument>> readQueryPattern(Text source, Text layout, const SourceModel& model)
 {
-    MatchingEngine::PatternString pattern;
+    std::vector<SourceModule<PatternArgument>> pattern;
     auto pos = layout.find_first_not_of(" \t\r\n");
     while (pos != Text::npos) {
-        const auto token = readModule(source, layout, pos);
-        PatternModule module(token.name);
+        const auto token = readModule(source, layout, pos, model);
+        SourceModule<PatternArgument> module{token.name, {}};
         for (const auto& argument : arguments(token.arguments)) {
-            if (argument == "_") module.append(PatternArgument::capture("-"));
-            else if (identifier(argument)) module.append(PatternArgument::capture(argument));
-            else module.append(PatternArgument::literal(number(argument)));
+            if (argument == "_") module.arguments.push_back(PatternArgument::capture("-"));
+            else if (identifier(argument)) module.arguments.push_back(PatternArgument::capture(argument));
+            else module.arguments.push_back(PatternArgument::literal(number(argument)));
         }
         pattern.push_back(std::move(module));
         pos = layout.find_first_not_of(" \t\r\n", pos);
@@ -209,7 +213,7 @@ std::string translateCpp(Text source, Text layout, std::size_t& line, Translatio
             ? syntax::translateContextQuery(source, layout, pos, syntax::NoToken{},
                 [&](const syntax::ContextQuerySyntax& query) {
                     const auto id = model.queries.size();
-                    model.queries.push_back(readQueryPattern(query.pattern, query.patternLayout));
+                    model.queries.push_back(readQueryPattern(query.pattern, query.patternLayout, model));
                     std::ostringstream code;
                     code << "lpy_query(" << (query.side == syntax::ContextSide::Left ? "true" : "false") << ", " << id;
                     if (query.captures) code << ", &(" << *query.captures << ')';
@@ -218,7 +222,7 @@ std::string translateCpp(Text source, Text layout, std::size_t& line, Translatio
                 })
             : syntax::translateProduction(
             layout, pos, syntax::ProductionTerminator::SemicolonOrNewline,
-            [&](std::size_t& offset) { return readModule(source, layout, offset); },
+            [&](std::size_t& offset) { return readModule(source, layout, offset, model); },
             [](std::size_t offset, char) { return offset; },
             [&](syntax::ProductionCommand operation, const std::vector<ModuleToken>& modules,
                 std::size_t sourceLines) {
@@ -266,7 +270,7 @@ SourceRule readRule(Text source, Text layout, std::size_t& line, SourceModel& mo
     if (header.end == header.body || header.kind != syntax::RuleBody::Code || header.isStatic)
         throw std::runtime_error("expected a production rule header ending in ':'");
     std::size_t pos = 0;
-    const auto module = readModule(source.substr(0, header.end), layout.substr(0, header.end), pos);
+    const auto module = readModule(source.substr(0, header.end), layout.substr(0, header.end), pos, model);
     if (!trim(layout.substr(pos, header.end - pos)).empty())
         throw std::runtime_error("expected a single module in the predecessor");
     const auto end = syntax::lineEnd(layout, header.body);
@@ -314,14 +318,26 @@ SourceModel readModel(const std::string& filename)
             const auto tail = trim(visible.substr(directive.length));
             const auto value = !tail.empty() && tail.front() == ':' ? trim(tail.substr(1)) : Text{};
             const auto next = start + std::min(end + 1, content.size());
-            if (!production && directive.kind == syntax::Directive::Axiom && !tail.empty() && tail.front() == ':') {
+            if (!production && directive.kind == syntax::Directive::Module &&
+                (visible.size() == directive.length || syntax::isIndented(visible.substr(directive.length)))) {
+                auto declaration = syntax::parseModuleDeclarations(visible.substr(directive.length));
+                if (declaration.modules.empty()) throw std::runtime_error("expected a module declaration");
+                const auto remainder = trim(visible.substr(directive.length + declaration.end));
+                if (!remainder.empty() && remainder.front() != '#')
+                    throw std::runtime_error("module metadata is not supported in .lcpp declarations");
+                for (auto& module : declaration.modules) {
+                    if (module.alias) throw std::runtime_error("module aliases are not supported in .lcpp declarations");
+                    model.modules.push_back(std::move(module));
+                }
+            } else if (!production && directive.kind == syntax::Directive::Axiom && !tail.empty() && tail.front() == ':') {
                 if (axiomSeen) throw std::runtime_error("duplicate Axiom directive");
                 axiomSeen = true;
                 auto pos = syntax::skipHorizontalSpace(visible, value.data() - visible.data(), end);
                 while (pos < end) {
-                    const auto token = readModule(Text(source).substr(start, end), visible, pos);
-                    MatchModule module(token.name);
-                    for (const auto& argument : arguments(token.arguments)) module.append(number(argument));
+                    const auto token = readModule(Text(source).substr(start, end), visible, pos, model);
+                    SourceModule<double> module{token.name, {}};
+                    for (const auto& argument : arguments(token.arguments))
+                        module.arguments.push_back(number(argument));
                     model.axiom.push_back(std::move(module));
                     pos = syntax::skipHorizontalSpace(visible, pos, end);
                 }

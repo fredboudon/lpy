@@ -616,19 +616,10 @@ Lsystem::set( const std::string&   _rules , std::string * pycode,
 				if(!itmod->alias){
 					mod = ModuleClassTable::get().declare(itmod->name);
 				    __context.declare(mod);
-					if(!itmod->parameters.empty()){
-						// printf("%s\n",itmod->parameters.c_str());
-						std::vector<std::string> args = LpyParsing::parse_arguments(itmod->parameters);
-						for(std::vector<std::string>::const_iterator itarg = args.begin(); itarg != args.end(); ++itarg){
-							if(!LpyParsing::isValidVariableName(*itarg))LsysError("Invalid parameter name '"+*itarg+"'","",lineno);
-						}
-						mod->setParameterNames(args);
-					}
-					// clean parameter set in case it has none declared but only some from inheritance
-					else mod->setParameterNames(std::vector<std::string>());
+                    mod->setParameterNames(itmod->parameters);
 				}
 				else {
-					mod = ModuleClassTable::get().alias(itmod->name,itmod->parameters);
+					mod = ModuleClassTable::get().alias(itmod->name, *itmod->alias);
 					__context.declareAlias(itmod->name,mod);
 				}
 				if (scale != ModuleClass::DEFAULT_SCALE) { ModuleVTable::ensure(*mod); mod->setScale(scale); }
@@ -1560,54 +1551,19 @@ LpyParsing::parse_moddeclist(std::string::const_iterator& beg,
 						  std::string::const_iterator endpos,
 						  char delim)
 {
-  size_t nb = 0;
-  ModDeclarationList result;
-  std::string::const_iterator _it = beg;
-  while(_it != endpos && *_it != delim){
-	  ++nb; 
-	  while (_it != endpos &&(*_it == ' ' || *_it == '\t'))++_it;
-	  if (_it == endpos || *_it == delim || *_it == '\n' || *_it == ':' || *_it == '#') break;
-	  if (nb != 1){
-		  if(*_it != ',') LsysSyntaxError(std::string("Invalid syntax in module declaration: Wait for ','instead of '")+*_it+"'");
-		  ++_it;
-	  }
-	  while (_it != endpos &&(*_it == ' ' || *_it == '\t'))++_it;
-	  if (_it == endpos || *_it == delim || *_it == '\n' || *_it == ':' || *_it == '#') break;
-	  std::string::const_iterator bm = _it;
-	  while(_it != endpos && *_it != ','  && *_it != ' ' && *_it != '\t' 
-		                  && *_it != '\n' && *_it != ':' && *_it != '=' 
-		                  && *_it != '('  && *_it != '#'  && *_it != delim) ++_it;
-	  std::string name(bm,_it);
-	  if(name.empty())  LsysSyntaxError("Invalid empty name in declaration of "+ PGL_NAMESPACE_NAME::number(nb)+" module.");
-	  else { result.push_back(ModDeclaration(name)); }
-	  while (_it != endpos && (*_it == ' ' || *_it == '\t'))++_it;
-	  if(_it == endpos) break;
-	  if(*_it != ',' && *_it != '\n' && *_it != ':' && *_it != '=' && *_it != '(' && *_it != '#')
-		  LsysSyntaxError("Invalid syntax in module declaration: Wait for ',','=',':','(','#'.");
-	  if(*_it == ':' || *_it == '#' || *_it == '\n') break;
-	  switch(*_it){
-		case '=':
-			++_it;
-			while (_it == endpos && (*_it == ' ' || *_it == '\t'))++_it;
-			bm = _it;
-			while (_it != endpos && (*_it == '_' || isalnum(*_it)))++_it;
-			result.back().alias = true;
-			result.back().parameters = std::string(bm,_it);
-			break;
-		case '(':
-			bm = _it+1;
-			_it = next_token(_it,endpos);
-			if(*(_it-1) != ')')
-				LsysSyntaxError("Invalid syntax in module declaration: Wait for ')'.");
-			result.back().parameters = std::string(bm,_it-1);
-			break;
-		case ',':
-		default:
-			break;
-	  }
- }
-  beg = _it;
-  return result;
+    if (beg == endpos) return {};
+    try {
+        auto parsed = syntax::parseModuleDeclarations(
+            std::string_view(&*beg, endpos - beg), delim,
+            MatchingEngine::getModuleMatchingMethod() != MatchingEngine::eMSimple);
+        beg += parsed.end;
+        return std::move(parsed.modules);
+    } catch (const std::invalid_argument& error) {
+        LsysError(error.what());
+    } catch (const std::runtime_error& error) {
+        LsysSyntaxError(error.what());
+    }
+    return {};
 }
 
 /*---------------------------------------------------------------------------*/
