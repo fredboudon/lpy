@@ -1406,3 +1406,56 @@ endlsystem
     system.context().useGroup(1)
     grouped = system.derive()
     assert [module.name for module in grouped] == ["A", "+", "Z"]
+
+
+@pytest.mark.parametrize(
+    "loader, suffix, host",
+    [
+        (lpy.Lsystem, ".lpy", "calls = 0\ndef next_value():\n    global calls\n    calls += 1\n    return calls\n"),
+        (LsystemCpp, ".lcpp", "int calls = 0;\nint next_value() { return ++calls; }\n"),
+    ],
+)
+def test_builder_applies_numeric_directives_after_backend_evaluation(tmp_path, loader, suffix, host):
+    model = tmp_path / ("numeric-directives" + suffix)
+    model.write_text(host + """\
+Axiom: A
+derivation length: next_value()
+production:
+A:
+    produce B
+decomposition:
+maximum depth: next_value()
+maximum depth: next_value()
+B:
+    produce C
+C:
+    produce D
+D:
+    produce E
+endlsystem
+""")
+    system = loader(str(model))
+    assert system.derivationLength == 1
+    assert system.decompositionMaxDepth == 3
+    result = system.derive()
+    assert [module.name for module in result] == ["E"]
+
+
+def test_python_builder_keeps_distinct_depths_and_loads_namespace_values():
+    system = lpy.Lsystem()
+    system.setCode("""\
+__derivation_length__ = 2
+Axiom: A
+decomposition:
+maximum depth: __derivation_length__ + 1
+A:
+    produce B
+interpretation:
+maximum depth: 4.5
+B:
+    produce F
+endlsystem
+""")
+    assert system.derivationLength == 2
+    assert system.decompositionMaxDepth == 3
+    assert system.interpretationMaxDepth == 4

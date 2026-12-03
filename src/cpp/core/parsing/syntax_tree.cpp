@@ -377,7 +377,7 @@ SyntaxTree Parser::parse(ParseOptions options) const
                 tree.nodes.emplace_back(SectionNode{span, *nextSection, colon});
                 section = nextSection;
             } else if (setting && (indented || colon || (inRules && (tail.empty() || isIndented(tail))))) {
-                const std::string name = *setting == NumericSetting::DerivationLength ? "derivation length" : "maximum depth";
+                const std::string name(numericDirectiveName(*setting));
                 if (!colon) throw ParseError("Cannot find ':' after " + name, line);
                 // Layout masks strings. Keep the entire expression from the source.
                 const auto expressionStart = static_cast<std::size_t>(value.data() - program.data()) + 1;

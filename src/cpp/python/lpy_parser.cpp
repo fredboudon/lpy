@@ -653,15 +653,15 @@ Lsystem::set( const std::string&   _rules , std::string * pycode,
   int axiom_lineno = 0;
   bool axiom_is_function = false;
   struct NumericTarget {
+      syntax::NumericSetting setting;
       const std::string& variable;
-      std::size_t& value;
       const char* description;
       int line = 0;
   };
   NumericTarget numericTargets[] = {
-      {LsysContext::DerivationLengthVariable, derivationLength_, "Derivation Length"},
-      {LsysContext::DecompositionMaxDepthVariable, decompositionDepth_, "Decomposition maximum length"},
-      {LsysContext::HomomorphismMaxDepthVariable, interpretationDepth_, "Homomorphism maximum length"},
+      {syntax::NumericSetting::DerivationLength, LsysContext::DerivationLengthVariable, "Derivation Length"},
+      {syntax::NumericSetting::DecompositionDepth, LsysContext::DecompositionMaxDepthVariable, "Decomposition maximum length"},
+      {syntax::NumericSetting::InterpretationDepth, LsysContext::HomomorphismMaxDepthVariable, "Homomorphism maximum length"},
   };
   core::LsystemBuilder<LsysRule, ConsiderFilterPtr> builder(*this);
   const auto emitExpression = [&](const std::string& generated, std::string_view original) {
@@ -724,9 +724,11 @@ Lsystem::set( const std::string&   _rules , std::string * pycode,
           if (!section->hasColon) LsysParserWarning("Colon missing.");
           appendPythonComment(code, original);
       } else if (const auto* numeric = std::get_if<syntax::NumericDirectiveNode>(&entry)) {
-          auto& target = numericTargets[static_cast<std::size_t>(numeric->setting)];
-          target.line = lineno;
-          emitExpression(target.variable + " = " + std::string(numeric->expression.text(rules)), original);
+          const auto target = std::find_if(std::begin(numericTargets), std::end(numericTargets),
+              [&](const NumericTarget& target) { return target.setting == numeric->setting; });
+          if (target == std::end(numericTargets)) throw std::logic_error("Unknown Python numeric directive");
+          target->line = lineno;
+          emitExpression(target->variable + " = " + std::string(numeric->expression.text(rules)), original);
       } else if (const auto* rule = std::get_if<syntax::RuleNode>(&entry)) {
           for (const auto offset : rule->unindentedBlankLines)
               LsysWarning("IndentationWarning: missing indent.", filename, lineno + offset);
@@ -832,7 +834,7 @@ Lsystem::set( const std::string&   _rules , std::string * pycode,
           }
       }
       if (value < 0) LsysError(std::string(target.description) + " has an invalid value.", filename, target.line);
-      target.value = static_cast<std::size_t>(value);
+      builder.setNumericSetting(target.setting, static_cast<std::size_t>(value));
   }
   __context.check_init_functions();
 

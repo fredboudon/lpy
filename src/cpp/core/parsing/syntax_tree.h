@@ -62,6 +62,11 @@ struct SectionNode {
 
 enum class NumericSetting { DerivationLength, DecompositionDepth, InterpretationDepth };
 
+constexpr std::string_view numericDirectiveName(NumericSetting setting)
+{
+    return setting == NumericSetting::DerivationLength ? "derivation length" : "maximum depth";
+}
+
 struct NumericDirectiveNode {
     SourceSpan source;
     NumericSetting setting;

@@ -853,11 +853,9 @@ void Lsystem::read(const std::string& filename)
         loaded.setAxiom(axiom);
         for (std::size_t index = 0; index < source.numericDirectives.size(); ++index) {
             const auto& directive = source.numericDirectives[index];
-            const bool derivation = directive.setting == core::syntax::NumericSetting::DerivationLength;
             const auto value = compiled->directiveInteger<std::size_t>(numericSymbol(index), directive.expression.firstLine,
-                                                                       derivation ? "derivation length" : "maximum depth");
-            if (derivation) loaded.setDerivationLength(value);
-            else loaded.setDecompositionMaxDepth(value);
+                                                                       core::syntax::numericDirectiveName(directive.setting));
+            builder.setNumericSetting(directive.setting, value);
         }
         for (std::size_t index = 0; index < source.groups.size(); ++index) {
             const auto line = source.groups[index].firstLine;

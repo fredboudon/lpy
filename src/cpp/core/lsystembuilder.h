@@ -24,6 +24,20 @@ public:
 
     void addGroup(std::size_t group) { groups_.push_back(group); }
 
+    void setNumericSetting(syntax::NumericSetting setting, std::size_t value) {
+        switch (setting) {
+        case syntax::NumericSetting::DerivationLength:
+            system_.setDerivationLength(value);
+            break;
+        case syntax::NumericSetting::DecompositionDepth:
+            system_.setDecompositionMaxDepth(value);
+            break;
+        case syntax::NumericSetting::InterpretationDepth:
+            system_.setInterpretationMaxDepth(value);
+            break;
+        }
+    }
+
     template<class PrepareRule>
     Rule& addRule(syntax::RuleSection section, std::optional<std::size_t> group,
                   std::optional<std::size_t> filter, PrepareRule prepare) {
