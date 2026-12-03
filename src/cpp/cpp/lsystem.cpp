@@ -357,14 +357,14 @@ struct Producer {
 )cpp";
     for (const auto& block : model.declarations) writeBlock(output, block);
     for (std::size_t index = 0; index < model.moduleLines.size(); ++index) {
-        const auto& line = model.moduleLines[index];
+        const auto& line = *model.moduleLines[index];
         if (!line.metadata.scale) continue;
         writeIntegerDirective(output, scaleSymbol(index), {line.source.line, *line.metadata.scale});
     }
     for (std::size_t index = 0; index < model.groups.size(); ++index)
         writeIntegerDirective(output, groupSymbol(index), model.groups[index]);
     for (std::size_t index = 0; index < model.numericDirectives.size(); ++index)
-        writeIntegerDirective(output, numericSymbol(index), model.numericDirectives[index].expression, "std::size_t");
+        writeIntegerDirective(output, numericSymbol(index), model.numericDirectives[index], "std::size_t");
     for (std::size_t index = 0; index < model.constraints.size(); ++index) {
         const auto& constraint = model.constraints[index];
         output << "LPY_EXPORT int " << constraintSymbol(index) << "(const CaptureView* argument) noexcept {\n"
@@ -721,48 +721,53 @@ int queryContext(void* output, bool left, std::size_t index, void* target, Captu
 
 } // namespace
 
-void Lsystem::read(const std::string& filename)
-{
-    try {
-        const auto source = detail::readModel(filename);
-        const auto compiled = std::make_shared<CompiledModel>(source);
-        auto bindings = std::make_shared<ModuleBindings>();
-        auto& table = core::ModuleClassTable::get();
-        core::ModuleClassList declarations;
-        LsysContext::LoadedAliases aliases;
-        std::unordered_map<const core::ModuleClass*, StagedMetadata> metadata;
-        const auto rememberClass = [&](const core::ModuleClassPtr& type) {
-            if (std::find(declarations.begin(), declarations.end(), type) == declarations.end())
-                declarations.push_back(type);
-        };
-        const auto resolveDeclaration = [&](const core::syntax::ModuleDeclaration& module) {
-            if (module.alias) {
-                const auto type = bindings->findClass(*module.alias);
-                if (!type) throw std::invalid_argument("Undefined module '" + *module.alias + "' for alias '" +
-                                                       module.name + "'");
-                if (module.name == *module.alias) return type;
-                context_.validateScopedAliasName(module.name);
-                if (!bindings->declarations.emplace(module.name, type).second)
-                    throw std::invalid_argument("Redeclaration of alias '" + module.name + "'");
-                aliases.emplace_back(module.name, type);
-                // Keep a target owned by the active context available after it is suspended.
-                const auto* active = core::LsysContext::activeContext();
-                if (active && active->isDeclared(type)) rememberClass(type);
-                return type;
-            }
-            if (std::any_of(aliases.begin(), aliases.end(), [&](const auto& alias) {
-                    return alias.first == module.name;
-                }))
-                throw std::invalid_argument("Redeclaration of alias '" + module.name + "' as a module");
-            auto type = bindings->findClass(module.name);
-            if (!type) {
-                type = table.declare(module.name);
-                type->desactivate();
-            }
-            bindings->declarations.emplace(module.name, type);
-            rememberClass(type);
-            return type;
-        };
+class Lsystem::SourceBuilder {
+public:
+    using Builder = core::LsystemBuilder<LsysRule, std::shared_ptr<const ModuleFilter>>;
+    static constexpr bool bindModulesFirst = true;
+
+    SourceBuilder(const detail::SourceDocument& document, LsysContext& context, const std::string& filename)
+        : document(document), context(context), filename(filename) {}
+
+    void prepare(const core::syntax::SyntaxTree& tree)
+    {
+        source = detail::lowerModel(document.source, document.layout, tree);
+        compiled = std::make_shared<CompiledModel>(source);
+    }
+
+    // Host code, section markers and directives such as Axiom have already
+    // been lowered to compiler inputs or to the native axiom tokens.
+    void lower(const core::syntax::HostCodeNode&) {}
+    void lower(const core::syntax::SectionNode&) {}
+    void lower(const core::syntax::DirectiveNode&) {}
+    void lower(const core::syntax::EndGroupNode&) {}
+    void lower(const core::syntax::InitialisationNode&) {}
+
+    int evaluateScale(const core::syntax::ModuleNode& line)
+    {
+        const auto index = nextModule++;
+        return line.metadata.scale
+            ? compiled->directiveInteger(scaleSymbol(index), line.source.line, "scale")
+            : core::ModuleClass::DEFAULT_SCALE;
+    }
+
+    core::ModuleClassPtr resolveBase(const std::string& name, std::size_t)
+    {
+        auto base = bindings->findClass(name);
+        if (!base) throw std::invalid_argument("Undefined base class '" + name + "'");
+        return base;
+    }
+
+    void bindModule(const core::syntax::ModuleDeclaration& module, int scale, const core::ModuleClassList& bases)
+    {
+        const auto type = resolveDeclaration(module);
+        auto& staged = metadata.try_emplace(type.get(), StagedMetadata{type, {}, {}}).first->second;
+        if (!module.alias) staged.parameters = module.parameters;
+        if (scale == core::ModuleClass::DEFAULT_SCALE && bases.empty()) return;
+        if (!staged.attributes) staged.attributes = std::make_shared<core::ModuleClassAttributes>();
+        if (scale != core::ModuleClass::DEFAULT_SCALE) staged.attributes->scale = scale;
+        if (bases.empty()) return;
+
         const auto attributesOf = [&](const core::ModuleClass& type) -> const core::ModuleClassAttributes* {
             const auto entry = metadata.find(&type);
             return entry == metadata.end() ? nullptr : entry->second.attributes.get();
@@ -772,131 +777,188 @@ void Lsystem::read(const std::string& filename)
             return entry != metadata.end() && entry->second.parameters ? *entry->second.parameters
                                                                      : type.getParameterNames();
         };
-        Lsystem loaded;
-        core::LsystemBuilder<LsysRule, std::shared_ptr<const ModuleFilter>> builder(loaded);
-        std::size_t nextFilter = 0;
-        const auto resolveFilters = [&](std::size_t beforeDeclaration) {
-            while (nextFilter < source.filters.size()) {
-                const auto& filter = source.filters[nextFilter];
-                if (filter.beforeDeclaration != beforeDeclaration) break;
-                core::ModuleClassList modules;
-                modules.reserve(filter.modules.size());
-                for (const auto& name : filter.modules) modules.push_back(bindings->getClass(name));
-                builder.addFilter(filter.method, modules, [](const core::ModuleClassList& classes, eConsiderMethod method) {
-                    return std::make_shared<core::ModuleClassFilter>(classes, method);
-                });
-                ++nextFilter;
-            }
-        };
-        // Build declarations in source order without publishing their metadata until loading succeeds.
-        for (std::size_t index = 0; index < source.moduleLines.size(); ++index) {
-            resolveFilters(index);
-            const auto& line = source.moduleLines[index];
-            const auto scale = line.metadata.scale
-                ? compiled->directiveInteger(scaleSymbol(index), line.source.line, "scale")
-                : core::ModuleClass::DEFAULT_SCALE;
-            core::ModuleClassList bases;
-            for (const auto& name : line.metadata.bases) {
-                auto base = bindings->findClass(name);
-                if (!base) throw std::invalid_argument("Undefined base class '" + name + "'");
-                bases.push_back(std::move(base));
-            }
-            for (const auto& module : line.declarations) {
-                const auto type = resolveDeclaration(module);
-                auto& staged = metadata.try_emplace(type.get(), StagedMetadata{type, {}, {}}).first->second;
-                if (!module.alias) staged.parameters = module.parameters;
-                if (scale == core::ModuleClass::DEFAULT_SCALE && bases.empty()) continue;
-                if (!staged.attributes) staged.attributes = std::make_shared<core::ModuleClassAttributes>();
-                if (scale != core::ModuleClass::DEFAULT_SCALE) staged.attributes->scale = scale;
-                if (!bases.empty()) {
-                    if (!staged.parameters) staged.parameters = type->getParameterNames();
-                    staged.attributes->setBases(*type, bases, *staged.parameters, attributesOf, parametersOf);
-                }
-            }
-        }
-        resolveFilters(source.moduleLines.size());
+        if (!staged.parameters) staged.parameters = type->getParameterNames();
+        staged.attributes->setBases(*type, bases, *staged.parameters, attributesOf, parametersOf);
+    }
+
+    void modulesAdded(const core::syntax::ModuleNode&) {}
+
+    core::ModuleClassList resolveFilter(const core::syntax::FilterNode&)
+    {
+        const auto& names = source.filters.at(nextFilter++);
+        core::ModuleClassList modules;
+        modules.reserve(names.size());
+        for (const auto& name : names) modules.push_back(bindings->getClass(name));
+        return modules;
+    }
+
+    std::shared_ptr<const ModuleFilter> makeFilter(const core::ModuleClassList& classes, eConsiderMethod method)
+    {
+        return std::make_shared<core::ModuleClassFilter>(classes, method);
+    }
+
+    void finishBindings()
+    {
+        for (const auto& tokens : source.queries) bindings->queries.push_back(buildPattern(tokens));
+    }
+
+    std::optional<ModuleString> readAxiom() const
+    {
         ModuleString axiom;
         for (const auto& token : source.axiom) {
             MatchModule module(bindings->getClass(token.name));
             for (const auto value : token.arguments) module.append(value);
             axiom.push_back(std::move(module));
         }
-        const auto buildPattern = [&](const auto& build, const detail::SourcePattern& tokens) -> MatchingEngine::PatternString {
-            MatchingEngine::PatternString pattern;
-            for (const auto& token : tokens) {
-                PatternModule module(bindings->getClass(token.name));
-                for (const auto& argument : token.arguments) {
-                    if (const auto* nested = std::get_if<detail::SourcePattern>(&argument))
-                        module.append(PatternArgument::subpattern(build(build, *nested)));
-                    else if (const auto* constrained = std::get_if<detail::SourceConstrainedCapture>(&argument)) {
-                        const auto& condition = source.constraints.at(constrained->condition);
-                        const auto predicate = compiled->constraint(constrained->condition);
-                        const auto location = filename + ":" + std::to_string(condition.expression.firstLine);
-                        module.append(PatternArgument::constrainedCapture(condition.variable,
-                            [compiled, predicate, location, structured = condition.structured](const MatchValue& value) {
-                                CaptureStorage storage;
-                                const auto view = captureView(value, storage);
-                                return (structured || view.kind == CaptureKind::Number) &&
-                                       compiled->matches(predicate, view, location);
-                            }));
-                    } else if (const auto* target = std::get_if<detail::SourceModuleClass>(&argument)) {
-                        module.append(PatternArgument::moduleClass(bindings->getClass(target->name)));
-                    } else module.append(std::get<PatternArgument>(argument));
-                }
-                pattern.push_back(std::move(module));
-            }
-            return pattern;
+        return axiom;
+    }
+
+    std::optional<std::size_t> evaluateNumeric(const core::syntax::NumericDirectiveNode& node)
+    {
+        return compiled->directiveInteger<std::size_t>(numericSymbol(nextNumeric++), node.expression.line,
+                                                       core::syntax::numericDirectiveName(node.setting));
+    }
+
+    std::size_t evaluateGroup(const core::syntax::GroupNode& node)
+    {
+        const auto line = node.expression.line;
+        const auto group = compiled->directiveInteger(groupSymbol(nextGroup++), line, "group");
+        if (group < 0)
+            throw std::runtime_error("line " + std::to_string(line) + ": Invalid value for group : " + std::to_string(group));
+        return static_cast<std::size_t>(group);
+    }
+
+    LsysRule prepareRule(const core::syntax::RuleNode&, std::size_t id, std::size_t group, char prefix)
+    {
+        const auto index = nextRule++;
+        const auto& rule = source.rules.at(index);
+        const auto& patterns = rule.patterns;
+        LsysRule::Patterns nativePatterns{
+            buildPattern(patterns.predecessor), buildPattern(patterns.left), buildPattern(patterns.newLeft),
+            buildPattern(patterns.right), buildPattern(patterns.newRight)};
+        const auto body = compiled->body(index);
+        const auto location = filename + ":" + std::to_string(rule.body.firstLine);
+        const auto execute = [compiled = compiled, bindings = bindings, body, location](
+                                 const MatchArguments& arguments, LsysRule::Query* query) -> std::optional<ModuleString> {
+            CaptureStorage storage;
+            std::vector<CaptureView> captures;
+            captures.reserve(arguments.size());
+            for (const auto& argument : arguments) captures.push_back(captureView(argument, storage));
+            Production output{{}, {}, *bindings, query};
+            const int applied = body(captures.data(), &output, emitModule, queryContext, bindKeywords);
+            if (output.error) std::rethrow_exception(output.error);
+            if (applied < 0) throw std::runtime_error(location + ": exception in C++ rule body");
+            if (!applied) return std::nullopt;
+            return std::move(output.modules);
         };
-        const auto lower = [&](const detail::SourcePattern& tokens) { return buildPattern(buildPattern, tokens); };
-        for (const auto& tokens : source.queries) bindings->queries.push_back(lower(tokens));
-        loaded.setFilename(filename);
-        loaded.setAxiom(axiom);
-        for (std::size_t index = 0; index < source.numericDirectives.size(); ++index) {
-            const auto& directive = source.numericDirectives[index];
-            const auto value = compiled->directiveInteger<std::size_t>(numericSymbol(index), directive.expression.firstLine,
-                                                                       core::syntax::numericDirectiveName(directive.setting));
-            builder.setNumericSetting(directive.setting, value);
-        }
-        for (std::size_t index = 0; index < source.groups.size(); ++index) {
-            const auto line = source.groups[index].firstLine;
-            const auto group = compiled->directiveInteger(groupSymbol(index), line, "group");
-            if (group < 0)
-                throw std::runtime_error("line " + std::to_string(line) + ": Invalid value for group : " + std::to_string(group));
-            builder.addGroup(static_cast<std::size_t>(group));
-        }
-        for (std::size_t index = 0; index < source.rules.size(); ++index) {
-            const auto& rule = source.rules[index];
-            const auto& patterns = rule.patterns;
-            LsysRule::Patterns nativePatterns{
-                lower(patterns.predecessor), lower(patterns.left), lower(patterns.newLeft),
-                lower(patterns.right), lower(patterns.newRight)};
-            const auto body = compiled->body(index);
-            const auto location = filename + ":" + std::to_string(rule.body.firstLine);
-            const auto execute = [compiled, bindings, body, location](const MatchArguments& arguments, LsysRule::Query* query)
-                -> std::optional<ModuleString> {
-                    CaptureStorage storage;
-                    std::vector<CaptureView> captures;
-                    captures.reserve(arguments.size());
-                    for (const auto& argument : arguments) captures.push_back(captureView(argument, storage));
-                    Production output{{}, {}, *bindings, query};
-                    const int applied = body(captures.data(), &output, emitModule, queryContext, bindKeywords);
-                    if (output.error) std::rethrow_exception(output.error);
-                    if (applied < 0) throw std::runtime_error(location + ": exception in C++ rule body");
-                    if (!applied) return std::nullopt;
-                    return std::move(output.modules);
-                };
-            builder.addRule(rule.section, rule.group, rule.filter, [&](std::size_t id, std::size_t group, char prefix) {
-                return LsysRule(std::move(nativePatterns), execute, id, group, prefix);
-            });
-        }
-        LsysContext::LoadedAttributes attributes;
+        return LsysRule(std::move(nativePatterns), execute, id, group, prefix);
+    }
+
+    void ruleAdded(const core::syntax::RuleNode&, LsysRule&) {}
+
+    void finish(Builder&)
+    {
         for (const auto& [type, staged] : metadata) {
             if (staged.parameters) staged.type->setParameterNames(*staged.parameters);
             if (staged.attributes) attributes.emplace_back(staged.type, staged.attributes);
         }
+    }
+
+    void publish() { context.replaceLoadedDeclarations(declarations, aliases, std::move(attributes)); }
+
+private:
+    void rememberClass(const core::ModuleClassPtr& type)
+    {
+        if (std::find(declarations.begin(), declarations.end(), type) == declarations.end())
+            declarations.push_back(type);
+    }
+
+    core::ModuleClassPtr resolveDeclaration(const core::syntax::ModuleDeclaration& module)
+    {
+        if (module.alias) {
+            const auto type = bindings->findClass(*module.alias);
+            if (!type) throw std::invalid_argument("Undefined module '" + *module.alias + "' for alias '" +
+                                                   module.name + "'");
+            if (module.name == *module.alias) return type;
+            context.validateScopedAliasName(module.name);
+            if (!bindings->declarations.emplace(module.name, type).second)
+                throw std::invalid_argument("Redeclaration of alias '" + module.name + "'");
+            aliases.emplace_back(module.name, type);
+            // Keep a target owned by the active context available after it is suspended.
+            const auto* active = core::LsysContext::activeContext();
+            if (active && active->isDeclared(type)) rememberClass(type);
+            return type;
+        }
+        if (std::any_of(aliases.begin(), aliases.end(), [&](const auto& alias) {
+                return alias.first == module.name;
+            }))
+            throw std::invalid_argument("Redeclaration of alias '" + module.name + "' as a module");
+        auto type = bindings->findClass(module.name);
+        if (!type) {
+            type = core::ModuleClassTable::get().declare(module.name);
+            type->desactivate();
+        }
+        bindings->declarations.emplace(module.name, type);
+        rememberClass(type);
+        return type;
+    }
+
+    MatchingEngine::PatternString buildPattern(const detail::SourcePattern& tokens) const
+    {
+        MatchingEngine::PatternString pattern;
+        for (const auto& token : tokens) {
+            PatternModule module(bindings->getClass(token.name));
+            for (const auto& argument : token.arguments) {
+                if (const auto* nested = std::get_if<detail::SourcePattern>(&argument))
+                    module.append(PatternArgument::subpattern(buildPattern(*nested)));
+                else if (const auto* constrained = std::get_if<detail::SourceConstrainedCapture>(&argument)) {
+                    const auto& condition = source.constraints.at(constrained->condition);
+                    const auto predicate = compiled->constraint(constrained->condition);
+                    const auto location = filename + ":" + std::to_string(condition.expression.firstLine);
+                    module.append(PatternArgument::constrainedCapture(condition.variable,
+                        [compiled = compiled, predicate, location, structured = condition.structured](const MatchValue& value) {
+                            CaptureStorage storage;
+                            const auto view = captureView(value, storage);
+                            return (structured || view.kind == CaptureKind::Number) &&
+                                   compiled->matches(predicate, view, location);
+                        }));
+                } else if (const auto* target = std::get_if<detail::SourceModuleClass>(&argument)) {
+                    module.append(PatternArgument::moduleClass(bindings->getClass(target->name)));
+                } else module.append(std::get<PatternArgument>(argument));
+            }
+            pattern.push_back(std::move(module));
+        }
+        return pattern;
+    }
+
+    const detail::SourceDocument& document;
+    LsysContext& context;
+    const std::string& filename;
+    SourceModel source;
+    std::shared_ptr<CompiledModel> compiled;
+    std::shared_ptr<ModuleBindings> bindings = std::make_shared<ModuleBindings>();
+    core::ModuleClassList declarations;
+    LsysContext::LoadedAliases aliases;
+    LsysContext::LoadedAttributes attributes;
+    std::unordered_map<const core::ModuleClass*, StagedMetadata> metadata;
+    std::size_t nextModule = 0;
+    std::size_t nextFilter = 0;
+    std::size_t nextNumeric = 0;
+    std::size_t nextGroup = 0;
+    std::size_t nextRule = 0;
+};
+
+void Lsystem::read(const std::string& filename)
+{
+    try {
+        const auto document = detail::readDocument(filename);
+        SourceBuilder backend(document, context_, filename);
+        Lsystem loaded;
+        loaded.setFilename(filename);
+        SourceBuilder::Builder(loaded).build(document.tree, backend);
         loaded.ruleRevision_ = ruleRevision_ + 1;
         Base::operator=(loaded);
-        context_.replaceLoadedDeclarations(declarations, aliases, std::move(attributes));
+        backend.publish();
     } catch (const std::exception& error) {
         throw std::runtime_error(filename + ": " + error.what());
     }

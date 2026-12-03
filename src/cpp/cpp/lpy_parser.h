@@ -48,39 +48,32 @@ struct SourceCapture {
     bool structured;
 };
 
-struct SourceFilter {
-    eConsiderMethod method;
-    std::size_t beforeDeclaration;
-    std::vector<std::string> modules;
-};
-
 struct SourceRule {
     core::RulePatterns<SourcePattern> patterns;
     std::vector<SourceCapture> captures;
     SourceBlock body;
-    std::optional<std::size_t> filter;
-    std::optional<std::size_t> group;
-    core::syntax::RuleSection section;
 };
 
-struct SourceNumericDirective {
-    core::syntax::NumericSetting setting;
-    SourceBlock expression;
+struct SourceDocument {
+    std::string source;
+    std::string layout;
+    core::syntax::SyntaxTree tree;
 };
 
 struct SourceModel {
     std::vector<SourceModule<double>> axiom;
-    std::vector<core::syntax::ModuleNode> moduleLines;
-    std::vector<SourceNumericDirective> numericDirectives;
+    std::vector<const core::syntax::ModuleNode*> moduleLines;
+    std::vector<SourceBlock> numericDirectives;
     std::vector<SourceBlock> declarations;
-    std::vector<SourceFilter> filters;
+    std::vector<std::vector<std::string>> filters;
     std::vector<SourceBlock> groups;
     std::vector<SourceRule> rules;
     std::vector<SourcePattern> queries;
     std::vector<SourceConstraint> constraints;
 };
 
-SourceModel readModel(const std::string& filename);
+SourceDocument readDocument(const std::string& filename);
+SourceModel lowerModel(std::string_view source, std::string_view layout, const core::syntax::SyntaxTree& tree);
 
 } // namespace cpp::detail
 LPY_END_NAMESPACE

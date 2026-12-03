@@ -549,6 +549,247 @@ size_t LsysContext::initialiseFrom(const std::string& _lcode)
 
 #include <fstream>
 
+class Lsystem::SourceBuilder {
+public:
+    using Builder = core::LsystemBuilder<LsysRule, ConsiderFilterPtr>;
+    enum { bindModulesFirst = false };
+
+    SourceBuilder(Lsystem& system, const std::string& rules, std::string_view layout,
+                  const std::string& filename, std::string* pycode)
+        : system(system), context(system.__context), rules(rules), layout(layout), filename(filename), pycode(pycode) {}
+
+    void lower(const syntax::InitialisationNode&) {}
+
+    void lower(const syntax::HostCodeNode& host)
+    {
+        if (host.trivia) code.append(host.source.text(rules));
+        else code += translatePythonHost(rules, layout, host.source);
+    }
+
+    int evaluateScale(const syntax::ModuleNode& module)
+    {
+        const auto& scale = module.metadata.scale;
+        return scale ? extract<int>(context.evaluate(*scale))() : ModuleClass::DEFAULT_SCALE;
+    }
+
+    ModuleClassPtr resolveBase(const std::string& name, std::size_t line)
+    {
+        auto base = ModuleClassTable::get().find(name);
+        if (!base) LsysError("Undefined base class '" + name + "'.", "", line);
+        return base;
+    }
+
+    void bindModule(const syntax::ModuleDeclaration& declaration, int scale, const ModuleClassList& bases)
+    {
+        ModuleClassPtr type;
+        if (declaration.alias) {
+            type = ModuleClassTable::get().alias(declaration.name, *declaration.alias);
+            context.declareAlias(declaration.name, type);
+        } else {
+            type = ModuleClassTable::get().declare(declaration.name);
+            context.declare(type);
+            type->setParameterNames(declaration.parameters);
+        }
+        if (scale != ModuleClass::DEFAULT_SCALE) { ModuleVTable::ensure(*type); type->setScale(scale); }
+        if (!bases.empty()) { ModuleVTable::ensure(*type); type->setBases(bases); }
+    }
+
+    void modulesAdded(const syntax::ModuleNode& module)
+    {
+        for (const auto& declaration : module.declarations) {
+            if (LpyParsing::isValidVariableName(declaration.name))
+                code += declaration.name + " = ModuleClass.get('" + declaration.name + "'); ";
+        }
+        comment(module.source);
+    }
+
+    ModuleClassList resolveFilter(const syntax::FilterNode& filter)
+    {
+        auto modules = ConsiderFilter::resolveModules(std::string(filter.modules.text(rules)));
+        comment(filter.source);
+        return modules;
+    }
+
+    ConsiderFilterPtr makeFilter(const ModuleClassList& modules, eConsiderMethod method)
+    {
+        return ConsiderFilterPtr(new ConsiderFilter(modules, method));
+    }
+
+    std::size_t evaluateGroup(const syntax::GroupNode& declaration)
+    {
+        const auto group = context.readInt(std::string(declaration.expression.text(rules)));
+        if (group < 0)
+            LsysError("Invalid value for group : " + std::to_string(group) + '.', filename, declaration.source.line);
+        comment(declaration.source);
+        return static_cast<std::size_t>(group);
+    }
+
+    void lower(const syntax::EndGroupNode& node) { comment(node.source); }
+
+    void lower(const syntax::SectionNode& section)
+    {
+        if (!section.hasColon) LsysWarning("Colon missing.", filename, section.source.line);
+        comment(section.source);
+    }
+
+    std::optional<std::size_t> evaluateNumeric(const syntax::NumericDirectiveNode& numeric)
+    {
+        const auto target = std::find_if(std::begin(numericTargets), std::end(numericTargets),
+            [&](const NumericTarget& target) { return target.setting == numeric.setting; });
+        if (target == std::end(numericTargets)) throw std::logic_error("Unknown Python numeric directive");
+        target->line = numeric.source.line;
+        emitExpression(target->variable + " = " + std::string(numeric.expression.text(rules)), numeric.source);
+        // Python evaluates these assignments as part of the full host program.
+        return std::nullopt;
+    }
+
+    LsysRule prepareRule(const syntax::RuleNode& node, std::size_t id, std::size_t group, char prefix)
+    {
+        for (const auto offset : node.unindentedBlankLines)
+            LsysWarning("IndentationWarning: missing indent.", filename, node.source.line + offset);
+        return system.prepareRule(rules, node.source.line, id, group, prefix, &node);
+    }
+
+    void ruleAdded(const syntax::RuleNode& node, LsysRule& rule)
+    {
+        code += rule.getCoreCode(node, rules);
+        addedcode += rule.getCallerCode();
+    }
+
+    void lower(const syntax::DirectiveNode& directive)
+    {
+        const auto lineno = directive.source.line;
+        const auto argument = directive.argument.text(rules);
+        switch (directive.kind) {
+        case syntax::Directive::Axiom: {
+            if (!directive.hasColon) LsysParserSyntaxError("Cannot find ':' after Axiom");
+            const auto parsed = readPythonLstring(rules, directive.argument, rules.cbegin(), '\n', true, lineno);
+            const auto axiom = emitPythonLstring(materializePythonLstring(parsed, rules));
+            axiomLine = lineno;
+            axiomIsFunction = directive.block;
+            emitExpression(axiomIsFunction ? "def " + LsysContext::AxiomVariable + "() :"
+                                           : LsysContext::AxiomVariable + " = " + axiom,
+                           directive.source);
+            break;
+        }
+        case syntax::Directive::EndLsystem:
+            comment(directive.source);
+            break;
+        case syntax::Directive::Undeclare: {
+            auto begin = rules.cbegin() + directive.argument.begin;
+            const auto names = LpyParsing::parse_modlist(begin, rules.cbegin() + directive.argument.end, false);
+            for (const auto& name : names) {
+                auto module = ModuleClassTable::get().find(name);
+                if (!module) LsysError("Cannot undeclare a not declared module", filename, lineno);
+                context.undeclare(module);
+            }
+            comment(directive.source);
+            break;
+        }
+        case syntax::Directive::LpyImport: {
+            const auto path = syntax::trim(argument);
+            if (path.empty()) LsysParserSyntaxError("invalid module to import");
+            system.addSubLsystem(std::string(path) + ".lpy");
+            comment(directive.source);
+            break;
+        }
+        case syntax::Directive::None:
+            LsysParserWarning("a python function is declared inside production section. Switching to python mode.");
+            code += translatePythonHost(rules, layout, directive.source);
+            break;
+        default:
+            LsysParserSyntaxError("Unsupported LPy directive");
+        }
+    }
+
+    void compile()
+    {
+        if (!addedcode.empty()) code += '\n' + addedcode;
+        if (pycode) *pycode = code;
+        context.compile(code);
+        system.__importPyFunctions();
+    }
+
+    std::optional<AxialTree> readAxiom()
+    {
+        if (!context.hasObject(LsysContext::AxiomVariable)) return std::nullopt;
+        if (axiomIsFunction) {
+            context.func(LsysContext::AxiomVariable);
+            auto axiom = context.get_nproduction();
+            context.reset_nproduction();
+            return axiom;
+        }
+        try {
+            return AxialTree(extract<boost::python::list>(context.getObject(LsysContext::AxiomVariable)));
+        } catch (const error_already_set&) {
+            PyErr_Clear();
+            LsysError("Axiom has an invalid value.", filename, axiomLine);
+        }
+        return std::nullopt;
+    }
+
+    void finish(Builder& builder)
+    {
+        for (const auto& target : numericTargets) {
+            if (!context.hasObject(target.variable)) continue;
+            const auto object = context.getObject(target.variable);
+            int value = -1;
+            try {
+                value = extract<int>(object)();
+            } catch (const error_already_set&) {
+                PyErr_Clear();
+                const auto real = extract<float>(object);
+                if (real.check()) {
+                    const double number = real();
+                    if (number >= 0 && number <= std::numeric_limits<int>::max()) {
+                        value = static_cast<int>(number);
+                        LsysWarning(std::string("Floating point value is given for ") + target.description + ". Rounding.",
+                                    filename, target.line);
+                    }
+                }
+            }
+            if (value < 0) LsysError(std::string(target.description) + " has an invalid value.", filename, target.line);
+            builder.setNumericSetting(target.setting, static_cast<std::size_t>(value));
+        }
+        context.check_init_functions();
+        if (context.axiomDecompositionEnabled()) builder.setAxiom(system.__decompose(system.getAxiom()));
+    }
+
+private:
+    void comment(syntax::SourceSpan span) { appendPythonComment(code, span.text(rules)); }
+
+    void emitExpression(const std::string& generated, syntax::SourceSpan span)
+    {
+        const auto original = span.text(rules);
+        code += generated;
+        const auto missingLines = std::count(original.begin(), original.end(), '\n') -
+                                  std::count(generated.begin(), generated.end(), '\n');
+        if (missingLines > 0) code.append(missingLines, '\n');
+    }
+
+    Lsystem& system;
+    LocalContext& context;
+    const std::string& rules;
+    std::string_view layout;
+    const std::string& filename;
+    std::string* pycode;
+    std::string code;
+    std::string addedcode;
+    std::size_t axiomLine = 0;
+    bool axiomIsFunction = false;
+    struct NumericTarget {
+        syntax::NumericSetting setting;
+        const std::string& variable;
+        const char* description;
+        std::size_t line = 0;
+    };
+    NumericTarget numericTargets[3] = {
+        {syntax::NumericSetting::DerivationLength, LsysContext::DerivationLengthVariable, "Derivation Length"},
+        {syntax::NumericSetting::DecompositionDepth, LsysContext::DecompositionMaxDepthVariable, "Decomposition maximum length"},
+        {syntax::NumericSetting::InterpretationDepth, LsysContext::HomomorphismMaxDepthVariable, "Homomorphism maximum length"},
+    };
+};
+
 void 
 Lsystem::set( const std::string&   _rules , std::string * pycode, 
 			  const boost::python::dict& parameters){
@@ -648,198 +889,8 @@ Lsystem::set( const std::string&   _rules , std::string * pycode,
       return;
   }
 
-  std::string code;
-  std::string addedcode;
-  int axiom_lineno = 0;
-  bool axiom_is_function = false;
-  struct NumericTarget {
-      syntax::NumericSetting setting;
-      const std::string& variable;
-      const char* description;
-      int line = 0;
-  };
-  NumericTarget numericTargets[] = {
-      {syntax::NumericSetting::DerivationLength, LsysContext::DerivationLengthVariable, "Derivation Length"},
-      {syntax::NumericSetting::DecompositionDepth, LsysContext::DecompositionMaxDepthVariable, "Decomposition maximum length"},
-      {syntax::NumericSetting::InterpretationDepth, LsysContext::HomomorphismMaxDepthVariable, "Homomorphism maximum length"},
-  };
-  core::LsystemBuilder<LsysRule, ConsiderFilterPtr> builder(*this);
-  const auto emitExpression = [&](const std::string& generated, std::string_view original) {
-      code += generated;
-      const auto missingLines = std::count(original.begin(), original.end(), '\n') -
-                                std::count(generated.begin(), generated.end(), '\n');
-      if (missingLines > 0) code.append(missingLines, '\n');
-  };
-
-  for (const auto& entry : tree.nodes) {
-      if (std::holds_alternative<syntax::InitialisationNode>(entry)) continue;
-      const auto span = std::visit([](const auto& node) { return node.source; }, entry);
-      const auto original = span.text(rules);
-      lineno = static_cast<int>(span.line);
-      if (const auto* host = std::get_if<syntax::HostCodeNode>(&entry)) {
-          if (host->trivia) code.append(original);
-          else code += translatePythonHost(rules, layout, span);
-      } else if (const auto* module = std::get_if<syntax::ModuleNode>(&entry)) {
-          const auto& metadata = module->metadata;
-          const int scale = metadata.scale ? extract<int>(__context.evaluate(*metadata.scale))()
-                                           : ModuleClass::DEFAULT_SCALE;
-          ModuleClassList inheritance;
-          for (const auto& name : metadata.bases) {
-              auto base = ModuleClassTable::get().find(name);
-              if (!base) LsysError("Undefined base class '" + name + "'.", "", lineno);
-              inheritance.push_back(std::move(base));
-          }
-          for (const auto& declaration : module->declarations) {
-              ModuleClassPtr type;
-              if (declaration.alias) {
-                  type = ModuleClassTable::get().alias(declaration.name, *declaration.alias);
-                  __context.declareAlias(declaration.name, type);
-              } else {
-                  type = ModuleClassTable::get().declare(declaration.name);
-                  __context.declare(type);
-                  type->setParameterNames(declaration.parameters);
-              }
-              if (scale != ModuleClass::DEFAULT_SCALE) { ModuleVTable::ensure(*type); type->setScale(scale); }
-              if (!inheritance.empty()) { ModuleVTable::ensure(*type); type->setBases(inheritance); }
-          }
-          for (const auto& declaration : module->declarations) {
-              if (LpyParsing::isValidVariableName(declaration.name))
-                  code += declaration.name + " = ModuleClass.get('" + declaration.name + "'); ";
-          }
-          appendPythonComment(code, original);
-      } else if (const auto* filter = std::get_if<syntax::FilterNode>(&entry)) {
-          builder.addFilter(filter->method, ConsiderFilter::resolveModules(std::string(filter->modules.text(rules))),
-              [](const ModuleClassList& classes, eConsiderMethod method) {
-                  return ConsiderFilterPtr(new ConsiderFilter(classes, method));
-              });
-          appendPythonComment(code, original);
-      } else if (const auto* declaration = std::get_if<syntax::GroupNode>(&entry)) {
-          const auto group = __context.readInt(std::string(declaration->expression.text(rules)));
-          if (group < 0) LsysError("Invalid value for group : " + std::to_string(group) + '.', filename, lineno);
-          builder.addGroup(static_cast<std::size_t>(group));
-          appendPythonComment(code, original);
-      } else if (std::holds_alternative<syntax::EndGroupNode>(entry)) {
-          appendPythonComment(code, original);
-      } else if (const auto* section = std::get_if<syntax::SectionNode>(&entry)) {
-          if (!section->hasColon) LsysParserWarning("Colon missing.");
-          appendPythonComment(code, original);
-      } else if (const auto* numeric = std::get_if<syntax::NumericDirectiveNode>(&entry)) {
-          const auto target = std::find_if(std::begin(numericTargets), std::end(numericTargets),
-              [&](const NumericTarget& target) { return target.setting == numeric->setting; });
-          if (target == std::end(numericTargets)) throw std::logic_error("Unknown Python numeric directive");
-          target->line = lineno;
-          emitExpression(target->variable + " = " + std::string(numeric->expression.text(rules)), original);
-      } else if (const auto* rule = std::get_if<syntax::RuleNode>(&entry)) {
-          for (const auto offset : rule->unindentedBlankLines)
-              LsysWarning("IndentationWarning: missing indent.", filename, lineno + offset);
-          auto& compiled = builder.addRule(rule->section, rule->group, rule->filter,
-              [&](std::size_t id, std::size_t group, char prefix) {
-                  return prepareRule(rules, lineno, id, group, prefix, rule);
-              });
-          code += compiled.getCoreCode(*rule, rules);
-          addedcode += compiled.getCallerCode();
-      } else {
-          const auto& directive = std::get<syntax::DirectiveNode>(entry);
-          const auto argument = directive.argument.text(rules);
-          switch (directive.kind) {
-          case syntax::Directive::Axiom: {
-              if (!directive.hasColon) LsysParserSyntaxError("Cannot find ':' after Axiom");
-              const auto parsed = readPythonLstring(rules, directive.argument, rules.cbegin(), '\n', true, lineno);
-              const auto axiom = emitPythonLstring(materializePythonLstring(parsed, rules));
-              axiom_lineno = lineno;
-              axiom_is_function = directive.block;
-              emitExpression(axiom_is_function ? "def " + LsysContext::AxiomVariable + "() :"
-                                               : LsysContext::AxiomVariable + " = " + axiom,
-                             original);
-              break;
-          }
-          case syntax::Directive::EndLsystem:
-              appendPythonComment(code, original);
-              break;
-          case syntax::Directive::Undeclare: {
-              auto begin = rules.cbegin() + directive.argument.begin;
-              const auto names = LpyParsing::parse_modlist(begin, rules.cbegin() + directive.argument.end, false);
-              for (const auto& name : names) {
-                  auto module = ModuleClassTable::get().find(name);
-                  if (!module) LsysError("Cannot undeclare a not declared module", filename, lineno);
-                  __context.undeclare(module);
-              }
-              appendPythonComment(code, original);
-              break;
-          }
-          case syntax::Directive::LpyImport: {
-              const auto path = syntax::trim(argument);
-              if (path.empty()) LsysParserSyntaxError("invalid module to import");
-              addSubLsystem(std::string(path) + ".lpy");
-              appendPythonComment(code, original);
-              break;
-          }
-          case syntax::Directive::None:
-              LsysParserWarning("a python function is declared inside production section. Switching to python mode.");
-              code += translatePythonHost(rules, layout, span);
-              break;
-          default:
-              LsysParserSyntaxError("Unsupported LPy directive");
-          }
-      }
-  }
-  if (!addedcode.empty())
-	code+='\n'+addedcode;
-  if(pycode) *pycode = code;
-  // printf("%s",code.c_str());
-  try {
-    __context.compile(code);
-  }
-  catch (const error_already_set& e) {
-    if (PyErr_ExceptionMatches(PyExc_SyntaxError)){
-        // PyErr_SyntaxLocation(getFilename().c_str(), 0);
-    }
-    boost::python::throw_error_already_set();
-  //  boost::python::handle_exception();
-  }
-  __importPyFunctions();
-  if (__context.hasObject(LsysContext::AxiomVariable)){
-      if (!axiom_is_function){
-          try
-          { Base::setAxiom(AxialTree(extract<boost::python::list>(__context.getObject(LsysContext::AxiomVariable)))); }
-          catch(error_already_set const &)
-          { 
-		      PyErr_Clear();
-              LsysError("Axiom has an invalid value.",filename,axiom_lineno); 
-          }
-      }
-      else {
-          // Execute function axiom
-           __context.func(LsysContext::AxiomVariable);
-           Base::setAxiom(__context.get_nproduction());
-           __context.reset_nproduction();
-      }
-  }
-  for (auto& target : numericTargets) {
-      if (!__context.hasObject(target.variable)) continue;
-      const auto object = __context.getObject(target.variable);
-      int value = -1;
-      try {
-          value = extract<int>(object)();
-      } catch (const error_already_set&) {
-          PyErr_Clear();
-          const auto real = extract<float>(object);
-          if (real.check()) {
-              const double number = real();
-              if (number >= 0 && number <= std::numeric_limits<int>::max()) {
-                  value = static_cast<int>(number);
-                  LsysWarning(std::string("Floating point value is given for ") + target.description + ". Rounding.",
-                              filename, target.line);
-              }
-          }
-      }
-      if (value < 0) LsysError(std::string(target.description) + " has an invalid value.", filename, target.line);
-      builder.setNumericSetting(target.setting, static_cast<std::size_t>(value));
-  }
-  __context.check_init_functions();
-
-  if (__context.axiomDecompositionEnabled())
-    Base::setAxiom(__decompose(getAxiom()));
+  SourceBuilder backend(*this, rules, layout, filename, pycode);
+  SourceBuilder::Builder(*this).build(tree, backend);
 
   RELEASE_RESSOURCE
 }

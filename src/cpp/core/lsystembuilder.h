@@ -4,25 +4,53 @@
 #include "lsystem.h"
 #include "parsing/syntax_tree.h"
 #include <optional>
+#include <type_traits>
 #include <utility>
 #include <vector>
 
 LPY_BEGIN_NAMESPACE
 namespace core {
 
-// Each backend supplies the resolved classes and the prepared rule body.
-// The builder keeps the declaration indices used by the syntax tree and registers the rules.
+// The backend lowers host expressions and rule bodies. The builder owns the
+// assembly order and resolves the AST's indices into the loaded L-system.
 template<class Rule, class Filter>
 class LsystemBuilder : private LsystemRuleTypes {
 public:
     explicit LsystemBuilder(Lsystem<Rule>& system) : system_(system) {}
 
-    template<class MakeFilter>
-    void addFilter(eConsiderMethod method, const ModuleClassList& modules, MakeFilter makeFilter) {
-        filters_.push_back(modules.empty() ? Filter{} : makeFilter(modules, method));
+    template<class Backend>
+    void build(const syntax::SyntaxTree& tree, Backend& backend) {
+        groups_.clear();
+        filters_.clear();
+
+        // A compiled backend may need all module bindings before materializing
+        // the axiom and rules. Filters still see declarations in source order.
+        if constexpr (Backend::bindModulesFirst) {
+            backend.prepare(tree);
+            std::vector<const syntax::NumericDirectiveNode*> settings;
+            std::vector<const syntax::GroupNode*> groups;
+            std::vector<const syntax::RuleNode*> rules;
+            tree.visit([&](const auto& node) {
+                using Node = std::decay_t<decltype(node)>;
+                if constexpr (std::is_same_v<Node, syntax::NumericDirectiveNode>) settings.push_back(&node);
+                else if constexpr (std::is_same_v<Node, syntax::GroupNode>) groups.push_back(&node);
+                else if constexpr (std::is_same_v<Node, syntax::RuleNode>) rules.push_back(&node);
+                else apply(node, backend);
+            });
+            backend.finishBindings();
+            applyAxiom(backend);
+            for (const auto* setting : settings) apply(*setting, backend);
+            for (const auto* group : groups) apply(*group, backend);
+            for (const auto* rule : rules) apply(*rule, backend);
+        } else {
+            tree.visit([&](const auto& node) { apply(node, backend); });
+            backend.compile();
+            applyAxiom(backend);
+        }
+        backend.finish(*this);
     }
 
-    void addGroup(std::size_t group) { groups_.push_back(group); }
+    void setAxiom(const typename Lsystem<Rule>::String& axiom) { system_.setAxiom(axiom); }
 
     void setNumericSetting(syntax::NumericSetting setting, std::size_t value) {
         switch (setting) {
@@ -39,15 +67,6 @@ public:
     }
 
     template<class PrepareRule>
-    Rule& addRule(syntax::RuleSection section, std::optional<std::size_t> group,
-                  std::optional<std::size_t> filter, PrepareRule prepare) {
-        const auto type = section == syntax::RuleSection::Decomposition ? eDecomposition
-                        : section == syntax::RuleSection::Interpretation ? eInterpretation : eProduction;
-        const auto groupId = group ? groups_.at(*group) : 0;
-        return addRule(type, groupId, filter ? filters_.at(*filter) : Filter{}, std::move(prepare));
-    }
-
-    template<class PrepareRule>
     Rule& addRule(eRuleType type, std::size_t group, const Filter& filter, PrepareRule prepare) {
         const char prefix = type == eDecomposition ? 'd' : type == eInterpretation ? 'h' : 'p';
         auto rule = prepare(system_.nbRules(type, group), group, prefix);
@@ -56,6 +75,53 @@ public:
     }
 
 private:
+    template<class Backend>
+    void applyAxiom(Backend& backend) {
+        if (const auto axiom = backend.readAxiom()) setAxiom(*axiom);
+    }
+
+    template<class Node, class Backend>
+    void apply(const Node& node, Backend& backend) { backend.lower(node); }
+
+    template<class Backend>
+    void apply(const syntax::ModuleNode& node, Backend& backend) {
+        const auto scale = backend.evaluateScale(node);
+        ModuleClassList bases;
+        for (const auto& name : node.metadata.bases)
+            bases.push_back(backend.resolveBase(name, node.source.line));
+        for (const auto& declaration : node.declarations)
+            backend.bindModule(declaration, scale, bases);
+        backend.modulesAdded(node);
+    }
+
+    template<class Backend>
+    void apply(const syntax::FilterNode& node, Backend& backend) {
+        const auto modules = backend.resolveFilter(node);
+        filters_.push_back(modules.empty() ? Filter{} : backend.makeFilter(modules, node.method));
+    }
+
+    template<class Backend>
+    void apply(const syntax::GroupNode& node, Backend& backend) {
+        groups_.push_back(backend.evaluateGroup(node));
+    }
+
+    template<class Backend>
+    void apply(const syntax::NumericDirectiveNode& node, Backend& backend) {
+        if (const auto value = backend.evaluateNumeric(node)) setNumericSetting(node.setting, *value);
+    }
+
+    template<class Backend>
+    void apply(const syntax::RuleNode& node, Backend& backend) {
+        const auto type = node.section == syntax::RuleSection::Decomposition ? eDecomposition
+                        : node.section == syntax::RuleSection::Interpretation ? eInterpretation : eProduction;
+        const auto groupId = node.group ? groups_.at(*node.group) : 0;
+        const auto filter = node.filter ? filters_.at(*node.filter) : Filter{};
+        auto& rule = addRule(type, groupId, filter, [&](auto id, auto group, auto prefix) {
+            return backend.prepareRule(node, id, group, prefix);
+        });
+        backend.ruleAdded(node, rule);
+    }
+
     Lsystem<Rule>& system_;
     std::vector<std::size_t> groups_;
     std::vector<Filter> filters_;

@@ -101,7 +101,7 @@ syntax::ModuleResolver cppModuleResolver(Text layout, const SourceModel& model,
         std::size_t length = 0;
         core::ModuleClassTable::get().findPrefix(token.begin(), token.end(), length);
         for (const auto& line : model.moduleLines) {
-            for (const auto& module : line.declarations) {
+            for (const auto& module : line->declarations) {
                 if (module.name.size() > length && token.substr(0, module.name.size()) == module.name)
                     length = module.name.size();
             }
@@ -127,7 +127,7 @@ core::ModuleKind patternKind(Text name, const SourceModel& model)
 {
     // Resolve file-local aliases in reverse declaration order, before publishing them.
     for (auto line = model.moduleLines.rbegin(); line != model.moduleLines.rend(); ++line) {
-        for (auto module = line->declarations.rbegin(); module != line->declarations.rend(); ++module) {
+        for (auto module = (*line)->declarations.rbegin(); module != (*line)->declarations.rend(); ++module) {
             if (module->alias && name == module->name) name = *module->alias;
         }
     }
@@ -357,97 +357,132 @@ SourceRule readRule(Text source, Text layout, const syntax::RuleNode& node,
     if (body.find_first_not_of(" \t\r\n") == Text::npos)
         throw std::runtime_error("expected an indented C++ rule body after ':'");
     auto code = lowerCppBody(source, layout, node.code, line, model);
-    return {std::move(patterns), std::move(captures), {node.code.source.line, std::move(code)},
-            node.filter, node.group, node.section};
+    return {std::move(patterns), std::move(captures), {node.code.source.line, std::move(code)}};
 }
+
+// Collect the fragments the native compiler needs, using the AST's source order
+// to resolve module names. Runtime bindings and rule registration happen later.
+class CppLowerer {
+public:
+    CppLowerer(Text source, Text layout, std::size_t& line) : source(source), layout(layout), line(line) {}
+
+    void operator()(const syntax::HostCodeNode& host)
+    {
+        if (!host.trivia) model.declarations.push_back({host.source.line, std::string(host.source.text(source))});
+    }
+
+    void operator()(const syntax::ModuleNode& declaration)
+    {
+        if (declaration.declarations.empty()) throw std::runtime_error("expected a module declaration");
+        if (!declaration.metadata.otherAttributes.empty())
+            throw std::runtime_error("Unsupported module attribute '" + declaration.metadata.otherAttributes.front() + "'");
+        model.moduleLines.push_back(&declaration);
+    }
+
+    void operator()(const syntax::FilterNode& filter)
+    {
+        auto& names = model.filters.emplace_back();
+        const auto modules = parseCppLstring(source, layout, filter.modules, model);
+        for (const auto& module : modules.modules) names.emplace_back(module.name.text(source));
+    }
+
+    void operator()(const syntax::GroupNode& group) { model.groups.push_back(block(group.expression)); }
+    void operator()(const syntax::EndGroupNode&) {}
+
+    void operator()(const syntax::SectionNode& section)
+    {
+        if (section.kind == syntax::RuleSection::Interpretation) unsupported();
+    }
+
+    void operator()(const syntax::NumericDirectiveNode& numeric)
+    {
+        model.numericDirectives.push_back(block(numeric.expression));
+    }
+
+    void operator()(const syntax::DirectiveNode& directive)
+    {
+        if (directive.kind == syntax::Directive::EndLsystem) return;
+        if (directive.kind != syntax::Directive::Axiom) unsupported();
+        if (axiomSeen) throw std::runtime_error("duplicate Axiom directive");
+        axiomSeen = true;
+        const auto axiom = parseCppLstring(source, layout, directive.argument, model);
+        for (const auto& token : axiom.modules) {
+            SourceModule<double> module{std::string(token.name.text(source)), {}};
+            for (const auto& value : checkedArguments(token))
+                module.arguments.push_back(number(std::string(value.text(source))));
+            model.axiom.push_back(std::move(module));
+        }
+    }
+
+    void operator()(const syntax::RuleNode& node)
+    {
+        model.rules.push_back(readRule(source, layout, node, line, model));
+    }
+
+    void operator()(const syntax::InitialisationNode&) { unsupported(); }
+
+    SourceModel finish()
+    {
+        if (!axiomSeen) throw std::runtime_error("missing Axiom directive");
+        if (model.rules.empty()) throw std::runtime_error("expected at least one rule");
+        for (auto& host : model.declarations) {
+            line = host.firstLine;
+            const auto hostLayout = cppLayout(host.code);
+            const auto code = syntax::Parser(host.code, hostLayout).code(
+                {0, host.code.size(), line}, syntax::HostSyntax::Braced, syntax::CodeScope::Host);
+            host.code = lowerCppBody(host.code, hostLayout, code, line, model);
+        }
+        return std::move(model);
+    }
+
+private:
+    SourceBlock block(syntax::SourceSpan span) const { return {span.line, std::string(span.text(source))}; }
+
+    [[noreturn]] static void unsupported() { throw std::runtime_error("unsupported directive in .lcpp"); }
+
+    Text source;
+    Text layout;
+    std::size_t& line;
+    SourceModel model;
+    bool axiomSeen = false;
+};
 
 } // namespace
 
-SourceModel readModel(const std::string& filename)
+SourceDocument readDocument(const std::string& filename)
 {
     std::ifstream input(std::filesystem::u8path(filename));
     if (!input) throw std::runtime_error("cannot open file");
     std::ostringstream buffer;
     buffer << input.rdbuf();
     if (input.bad()) throw std::runtime_error("cannot read file");
-    const std::string source = buffer.str();
-    const std::string layout = cppLayout(source);
 
-    syntax::SyntaxTree tree;
+    SourceDocument document;
+    document.source = buffer.str();
+    document.layout = cppLayout(document.source);
     try {
-        tree = syntax::Parser(source, layout).parse();
+        document.tree = syntax::Parser(document.source, document.layout).parse();
     } catch (const syntax::ParseError& error) {
         throw std::runtime_error("line " + std::to_string(error.line) + ": " + error.what());
     }
-    SourceModel model;
-    bool axiomSeen = false;
+    return document;
+}
+
+SourceModel lowerModel(std::string_view source, std::string_view layout, const syntax::SyntaxTree& tree)
+{
     std::size_t line = 1;
+    CppLowerer lower(source, layout, line);
     try {
-        for (auto& node : tree.nodes) {
-            line = std::visit([](const auto& entry) { return entry.source.line; }, node);
-            if (const auto* host = std::get_if<syntax::HostCodeNode>(&node)) {
-                if (!host->trivia) model.declarations.push_back({line, std::string(host->source.text(source))});
-            } else if (auto* declaration = std::get_if<syntax::ModuleNode>(&node)) {
-                if (declaration->declarations.empty()) throw std::runtime_error("expected a module declaration");
-                if (!declaration->metadata.otherAttributes.empty())
-                    throw std::runtime_error("Unsupported module attribute '" +
-                                             declaration->metadata.otherAttributes.front() + "'");
-                model.moduleLines.push_back(std::move(*declaration));
-            } else if (const auto* filter = std::get_if<syntax::FilterNode>(&node)) {
-                SourceFilter entry{filter->method, model.moduleLines.size(), {}};
-                const auto modules = parseCppLstring(source, layout, filter->modules, model);
-                for (const auto& module : modules.modules)
-                    entry.modules.emplace_back(module.name.text(source));
-                model.filters.push_back(std::move(entry));
-            } else if (const auto* group = std::get_if<syntax::GroupNode>(&node)) {
-                model.groups.push_back({group->expression.line, std::string(group->expression.text(source))});
-            } else if (std::holds_alternative<syntax::EndGroupNode>(node)) {
-                // The AST has already attached the active group to subsequent rules.
-                continue;
-            } else if (const auto* section = std::get_if<syntax::SectionNode>(&node)) {
-                if (section->kind == syntax::RuleSection::Interpretation)
-                    throw std::runtime_error("unsupported directive in .lcpp");
-            } else if (const auto* numeric = std::get_if<syntax::NumericDirectiveNode>(&node)) {
-                model.numericDirectives.push_back({numeric->setting,
-                    {numeric->expression.line, std::string(numeric->expression.text(source))}});
-            } else if (const auto* directive = std::get_if<syntax::DirectiveNode>(&node)) {
-                switch (directive->kind) {
-                case syntax::Directive::Axiom: {
-                    if (axiomSeen) throw std::runtime_error("duplicate Axiom directive");
-                    axiomSeen = true;
-                    const auto axiom = parseCppLstring(source, layout, directive->argument, model);
-                    for (const auto& token : axiom.modules) {
-                        SourceModule<double> module{std::string(token.name.text(source)), {}};
-                        for (const auto& value : checkedArguments(token))
-                            module.arguments.push_back(number(std::string(value.text(source))));
-                        model.axiom.push_back(std::move(module));
-                    }
-                    break;
-                }
-                case syntax::Directive::EndLsystem:
-                    break;
-                default:
-                    throw std::runtime_error("unsupported directive in .lcpp");
-                }
-            } else {
-                model.rules.push_back(readRule(source, layout, std::get<syntax::RuleNode>(node), line, model));
-            }
-        }
-        if (!axiomSeen) throw std::runtime_error("missing Axiom directive");
-        if (model.rules.empty()) throw std::runtime_error("expected at least one rule");
-        for (auto& block : model.declarations) {
-            line = block.firstLine;
-            const auto hostLayout = cppLayout(block.code);
-            const auto code = syntax::Parser(block.code, hostLayout).code(
-                {0, block.code.size(), line}, syntax::HostSyntax::Braced, syntax::CodeScope::Host);
-            block.code = lowerCppBody(block.code, hostLayout, code, line, model);
-        }
+        tree.visit([&](const auto& node) {
+            line = node.source.line;
+            lower(node);
+        });
+        return lower.finish();
     } catch (const syntax::ParseError& error) {
         throw std::runtime_error("line " + std::to_string(error.line) + ": " + error.what());
     } catch (const std::exception& error) {
         throw std::runtime_error("line " + std::to_string(line) + ": " + error.what());
     }
-    return model;
 }
 
 } // namespace cpp::detail

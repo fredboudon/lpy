@@ -295,6 +295,7 @@ protected:
                           eDirection direction) override;
 
 private:
+    class SourceBuilder;
     LsysRule prepareRule(const std::string& source, int lineno, std::size_t id, std::size_t group,
                          char prefix, const core::syntax::RuleNode* node);
 #ifdef MULTI_THREADED_LSYSTEM

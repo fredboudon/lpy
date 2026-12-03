@@ -89,6 +89,8 @@ public:
     void clearDebugger() { debugger_.reset(); }
 
 private:
+    class SourceBuilder;
+
     ModuleString stepProduction(ModuleString& source, const RuleMap& rules, bool, bool& matched,
                                 eDirection direction) override {
         if (auto debugger = debugger_) {

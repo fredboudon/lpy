@@ -1459,3 +1459,27 @@ endlsystem
     assert system.derivationLength == 2
     assert system.decompositionMaxDepth == 3
     assert system.interpretationMaxDepth == 4
+
+
+def test_cpp_builder_evaluates_bindings_and_settings_before_rule_groups(tmp_path):
+    model = tmp_path / "build-phases.lcpp"
+    model.write_text("""\
+int phase = 0;
+module BuilderPhase(x): scale = ++phase
+Axiom: BuilderPhase(1)
+production:
+group ++phase:
+BuilderPhase(x):
+    produce B(static_cast<double>(phase))
+endgroup
+derivation length: ++phase
+endlsystem
+""")
+    system = LsystemCpp(str(model))
+    assert system.derivationLength == 2
+    assert system.nbProductionRules(3) == 1
+    context = system.context()
+    with context:
+        assert system.axiom[0].mclass.scale == 1
+        context.useGroup(3)
+        assert [module.args for module in system.derive()] == [[3]]

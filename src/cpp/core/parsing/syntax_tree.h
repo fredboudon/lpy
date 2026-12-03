@@ -128,6 +128,11 @@ using SyntaxNode = std::variant<HostCodeNode, DirectiveNode, SectionNode, Numeri
 
 struct SyntaxTree {
     std::vector<SyntaxNode> nodes;
+
+    template<class Visitor>
+    void visit(Visitor&& visitor) const {
+        for (const auto& node : nodes) std::visit(visitor, node);
+    }
 };
 
 enum class HostSyntax { Braced, Indented };
