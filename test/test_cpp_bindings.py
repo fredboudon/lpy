@@ -1244,3 +1244,63 @@ def test_filter_requires_colon(tmp_path, loader, suffix):
     model.write_text("Axiom: AB\nproduction:\nignore B\nA:\n    produce C\nendlsystem\n")
     with pytest.raises((ValueError, RuntimeError, SyntaxError), match="Cannot find ':' after ignore"):
         loader(str(model))
+
+
+@pytest.mark.parametrize(
+    "loader, suffix, host, first, second",
+    [
+        (lpy.Lsystem, ".lpy", "", "1 + 0", "1 + 1"),
+        (LsystemCpp, ".lcpp", "namespace rule_groups { constexpr int first = 1; }\n",
+         "rule_groups::first", "rule_groups::first == 1 ? 2 : 3"),
+    ],
+)
+def test_rule_groups_use_host_expressions_and_keep_default_fallback(tmp_path, loader, suffix, host, first, second):
+    model = tmp_path / ("grouped-rules" + suffix)
+    model.write_text(host + f"""\
+Axiom: A(1)B(2)C(3)
+production:
+group {first}:
+A(x):
+    produce A(x + 10)
+group {second}:
+A(x):
+    produce A(x + 20)
+endgroup
+A(x):
+    produce A(x + 1)
+B(x):
+    produce B(x + 100)
+group 0:
+C(x):
+    produce C(x + 1000)
+endlsystem
+""")
+    system = loader(str(model))
+    assert system.nbGroups() == 3
+    assert [system.nbProductionRules(group) for group in range(3)] == [3, 1, 1]
+    assert [system.productionRule(0, group).groupId for group in range(3)] == [0, 1, 2]
+
+    def values():
+        result = system.derive()
+        return [module.args[0] for module in result]
+
+    # Declaring a group does not select it for derivation.
+    assert system.context().getGroup() == 0
+    assert values() == [2, 102, 1003]
+    system.context().useGroup(1)
+    assert values() == [11, 102, 1003]
+    system.context().useGroup(2)
+    assert values() == [21, 102, 1003]
+
+
+@pytest.mark.parametrize("loader, suffix", [(lpy.Lsystem, ".lpy"), (LsystemCpp, ".lcpp")])
+@pytest.mark.parametrize(
+    "group, diagnostic",
+    [("group -1:", "Invalid value for group"), ("group 2", "Cannot find value and ':' after group"),
+     ("group :", "Cannot find value and ':' after group")],
+)
+def test_group_directive_diagnostics(tmp_path, loader, suffix, group, diagnostic):
+    model = tmp_path / ("invalid-group" + suffix)
+    model.write_text(f"Axiom: A\nproduction:\n{group}\nA:\n    produce B\nendlsystem\n")
+    with pytest.raises((ValueError, RuntimeError, SyntaxError), match=diagnostic):
+        loader(str(model))

@@ -228,4 +228,19 @@ if InLeftContext(A(left), captured) and InRightContext(B(right)):
         assert(std::get<syntax::FilterNode>(nodes.at(5)).modules.text(filtered).empty());
         assert(!std::get<syntax::RuleNode>(nodes.at(6)).filter);
     }
+
+    const std::string grouped = "production:\ngroup 1 + 1:\nA:\n    produce B\n"
+                                "group 3:\nA:\n    produce C\nendgroup\nA:\n    produce D\n";
+    for (const auto host : {syntax::HostSyntax::Indented, syntax::HostSyntax::Braced}) {
+        syntax::ParseOptions options;
+        options.host = host;
+        const auto nodes = syntax::Parser(grouped, grouped).parse(options).nodes;
+        const auto& group = std::get<syntax::GroupNode>(nodes.at(1));
+        assert(group.expression.text(grouped) == "1 + 1" && group.expression.line == 2);
+        assert(std::get<syntax::RuleNode>(nodes.at(2)).group == 0);
+        assert(std::get<syntax::GroupNode>(nodes.at(3)).expression.text(grouped) == "3");
+        assert(std::get<syntax::RuleNode>(nodes.at(4)).group == 1);
+        assert(std::holds_alternative<syntax::EndGroupNode>(nodes.at(5)));
+        assert(!std::get<syntax::RuleNode>(nodes.at(6)).group);
+    }
 }

@@ -59,6 +59,7 @@ struct SourceRule {
     std::vector<SourceCapture> captures;
     SourceBlock body;
     std::optional<std::size_t> filter;
+    std::optional<std::size_t> group;
 };
 
 struct SourceModel {
@@ -67,6 +68,7 @@ struct SourceModel {
     std::size_t iterations = 1;
     std::vector<SourceBlock> declarations;
     std::vector<SourceFilter> filters;
+    std::vector<SourceBlock> groups;
     std::vector<SourceRule> rules;
     std::vector<SourcePattern> queries;
     std::vector<SourceConstraint> constraints;

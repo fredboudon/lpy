@@ -357,7 +357,8 @@ SourceRule readRule(Text source, Text layout, const syntax::RuleNode& node,
     if (body.find_first_not_of(" \t\r\n") == Text::npos)
         throw std::runtime_error("expected an indented C++ rule body after ':'");
     auto code = lowerCppBody(source, layout, node.code, line, model);
-    return {std::move(patterns), std::move(captures), {node.code.source.line, std::move(code)}, node.filter};
+    return {std::move(patterns), std::move(captures), {node.code.source.line, std::move(code)},
+            node.filter, node.group};
 }
 
 } // namespace
@@ -398,6 +399,11 @@ SourceModel readModel(const std::string& filename)
                 for (const auto& module : modules.modules)
                     entry.modules.emplace_back(module.name.text(source));
                 model.filters.push_back(std::move(entry));
+            } else if (const auto* group = std::get_if<syntax::GroupNode>(&node)) {
+                model.groups.push_back({group->expression.line, std::string(group->expression.text(source))});
+            } else if (std::holds_alternative<syntax::EndGroupNode>(node)) {
+                // The AST has already attached the active group to subsequent rules.
+                continue;
             } else if (const auto* directive = std::get_if<syntax::DirectiveNode>(&node)) {
                 const auto argument = directive->argument.text(layout);
                 switch (directive->kind) {

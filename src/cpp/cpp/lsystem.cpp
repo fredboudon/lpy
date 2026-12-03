@@ -24,6 +24,7 @@ using detail::SourceModel;
 
 std::string ruleSymbol(std::size_t index) { return "lpy_rule_" + std::to_string(index); }
 std::string scaleSymbol(std::size_t index) { return "lpy_scale_" + std::to_string(index); }
+std::string groupSymbol(std::size_t index) { return "lpy_group_" + std::to_string(index); }
 std::string constraintSymbol(std::size_t index) { return "lpy_constraint_" + std::to_string(index); }
 
 void writeBlock(std::ostream& output, const SourceBlock& block)
@@ -31,6 +32,14 @@ void writeBlock(std::ostream& output, const SourceBlock& block)
     output << "#line " << block.firstLine << " \"model.lcpp\"\n" << block.code;
     if (block.code.empty() || block.code.back() != '\n') output << '\n';
     output << "#line 1 \"lpy-generated.cpp\"\n";
+}
+
+void writeIntegerDirective(std::ostream& output, const std::string& symbol, const SourceBlock& expression)
+{
+    output << "LPY_EXPORT int " << symbol << "(int* lpy_result) noexcept {\n"
+           << "    try { *lpy_result = lpy_directive_integer(\n";
+    writeBlock(output, expression);
+    output << "); return 0; } catch (...) { return -1; }\n}\n";
 }
 
 void writeSource(std::ostream& output, const SourceModel& model)
@@ -58,14 +67,14 @@ void writeSource(std::ostream& output, const SourceModel& model)
 
 namespace {
 template<class Value>
-int lpy_scale_value(Value value) {
-    static_assert(std::is_integral_v<Value>, "scale requires an integral C++ expression");
+int lpy_directive_integer(Value value) {
+    static_assert(std::is_integral_v<Value>, "LPy directive requires an integral C++ expression");
     if constexpr (std::numeric_limits<Value>::digits > std::numeric_limits<int>::digits) {
         if (value > static_cast<Value>(std::numeric_limits<int>::max()))
-            throw std::out_of_range("scale exceeds int range");
+            throw std::out_of_range("LPy directive exceeds int range");
         if constexpr (std::is_signed_v<Value>) {
             if (value < static_cast<Value>(std::numeric_limits<int>::min()))
-                throw std::out_of_range("scale exceeds int range");
+                throw std::out_of_range("LPy directive exceeds int range");
         }
     }
     return static_cast<int>(value);
@@ -344,11 +353,10 @@ struct Producer {
     for (std::size_t index = 0; index < model.moduleLines.size(); ++index) {
         const auto& line = model.moduleLines[index];
         if (!line.metadata.scale) continue;
-        output << "LPY_EXPORT int " << scaleSymbol(index) << "(int* scale) noexcept {\n"
-               << "    try { *scale = lpy_scale_value(\n";
-        writeBlock(output, {line.source.line, *line.metadata.scale});
-        output << "); return 0; } catch (...) { return -1; }\n}\n";
+        writeIntegerDirective(output, scaleSymbol(index), {line.source.line, *line.metadata.scale});
     }
+    for (std::size_t index = 0; index < model.groups.size(); ++index)
+        writeIntegerDirective(output, groupSymbol(index), model.groups[index]);
     for (std::size_t index = 0; index < model.constraints.size(); ++index) {
         const auto& constraint = model.constraints[index];
         output << "LPY_EXPORT int " << constraintSymbol(index) << "(const CaptureView* argument) noexcept {\n"
@@ -488,12 +496,12 @@ public:
         return result != 0;
     }
 
-    int scale(std::size_t index, std::size_t line)
+    int directiveInteger(const std::string& symbol, std::size_t line, std::string_view directive)
     {
-        using ReadScale = int (*)(int*) noexcept;
+        using ReadInteger = int (*)(int*) noexcept;
         int value;
-        if (resolve<ReadScale>(scaleSymbol(index))(&value) != 0)
-            throw std::runtime_error("line " + std::to_string(line) + ": invalid C++ scale value");
+        if (resolve<ReadInteger>(symbol)(&value) != 0)
+            throw std::runtime_error("line " + std::to_string(line) + ": invalid C++ " + std::string(directive) + " value");
         return value;
     }
 
@@ -771,7 +779,9 @@ void Lsystem::read(const std::string& filename)
         for (std::size_t index = 0; index < source.moduleLines.size(); ++index) {
             resolveFilters(index);
             const auto& line = source.moduleLines[index];
-            const auto scale = line.metadata.scale ? compiled->scale(index, line.source.line) : core::ModuleClass::DEFAULT_SCALE;
+            const auto scale = line.metadata.scale
+                ? compiled->directiveInteger(scaleSymbol(index), line.source.line, "scale")
+                : core::ModuleClass::DEFAULT_SCALE;
             core::ModuleClassList bases;
             for (const auto& name : line.metadata.bases) {
                 auto base = bindings->findClass(name);
@@ -830,8 +840,18 @@ void Lsystem::read(const std::string& filename)
         loaded.setFilename(filename);
         loaded.setAxiom(axiom);
         loaded.setDerivationLength(source.iterations);
+        std::vector<std::size_t> groups;
+        groups.reserve(source.groups.size());
+        for (std::size_t index = 0; index < source.groups.size(); ++index) {
+            const auto line = source.groups[index].firstLine;
+            const auto group = compiled->directiveInteger(groupSymbol(index), line, "group");
+            if (group < 0)
+                throw std::runtime_error("line " + std::to_string(line) + ": Invalid value for group : " + std::to_string(group));
+            groups.push_back(static_cast<std::size_t>(group));
+        }
         for (std::size_t index = 0; index < source.rules.size(); ++index) {
             const auto& rule = source.rules[index];
+            const auto group = rule.group ? groups.at(*rule.group) : 0;
             const auto& patterns = rule.patterns;
             LsysRule::Patterns nativePatterns{
                 lower(patterns.predecessor), lower(patterns.left), lower(patterns.newLeft),
@@ -851,9 +871,9 @@ void Lsystem::read(const std::string& filename)
                     if (applied < 0) throw std::runtime_error(location + ": exception in C++ rule body");
                     if (!applied) return std::nullopt;
                     return std::move(output.modules);
-                }, index);
+                }, loaded.nbProductionRules(group), group);
             if (rule.filter) nativeRule.consider(filters.at(*rule.filter));
-            loaded.addProductionRule(std::move(nativeRule));
+            loaded.addProductionRule(std::move(nativeRule), group);
         }
         LsysContext::LoadedAttributes attributes;
         for (const auto& [type, staged] : metadata) {

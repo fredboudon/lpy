@@ -27,8 +27,6 @@ bool isPythonDirective(Directive kind, Directive section)
     case Directive::Decomposition:
     case Directive::Interpretation:
     case Directive::Homomorphism:
-    case Directive::Group:
-    case Directive::EndGroup:
         return inRules;
     case Directive::MaximumDepth:
         return inRules && section != Directive::Production;
@@ -305,7 +303,7 @@ RuleNode Parser::rule(std::size_t start, std::size_t line, HostSyntax host) cons
     return {{start, end, line}, head, rulePatterns(head),
             {start + header.body, end, line}, header.kind, header.isStatic,
             extent.newlines, std::move(extent.unindentedBlankLines),
-            code({bodyStart, end, bodyLine}, host, CodeScope::Rule), {}};
+            code({bodyStart, end, bodyLine}, host, CodeScope::Rule), {}, {}};
 }
 
 SyntaxTree Parser::parse(ParseOptions options) const
@@ -320,6 +318,8 @@ SyntaxTree Parser::parse(ParseOptions options) const
     Directive section = Directive::None;
     std::optional<std::size_t> activeFilter;
     std::size_t filterCount = 0;
+    std::optional<std::size_t> activeGroup;
+    std::size_t groupCount = 0;
     std::size_t hostDelimiters = 0;
     std::size_t operandEnd = 0;
     bool continued = false;
@@ -349,6 +349,21 @@ SyntaxTree Parser::parse(ParseOptions options) const
                 tree.nodes.emplace_back(FilterNode{span, method, {begin, begin + modules.size(), line}});
                 activeFilter = modules.empty() ? std::nullopt : std::optional{filterCount};
                 ++filterCount;
+            } else if (inRules && token.kind == Directive::Group) {
+                // The final colon is outside the host expression, which can itself contain colons.
+                const auto separator = !value.empty() && value.back() == ':' ? value.size() - 1
+                                     : indented ? value.find(':') : std::string_view::npos;
+                if (separator == std::string_view::npos || separator == 0)
+                    throw ParseError("Cannot find value and ':' after group", line);
+                const auto expressionEnd = static_cast<std::size_t>(value.data() - program.data()) + separator;
+                const auto expression = trim(source_.substr(start + token.length, expressionEnd - start - token.length));
+                const auto begin = static_cast<std::size_t>(expression.data() - source_.data());
+                tree.nodes.emplace_back(GroupNode{span, {begin, begin + expression.size(), line}});
+                activeGroup = groupCount++;
+            } else if (inRules && token.kind == Directive::EndGroup &&
+                       (indented || value.empty() || value == ":")) {
+                tree.nodes.emplace_back(EndGroupNode{span});
+                activeGroup.reset();
             } else if (!inRules && token.kind == Directive::Module &&
                 (visible.size() == token.length || isIndented(tail))) {
                 const auto& moduleParser = indented ? unmasked : main;
@@ -366,9 +381,7 @@ SyntaxTree Parser::parse(ParseOptions options) const
                 const auto separator = beforeComment.find(':');
                 const bool hasColon = separator != std::string_view::npos;
                 bool block = false;
-                if (token.kind == Directive::Group) {
-                    if (hasColon) argumentEnd = argument + separator;
-                } else if (hasColon && token.kind != Directive::Undeclare && token.kind != Directive::LpyImport) {
+                if (hasColon && token.kind != Directive::Undeclare && token.kind != Directive::LpyImport) {
                     argument += separator + 1;
                 }
                 if (token.kind == Directive::Axiom && hasColon) {
@@ -421,6 +434,7 @@ SyntaxTree Parser::parse(ParseOptions options) const
                 if (isIndented(visible)) throw std::runtime_error("unexpected indentation before rule");
                 auto node = main.rule(start, line, options.host);
                 node.filter = activeFilter;
+                node.group = activeGroup;
                 start = node.source.end;
                 line += node.newlines;
                 tree.nodes.emplace_back(std::move(node));

@@ -64,6 +64,15 @@ struct FilterNode {
     SourceSpan modules;
 };
 
+struct GroupNode {
+    SourceSpan source;
+    SourceSpan expression;
+};
+
+struct EndGroupNode {
+    SourceSpan source;
+};
+
 struct RulePatternSpans {
     SourceSpan predecessor;
     std::optional<SourceSpan> left;
@@ -84,13 +93,16 @@ struct RuleNode {
     CodeBody code;
     // Index in the sequence of filter directives, including empty directives.
     std::optional<std::size_t> filter;
+    // Index in the sequence of group declarations. No index denotes group zero.
+    std::optional<std::size_t> group;
 };
 
 struct InitialisationNode {
     SourceSpan source;
 };
 
-using SyntaxNode = std::variant<HostCodeNode, DirectiveNode, ModuleNode, FilterNode, RuleNode, InitialisationNode>;
+using SyntaxNode = std::variant<HostCodeNode, DirectiveNode, ModuleNode, FilterNode,
+                                GroupNode, EndGroupNode, RuleNode, InitialisationNode>;
 
 struct SyntaxTree {
     std::vector<SyntaxNode> nodes;

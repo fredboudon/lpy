@@ -654,7 +654,7 @@ Lsystem::set( const std::string&   _rules , std::string * pycode,
   int decomposition_max_depth_lineno = 0;
   int homomorphism_max_depth_lineno = 0;
   int mode = -1;
-  int group = 0;
+  std::vector<std::size_t> groups;
   std::vector<ConsiderFilterPtr> filters;
   const auto emitExpression = [&](const std::string& generated, std::string_view original) {
       code += generated;
@@ -704,10 +704,18 @@ Lsystem::set( const std::string&   _rules , std::string * pycode,
           filters.push_back(modules.empty() ? ConsiderFilterPtr{}
               : ConsiderFilterPtr(new ConsiderFilter(std::string(modules), filter->method)));
           appendPythonComment(code, original);
+      } else if (const auto* declaration = std::get_if<syntax::GroupNode>(&entry)) {
+          const auto group = __context.readInt(std::string(declaration->expression.text(rules)));
+          if (group < 0) LsysError("Invalid value for group : " + std::to_string(group) + '.', filename, lineno);
+          groups.push_back(static_cast<std::size_t>(group));
+          appendPythonComment(code, original);
+      } else if (std::holds_alternative<syntax::EndGroupNode>(entry)) {
+          appendPythonComment(code, original);
       } else if (const auto* rule = std::get_if<syntax::RuleNode>(&entry)) {
           for (const auto offset : rule->unindentedBlankLines)
               LsysWarning("IndentationWarning: missing indent.", filename, lineno + offset);
           const auto filter = rule->filter ? filters.at(*rule->filter) : ConsiderFilterPtr{};
+          const auto group = rule->group ? groups.at(*rule->group) : 0;
           auto& compiled = __addRule(rules, mode, group, lineno, filter, rule);
           code += compiled.getCoreCode(*rule, rules);
           addedcode += compiled.getCallerCode();
@@ -750,17 +758,6 @@ Lsystem::set( const std::string&   _rules , std::string * pycode,
               if (!directive.hasColon) LsysParserWarning("Colon missing.");
               mode = directive.kind == syntax::Directive::Production ? 0
                    : directive.kind == syntax::Directive::Decomposition ? 1 : 2;
-              appendPythonComment(code, original);
-              break;
-          case syntax::Directive::Group:
-              if (!directive.hasColon || syntax::trim(argument).empty())
-                  LsysParserSyntaxError("Cannot find value and ':' after group");
-              group = __context.readInt(std::string(argument));
-              if (group < 0) LsysError("Invalid value for group : " + std::to_string(group) + '.', filename, lineno);
-              appendPythonComment(code, original);
-              break;
-          case syntax::Directive::EndGroup:
-              group = 0;
               appendPythonComment(code, original);
               break;
           case syntax::Directive::EndLsystem:
