@@ -193,6 +193,8 @@ SourcePattern lowerCppPattern(const syntax::PatternNode& node, Text source, Sour
         } else if (const auto* capture = std::get_if<syntax::ModuleCaptureNode>(&term.expression)) {
             module.arguments.push_back(lowerCppCapture(capture->variable, source, model, true));
             module.arguments.emplace_back(SourceModuleClass{std::string(capture->target.text(source))});
+        } else if (const auto* iterator = std::get_if<syntax::IteratorCaptureNode>(&term.expression)) {
+            module.arguments.push_back(lowerCppCapture(iterator->variable, source, model, true));
         } else {
             const bool wildcard = patternKind(module.name, model) == core::ModuleKind::Star;
             for (const auto& argument : term.arguments) {
@@ -237,6 +239,7 @@ void collectCaptures(const SourcePattern& pattern, std::vector<SourceCapture>& c
                 throw std::runtime_error("invalid or duplicate capture name '" + name + "'");
             const bool moduleName = kind == core::ModuleKind::Star && &argument == &module.arguments.front();
             captures.push_back({name, structured || moduleName || kind == core::ModuleKind::ModuleCapture ||
+                                      kind == core::ModuleKind::IteratorCapture ||
                                       variable.isArgs() || variable.isKwds()});
         }
     }

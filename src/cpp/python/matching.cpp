@@ -88,11 +88,8 @@ struct PythonMatching : ArgsCollector {
     static bp::object module_value(Iterator it, Iterator begin, Iterator end, const Filter& filter) {
         return bp::object(NodeModule(it, begin, end, filter));
     }
-    static void capture_iterator(const PatternModule& pattern, Iterator it, Iterator, Iterator end, Arguments& captures) {
-        if (pattern.empty()) LsysWarning("?I should have at least one argument to hold iterator");
-        if (pattern.size() > 1) LsysWarning("?I have too much arguments. Shoud be only one");
-        append_arg(captures, bp::object(PyAxialTreeIterator(it, end)));
-        if (pattern.size() > 1) append_n_arg(captures, pattern.size() - 1, missing_value());
+    static bp::object iterator_value(Iterator it, Iterator, Iterator end) {
+        return bp::object(PyAxialTreeIterator(it, end));
     }
 };
 

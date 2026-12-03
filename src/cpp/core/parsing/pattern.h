@@ -45,7 +45,12 @@ struct ModuleCaptureNode {
     SourceSpan target;
 };
 
-using PatternExpression = std::variant<std::monostate, AlternativeNode, RepetitionNode, ModuleCaptureNode>;
+struct IteratorCaptureNode {
+    CaptureNode variable;
+};
+
+using PatternExpression = std::variant<std::monostate, AlternativeNode, RepetitionNode,
+                                       ModuleCaptureNode, IteratorCaptureNode>;
 
 using PatternArgumentNode = std::variant<CaptureNode, FixedValueNode>;
 

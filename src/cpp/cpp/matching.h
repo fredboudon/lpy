@@ -15,6 +15,7 @@ using ModuleString = std::deque<MatchModule>;
 
 struct IteratorCapture {
     std::size_t position;
+    std::shared_ptr<const ModuleString> remaining;
 };
 
 struct MatchValue {
@@ -105,9 +106,9 @@ struct NativeMatching {
     static MatchValue module_value(Iterator it, Iterator, Iterator, Filter) {
         return {*it};
     }
-    static void capture_iterator(const PatternModule& pattern, Iterator it, Iterator begin, Iterator, Arguments& captures) {
-        captures.push_back({IteratorCapture{static_cast<std::size_t>(std::distance(begin, it))}});
-        if (pattern.size() > 1) append_n_arg(captures, pattern.size() - 1, missing_value());
+    static MatchValue iterator_value(Iterator it, Iterator begin, Iterator end) {
+        return {IteratorCapture{static_cast<std::size_t>(std::distance(begin, it)),
+                                std::make_shared<ModuleString>(it, end)}};
     }
 
     static void append_arg(Arguments& captures, const MatchValue& value) { captures.push_back(value); }

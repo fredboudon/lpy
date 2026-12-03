@@ -199,4 +199,17 @@ if InLeftContext(A(left), captured) and InRightContext(B(right)):
     assert(inserted.modules.at(0).insertion->expression.text(insertion) == "value");
     assert(!inserted.modules.at(1).insertion);
     assert(inserted.modules.at(2).insertion->expression.text(insertion) == "items[0]");
+
+    const std::string iteratorPattern = "?I(cursor) A(value)";
+    const syntax::PatternParser iteratorParser(iteratorPattern, iteratorPattern, {},
+        [&](syntax::SourceSpan name) { return syntax::ModuleName{iteratorPattern[name.begin] == '?' ? 2u : 1u}; },
+        [&](syntax::SourceSpan name) {
+            return iteratorPattern[name.begin] == '?' ? LPY(core::ModuleKind)::IteratorCapture
+                                                      : LPY(core::ModuleKind)::Symbol;
+        });
+    const auto iterator = iteratorParser.parse({0, iteratorPattern.size(), 12});
+    const auto& cursor = std::get<syntax::IteratorCaptureNode>(iterator.terms.at(0).expression);
+    assert(cursor.variable.name.text(iteratorPattern) == "cursor" && cursor.variable.name.line == 12);
+    assert(iterator.terms.at(0).arguments.empty());
+    assert(iterator.terms.at(1).module.name.text(iteratorPattern) == "A");
 }

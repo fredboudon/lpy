@@ -328,6 +328,17 @@ static syntax::PatternParser pythonPatternParser(const std::string& source, int 
 
 static PatternString lowerPythonPattern(const syntax::PatternNode& node, std::string_view source, int lineno);
 
+static LsysVar lowerPythonCapture(const syntax::CaptureNode& capture, std::string_view source, int lineno)
+{
+    LsysVar variable(std::string(capture.name.text(source)));
+    if (capture.constraint) {
+        const auto condition = capture.constraint->expression;
+        variable.setCondition(std::string(condition.text(source)),
+                              lineno < 0 ? -1 : static_cast<int>(condition.line));
+    }
+    return variable;
+}
+
 static void lowerPythonPatternExpression(PatternModule& module, const syntax::PatternExpression& expression,
                                          std::string_view source, int lineno)
 {
@@ -340,15 +351,11 @@ static void lowerPythonPatternExpression(PatternModule& module, const syntax::Pa
             if (bound) module.append(LsysVar(LsysContext::currentContext()->evaluate(std::string(bound->text(source)))));
         }
     } else if (const auto* capture = std::get_if<syntax::ModuleCaptureNode>(&expression)) {
-        LsysVar variable(std::string(capture->variable.name.text(source)));
-        if (capture->variable.constraint) {
-            const auto condition = capture->variable.constraint->expression;
-            variable.setCondition(std::string(condition.text(source)),
-                                  lineno < 0 ? -1 : static_cast<int>(condition.line));
-        }
-        module.append(variable);
+        module.append(lowerPythonCapture(capture->variable, source, lineno));
         const auto target = ModuleClassTable::get().getClass(std::string(capture->target.text(source)));
         module.append(LsysVar(boost::python::object(target)));
+    } else if (const auto* iterator = std::get_if<syntax::IteratorCaptureNode>(&expression)) {
+        module.append(lowerPythonCapture(iterator->variable, source, lineno));
     }
 }
 
@@ -367,13 +374,7 @@ static void lowerPythonPatternArguments(PatternModule& module,
                   capture->kind == syntax::CaptureKind::KeywordPack) && method == MatchingEngine::eMSimple))
                 LsysError(name + " is invalid", "", line);
 
-            LsysVar variable(name);
-            if (capture->constraint) {
-                const auto expression = capture->constraint->expression;
-                variable.setCondition(std::string(expression.text(source)),
-                                      lineno < 0 ? -1 : static_cast<int>(expression.line));
-            }
-            module.append(variable);
+            module.append(lowerPythonCapture(*capture, source, lineno));
         } else {
             const auto expression = std::get<syntax::FixedValueNode>(argument).expression;
             const auto value = std::string(expression.text(source));

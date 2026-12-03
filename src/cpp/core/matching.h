@@ -202,6 +202,17 @@ private:
         return true;
     }
 
+    static bool capture_iterator(const PatternModule& pattern, Iterator it, Iterator begin, Iterator end,
+                                 Arguments& captures) {
+        if (pattern.empty()) return true;
+        const auto value = Backend::iterator_value(it, begin, end);
+        const auto& variable = pattern.getAt(0);
+        if (Backend::has_condition(variable) && !Backend::is_compatible(variable, value)) return false;
+        if (variable.isNamed()) Backend::append_arg(captures, value);
+        if (pattern.size() > 1) Backend::append_n_arg(captures, pattern.size() - 1, Backend::missing_value());
+        return true;
+    }
+
     template<bool Reverse, class TryMatch>
     static bool match_subpatterns(const PatternModule& pattern, TryMatch tryMatch, Arguments& captures) {
         Arguments matched;
@@ -306,6 +317,10 @@ private:
             Arguments lp;
             for (PIterator it2 = pattern_begin; it2 != pattern_end; ++it2){
                 Arguments lmp;
+                if (it2->isGetIterator()) {
+                    if (!capture_iterator(*it2, it, string_beg, string_end, lp)) return false;
+                    continue;
+                }
                 if (it2->isRE()) {
                     if (!RegExpMatcher<MType>::match(it, string_beg, string_end, it2, pit, it, filter, lp, iteratormap))
                         return false;
@@ -347,9 +362,12 @@ private:
                 if (d == 0) return true;
                 Arguments lp;
                 while (it2 != pattern_rend && it2->isNone()) ++it2;
-                while (it2 != pattern_rend && it2->isRE()){
+                while (it2 != pattern_rend && (it2->isRE() || it2->isGetIterator())){
                     Arguments lmp;
-                    if(!RegExpMatcher<MType>::reverse_match(it,string_begin,string_end,it2,it,filter,lmp,iteratormap))
+                    if (it2->isGetIterator()) {
+                        if (!capture_iterator(*it2, it, string_begin, string_end, lmp)) return false;
+                    }
+                    else if(!RegExpMatcher<MType>::reverse_match(it,string_begin,string_end,it2,it,filter,lmp,iteratormap))
                         return false;
                     Backend::prepend_args(lp,lmp);
                     ++it2;
@@ -362,7 +380,13 @@ private:
             }
 
             for (PIterator it2 = pattern_rbegin; it2 != pattern_rend; ){
-                if( it2->isRE() ) {
+                if (it2->isGetIterator()) {
+                    Arguments lmp;
+                    if (!capture_iterator(*it2, it, string_begin, string_end, lmp)) return false;
+                    Backend::prepend_args(lp, lmp);
+                    ++it2;
+                }
+                else if( it2->isRE() ) {
                     if(!RegExpMatcher<MType>::reverse_match(it,string_begin,string_end,it2,it,filter,lp,iteratormap))return false;
                     ++it2;
                 }
@@ -375,7 +399,6 @@ private:
                     ++it2;
                     if (it2 != pattern_rend){
                         it = Previous::next(it,it2,string_begin,string_end,filter,iteratormap);
-                        if (it == string_end) return false;
                     }
                     else
 
@@ -408,9 +431,12 @@ private:
                 if (d == 0) return true;
                 Arguments lp;
                 while (it2 != pattern_rend && it2->isNone()) ++it2;
-                while (it2 != pattern_rend && it2->isRE()){
+                while (it2 != pattern_rend && (it2->isRE() || it2->isGetIterator())){
                     Arguments lmp;
-                    if(!RegExpMatcher<MType>::reverse_match(it,string_begin,string_end,it2,it,filter,lmp,iteratormap))
+                    if (it2->isGetIterator()) {
+                        if (!capture_iterator(*it2, string_end, string_begin, string_end, lmp)) return false;
+                    }
+                    else if(!RegExpMatcher<MType>::reverse_match(it,string_begin,string_end,it2,it,filter,lmp,iteratormap))
                         return false;
                     Backend::prepend_args(lp,lmp);
                     ++it2;
@@ -423,25 +449,40 @@ private:
             }
 
             Arguments lp;
+            auto nextPosition = it;
+            bool positioned = false;
 
             for (PIterator it2 = pattern_rbegin; it2 != pattern_rend; ){
                 if( it2->isRE() ) {
+                    positioned = false;
                     if(!RegExpMatcher<MType>::reverse_match(it,string_begin,string_end,it2,it,filter,lp, iteratormap))return false;
                     ++it2;
                 }
                 else {
-                    if (it2->isLeftBracket()) it = Previous::next(it,it2,string_begin,string_end, filter,iteratormap);
-                    else {
-                        it = Father::next(it,it2,string_begin,string_end, filter,iteratormap);
+                    if (!positioned) {
+                        // Use the next consuming pattern's traversal for an iterator assertion.
+                        auto target = it2;
+                        while (target != pattern_rend && target->isGetIterator()) ++target;
+                        if (target == pattern_rend) target = it2;
+                        nextPosition = target->isLeftBracket()
+                            ? Previous::next(it, target, string_begin, string_end, filter, iteratormap)
+                            : Father::next(it, target, string_begin, string_end, filter, iteratormap);
+                    }
+                    if (it2->isGetIterator()) {
+                        Arguments lmp;
+                        if (!capture_iterator(*it2, nextPosition, string_begin, string_end, lmp)) return false;
+                        Backend::prepend_args(lp, lmp);
+                        positioned = true;
+                        ++it2;
+                        continue;
                     }
 
+                    it = nextPosition;
+                    positioned = false;
                     if (it == string_end) return false;
 
                     Arguments lmp;
                     if(it2->isGetModule()){ if(!process_get_module(it2,it,string_begin,string_end,lmp, filter)) return false;  }
-                    else if(it2->isGetIterator()){
-                        Backend::capture_iterator(*it2,it,string_begin,string_end,lmp);
-                    }
                     else if(!module_match(*it,*it2,lmp)) return false;
                     Backend::prepend_args(lp,lmp);
                     ++it2;
@@ -479,11 +520,14 @@ private:
                 if (d == 0) return true;
                 if (d == 1 && pattern_begin->isNone()) return true;
                 Arguments lp;
-                while (it2 != pattern_end && it2->isRE()){
+                while (it2 != pattern_end && (it2->isRE() || it2->isGetIterator())){
                     Arguments lmp;
-                    if(!RegExpMatcher<MType>::match(string_end,string_beg,string_end,it2,_last_matched,it,filter,lmp,iteratormap))
+                    if (it2->isGetIterator()) {
+                        if (!capture_iterator(*it2, it, string_beg, string_end, lmp)) return false;
+                    }
+                    else if(!RegExpMatcher<MType>::match(string_end,string_beg,string_end,it2,_last_matched,it,filter,lmp,iteratormap))
                         return false;
-                    Backend::prepend_args(lp,lmp);
+                    Backend::append_args(lp,lmp);
                     ++it2;
                 }
                 if (it2 != pattern_end) return false;
@@ -493,11 +537,16 @@ private:
 
             Arguments lparams;
 
+            const auto nextPattern = [&](PIterator current) {
+                auto target = current;
+                while (target != pattern_end && target->isGetIterator()) ++target;
+                return target == pattern_end ? current : target;
+            };
             if (it == _last_matched) {
-                it = NextElement::next(it,it2,string_end, filter,iteratormap);
+                it = NextElement::next(it,nextPattern(it2),string_end, filter,iteratormap);
             }
             else {
-                it = NextElement::initial_next(it, it2, _last_matched, string_end, filter, iteratormap);
+                it = NextElement::initial_next(it, nextPattern(it2), _last_matched, string_end, filter, iteratormap);
             }
             std::stack<Iterator> bracketstack;
             bool nextpattern = true;
@@ -513,7 +562,7 @@ private:
                     else return false;
                 }
                 else if(it2->isGetIterator()){
-                    Backend::capture_iterator(*it2,it,string_beg,string_end,lparams);
+                    if (!capture_iterator(*it2, it, string_beg, string_end, lparams)) return false;
                     nextsrc = false;
                 }
                 else if(it2->isNone()){
@@ -577,11 +626,11 @@ private:
                 if (nextsrc) {
                     _last_matched = it;
                     if(it != string_end && it2 != pattern_end)
-                        it = NextElement::next(it, it2, string_end, filter, iteratormap);
+                        it = NextElement::next(it, nextPattern(it2), string_end, filter, iteratormap);
                 }
             }
-            if(it2 != pattern_end && it2->isGetIterator()){
-                Backend::capture_iterator(*it2,it,string_beg,string_end,lparams);
+            while (it2 != pattern_end && it2->isGetIterator()) {
+                if (!capture_iterator(*it2, it, string_beg, string_end, lparams)) return false;
                 ++it2;
             }
             if(it2 == pattern_end){

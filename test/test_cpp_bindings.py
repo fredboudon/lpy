@@ -1097,3 +1097,93 @@ def test_malformed_module_capture_requires_a_named_variable(tmp_path, loader, su
     model.write_text("Axiom: A\nproduction:\n$A(42):\n    produce B\nendlsystem\n")
     with pytest.raises((ValueError, RuntimeError, SyntaxError), match="Expected a named module capture"):
         loader(str(model))
+
+
+@pytest.mark.parametrize(
+    "loader, suffix, body",
+    [
+        (lpy.Lsystem, ".lpy", """\
+    before = cursor.current()[0]
+    first = next(cursor)[0]
+    second = next(cursor)[0]
+    produce D(before, first, second, n)
+"""),
+        (LsystemCpp, ".lcpp", """\
+    if (cursor.position() != 1) return;
+    const double before = cursor.current().args[0];
+    const double first = cursor.next().args[0];
+    const double second = cursor.next().args[0];
+    if (cursor.position() != 2) return;
+    produce D(before, first, second, n);
+"""),
+    ],
+)
+def test_iterator_capture_in_right_context_does_not_consume_a_module(tmp_path, loader, suffix, body):
+    model = tmp_path / ("iterator-right" + suffix)
+    model.write_text("Axiom: A(1)B(2)C(3)\nproduction:\nA(value) > ?I(cursor) B(n):\n" + body + "endlsystem\n")
+    result = loader(str(model)).derive()
+    assert [(module.name, module.args) for module in result] == [
+        ("D", [2, 2, 3, 2]), ("B", [2]), ("C", [3]),
+    ]
+
+
+@pytest.mark.parametrize("backward", [False, True])
+@pytest.mark.parametrize(
+    "loader, suffix, expression",
+    [
+        (lpy.Lsystem, ".lpy", "first.current()[0] + last.current()[0]"),
+        (LsystemCpp, ".lcpp", "first.current().args[0] + last.current().args[0]"),
+    ],
+)
+def test_iterator_capture_at_predecessor_boundaries(tmp_path, loader, suffix, expression, backward):
+    model = tmp_path / ("iterator-predecessor" + suffix)
+    model.write_text(
+        f"Axiom: C(3)A(1)B(2)\nproduction:\n?I(first) A(value) ?I(last):\n"
+        f"    produce D({expression})\nendlsystem\n"
+    )
+    system = loader(str(model))
+    if backward:
+        system.context().backward()
+    result = system.derive()
+    assert [(module.name, module.args) for module in result] == [
+        ("C", [3]), ("D", [4 if backward else 3]), ("B", [2]),
+    ]
+
+
+@pytest.mark.parametrize(
+    "loader, suffix, body",
+    [
+        (lpy.Lsystem, ".lpy", "    if list(cursor) == []:\n        produce B\n"),
+        (LsystemCpp, ".lcpp", "    if (cursor.at_end() && cursor.position() == 1) {\n        produce B;\n    }\n"),
+    ],
+)
+def test_iterator_capture_at_end(tmp_path, loader, suffix, body):
+    model = tmp_path / ("iterator-end" + suffix)
+    model.write_text("Axiom: A\nproduction:\nA > ?I(cursor):\n" + body + "endlsystem\n")
+    result = loader(str(model)).derive()
+    assert [module.name for module in result] == ["B"]
+
+
+@pytest.mark.parametrize(
+    "loader, suffix, expression",
+    [
+        (lpy.Lsystem, ".lpy", "cursor.current()[0]"),
+        (LsystemCpp, ".lcpp", "cursor.current().args[0]"),
+    ],
+)
+def test_iterator_capture_in_left_context_does_not_consume_a_module(tmp_path, loader, suffix, expression):
+    model = tmp_path / ("iterator-left" + suffix)
+    model.write_text(
+        f"Axiom: A(2)B(3)\nproduction:\nA(n) ?I(cursor) < B(value):\n"
+        f"    produce C(n, {expression}, value)\nendlsystem\n"
+    )
+    result = loader(str(model)).derive()
+    assert [(module.name, module.args) for module in result] == [("A", [2]), ("C", [2, 2, 3])]
+
+
+@pytest.mark.parametrize("loader, suffix", [(lpy.Lsystem, ".lpy"), (LsystemCpp, ".lcpp")])
+def test_iterator_capture_requires_one_named_variable(tmp_path, loader, suffix):
+    model = tmp_path / ("invalid-iterator" + suffix)
+    model.write_text("Axiom: AB\nproduction:\nA > ?I(first, second):\n    produce C\nendlsystem\n")
+    with pytest.raises((ValueError, RuntimeError, SyntaxError), match=r"Expected '\?I\(variable\)'"):
+        loader(str(model))

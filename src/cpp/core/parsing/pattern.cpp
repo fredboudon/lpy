@@ -85,6 +85,15 @@ PatternExpression PatternParser::expression(ModuleKind kind, const LstringArgume
         return RepetitionNode{parse(args.front(), options),
                               args.size() > 1 ? std::optional{args[1]} : std::nullopt,
                               args.size() > 2 ? std::optional{args[2]} : std::nullopt};
+    case ModuleKind::IteratorCapture: {
+        if (arguments.hasEmptyArgument || args.size() != 1)
+            throw ParseError("Expected '?I(variable)' in pattern", line, true);
+        const auto argument = parsePatternArgument(layout_, args.front(), {false, arguments_.implicitConstraint});
+        const auto* capture = std::get_if<CaptureNode>(&argument);
+        if (!capture || capture->kind != CaptureKind::Named)
+            throw ParseError("Expected a named iterator capture in '?I'", args.front().line, true);
+        return IteratorCaptureNode{*capture};
+    }
     default:
         return {};
     }

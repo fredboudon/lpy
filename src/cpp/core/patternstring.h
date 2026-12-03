@@ -45,13 +45,15 @@ public:
     }
 
     std::vector<std::size_t> getFirstClassId() const {
-        if (this->empty()) return {};
-        return this->begin()->getFirstClassId();
+        for (auto it = this->begin(); it != this->end(); ++it)
+            if (!it->isGetIterator()) return it->getFirstClassId();
+        return {};
     }
 
     std::vector<std::size_t> getLastClassId() const {
-        if (this->empty()) return {};
-        return this->rbegin()->getLastClassId();
+        for (auto it = this->rbegin(); it != this->rend(); ++it)
+            if (!it->isGetIterator()) return it->getLastClassId();
+        return {};
     }
 
     std::string str() const {

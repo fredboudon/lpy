@@ -81,7 +81,7 @@ struct LpyModule {
 using LpyString = std::vector<LpyModule>;
 using LpyCaptures = std::map<std::string, double>;
 
-enum class CaptureKind { Missing, Number, List, Keywords, Text, Module };
+enum class CaptureKind { Missing, Number, List, Keywords, Text, Module, Iterator };
 
 struct CaptureView {
     CaptureKind kind = CaptureKind::Missing;
@@ -92,9 +92,56 @@ struct CaptureView {
     std::size_t textSize = 0;
     const char* key = nullptr;
     std::size_t keySize = 0;
-    const void* module = nullptr;
-    const void* (*copyModule)(const void*) noexcept = nullptr;
-    void (*deleteModule)(const void*) noexcept = nullptr;
+    const void* payload = nullptr;
+    const void* (*copyPayload)(const void*) noexcept = nullptr;
+    void (*deletePayload)(const void*) noexcept = nullptr;
+    double (*numberAt)(const void*, std::size_t) noexcept = nullptr;
+    std::size_t position = 0;
+    bool (*readIterator)(const void*, std::size_t, CaptureView*) noexcept = nullptr;
+};
+
+std::shared_ptr<const void> ownCapture(CaptureView view) {
+    std::shared_ptr<const void> snapshot(view.copyPayload(view.payload), view.deletePayload);
+    if (!snapshot) throw std::bad_alloc();
+    return snapshot;
+}
+
+LpyModule capturedModule(CaptureView view) {
+    LpyModule module{std::string(view.text, view.textSize), {}, ownCapture(view)};
+    module.args.reserve(view.count);
+    for (std::size_t i = 0; i < view.count; ++i) module.args.push_back(view.numberAt(view.payload, i));
+    return module;
+}
+
+class LpyIterator {
+public:
+    explicit LpyIterator(CaptureView view)
+        : snapshot_(ownCapture(view)), read_(view.readIterator), start_(view.position), count_(view.count) {}
+
+    std::size_t position() const { return start_ + offset_; }
+    std::size_t size() const { return count_ - offset_; }
+    bool at_end() const { return offset_ == count_; }
+
+    LpyModule current() const {
+        CaptureView view;
+        if (at_end() || !read_(snapshot_.get(), offset_, &view))
+            throw std::out_of_range("End of captured LPy iterator");
+        return capturedModule(view);
+    }
+
+    LpyModule next() {
+        if (started_ && !at_end()) ++offset_;
+        started_ = true;
+        return current();
+    }
+
+private:
+    std::shared_ptr<const void> snapshot_;
+    bool (*read_)(const void*, std::size_t, CaptureView*) noexcept;
+    std::size_t start_;
+    std::size_t count_;
+    std::size_t offset_ = 0;
+    bool started_ = false;
 };
 
 class LpyCapture {
@@ -120,15 +167,8 @@ public:
             break;
         }
         case CaptureKind::Text: value_ = std::string(view.text, view.textSize); break;
-        case CaptureKind::Module: {
-            std::shared_ptr<const void> captured(view.copyModule(view.module), view.deleteModule);
-            if (!captured) throw std::bad_alloc();
-            LpyModule module{std::string(view.text, view.textSize), {}, std::move(captured)};
-            module.args.reserve(view.count);
-            for (std::size_t i = 0; i < view.count; ++i) module.args.push_back(view.items[i].number);
-            value_ = std::move(module);
-            break;
-        }
+        case CaptureKind::Module: value_ = capturedModule(view); break;
+        case CaptureKind::Iterator: value_.emplace<LpyIterator>(view); break;
         case CaptureKind::Missing: break;
         }
     }
@@ -141,6 +181,7 @@ public:
     operator double() const { return value(); }
     std::size_t size() const {
         if (const auto* map = std::get_if<Keywords>(&value_)) return map->size();
+        if (const auto* iterator = std::get_if<LpyIterator>(&value_)) return iterator->size();
         return items().size();
     }
     bool empty() const { return size() == 0; }
@@ -151,9 +192,13 @@ public:
     const Keywords& keywords() const { return std::get<Keywords>(value_); }
     const std::string& text() const { return std::get<std::string>(value_); }
     const LpyModule& module() const { return std::get<LpyModule>(value_); }
+    std::size_t position() const { return std::get<LpyIterator>(value_).position(); }
+    bool at_end() const { return std::get<LpyIterator>(value_).at_end(); }
+    LpyModule current() const { return std::get<LpyIterator>(value_).current(); }
+    LpyModule next() { return std::get<LpyIterator>(value_).next(); }
 
 private:
-    std::variant<std::monostate, double, List, Keywords, std::string, LpyModule> value_;
+    std::variant<std::monostate, double, List, Keywords, std::string, LpyModule, LpyIterator> value_;
 };
 
 const LpyModule& lpy_reinsert(const LpyModule& module) { return module; }
@@ -345,7 +390,7 @@ struct Producer {
 using Emit = void (*)(void*, const char*, std::size_t, const double*, std::size_t, const void*) noexcept;
 
 // Keep this view in sync with the declaration emitted by writeSource.
-enum class CaptureKind { Missing, Number, List, Keywords, Text, Module };
+enum class CaptureKind { Missing, Number, List, Keywords, Text, Module, Iterator };
 
 struct CaptureView {
     CaptureKind kind = CaptureKind::Missing;
@@ -356,9 +401,12 @@ struct CaptureView {
     std::size_t textSize = 0;
     const char* key = nullptr;
     std::size_t keySize = 0;
-    const void* module = nullptr;
-    const void* (*copyModule)(const void*) noexcept = nullptr;
-    void (*deleteModule)(const void*) noexcept = nullptr;
+    const void* payload = nullptr;
+    const void* (*copyPayload)(const void*) noexcept = nullptr;
+    void (*deletePayload)(const void*) noexcept = nullptr;
+    double (*numberAt)(const void*, std::size_t) noexcept = nullptr;
+    std::size_t position = 0;
+    bool (*readIterator)(const void*, std::size_t, CaptureView*) noexcept = nullptr;
 };
 
 using Capture = bool (*)(void*, const char*, std::size_t, const CaptureView*) noexcept;
@@ -556,6 +604,35 @@ double projectedNumber(const PatternValue& value)
 
 using CaptureStorage = std::deque<std::vector<CaptureView>>;
 
+template<class Payload>
+const void* copyCapturePayload(const void* payload) noexcept
+{
+    try { return new Payload(*static_cast<const Payload*>(payload)); }
+    catch (...) { return nullptr; }
+}
+
+template<class Payload>
+void deleteCapturePayload(const void* payload) noexcept
+{
+    delete static_cast<const Payload*>(payload);
+}
+
+CaptureView moduleCaptureView(const MatchModule& module) noexcept
+{
+    CaptureView view;
+    view.kind = CaptureKind::Module;
+    view.count = module.size();
+    view.text = module.name().data();
+    view.textSize = module.name().size();
+    view.payload = &module;
+    view.copyPayload = copyCapturePayload<MatchModule>;
+    view.deletePayload = deleteCapturePayload<MatchModule>;
+    view.numberAt = [](const void* payload, std::size_t index) noexcept {
+        return projectedNumber(static_cast<const MatchModule*>(payload)->getAt(index));
+    };
+    return view;
+}
+
 CaptureView captureView(const MatchValue& argument, CaptureStorage& storage)
 {
     if (std::holds_alternative<std::monostate>(argument.value)) return {};
@@ -581,18 +658,22 @@ CaptureView captureView(const MatchValue& argument, CaptureStorage& storage)
             return {CaptureKind::Text, 0, nullptr, 0, text->data(), text->size()};
         if (const auto value = numericValue(*scalar)) return {CaptureKind::Number, *value};
     }
-    if (const auto* module = std::get_if<MatchModule>(&argument.value)) {
-        auto& items = storage.emplace_back();
-        items.reserve(module->size());
-        for (const auto& value : module->getParameterList())
-            items.push_back({CaptureKind::Number, projectedNumber(value)});
-        return {CaptureKind::Module, 0, items.data(), items.size(), module->name().data(), module->name().size(),
-                nullptr, 0, module,
-                [](const void* original) noexcept -> const void* {
-                    try { return new MatchModule(*static_cast<const MatchModule*>(original)); }
-                    catch (...) { return nullptr; }
-                },
-                [](const void* original) noexcept { delete static_cast<const MatchModule*>(original); }};
+    if (const auto* module = std::get_if<MatchModule>(&argument.value)) return moduleCaptureView(*module);
+    if (const auto* iterator = std::get_if<IteratorCapture>(&argument.value)) {
+        CaptureView view;
+        view.kind = CaptureKind::Iterator;
+        view.count = iterator->remaining->size();
+        view.payload = iterator;
+        view.copyPayload = copyCapturePayload<IteratorCapture>;
+        view.deletePayload = deleteCapturePayload<IteratorCapture>;
+        view.position = iterator->position;
+        view.readIterator = [](const void* payload, std::size_t index, CaptureView* item) noexcept {
+            const auto& remaining = *static_cast<const IteratorCapture*>(payload)->remaining;
+            if (index >= remaining.size()) return false;
+            *item = moduleCaptureView(remaining[index]);
+            return true;
+        };
+        return view;
     }
     throw std::invalid_argument("Unsupported capture value in a .lcpp rule");
 }
