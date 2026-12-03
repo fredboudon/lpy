@@ -29,6 +29,7 @@
  */
 
 #include "lsystem.h"
+#include "../core/lsystembuilder.h"
 #include "plot/interpretation.h"
 #include "plot/plot.h"
 #include "../core/tracker.h"
@@ -360,14 +361,21 @@ LsysRule& Lsystem::__addRule(const std::string& source, int type, size_t group, 
                             const ConsiderFilterPtr filter, const core::syntax::RuleNode* node)
 {
     const auto kind = type == eDecomposition ? eDecomposition : type == eInterpretation ? eInterpretation : eProduction;
-    const char prefix = kind == eDecomposition ? 'd' : kind == eInterpretation ? 'h' : 'p';
-    LsysRule rule(nbRules(kind, group), group, prefix, lineno);
+    core::LsystemBuilder<LsysRule, ConsiderFilterPtr> builder(*this);
+    return builder.addRule(kind, group, filter, [&](std::size_t id, std::size_t groupId, char prefix) {
+        return prepareRule(source, lineno, id, groupId, prefix, node);
+    });
+}
+
+LsysRule Lsystem::prepareRule(const std::string& source, int lineno, std::size_t id, std::size_t group,
+                             char prefix, const core::syntax::RuleNode* node)
+{
+    LsysRule rule(id, group, prefix, lineno);
     if (node) rule.setFromSyntax(*node, source);
     else rule.set(source);
-    rule.consider(filter);
-    if (kind == eInterpretation && !rule.isContextFree())
+    if (prefix == 'h' && !rule.isContextFree())
         LsysWarning("Interpretation rules should be context free. Contexts not supported for multiple iterations.");
-    return registerRule(std::move(rule), kind, group);
+    return rule;
 }
 
 void

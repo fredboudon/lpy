@@ -50,6 +50,8 @@ public:
 
   ~ConsiderFilter();
 
+  static ModuleClassList resolveModules(const std::string& modules);
+
   // isConsidered
   inline bool isConsidered(const std::string& module) const
   { return !isIgnored(module); }

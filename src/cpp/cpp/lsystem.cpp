@@ -2,6 +2,7 @@
 #include "lsystem.h"
 #include "lpy_parser.h"
 #include "../core/keywordarguments.h"
+#include "../core/lsystembuilder.h"
 
 #include <QFileInfo>
 #include <QLibrary>
@@ -771,16 +772,20 @@ void Lsystem::read(const std::string& filename)
             return entry != metadata.end() && entry->second.parameters ? *entry->second.parameters
                                                                      : type.getParameterNames();
         };
-        std::vector<std::shared_ptr<const ModuleFilter>> filters;
+        Lsystem loaded;
+        core::LsystemBuilder<LsysRule, std::shared_ptr<const ModuleFilter>> builder(loaded);
+        std::size_t nextFilter = 0;
         const auto resolveFilters = [&](std::size_t beforeDeclaration) {
-            while (filters.size() < source.filters.size()) {
-                const auto& filter = source.filters[filters.size()];
+            while (nextFilter < source.filters.size()) {
+                const auto& filter = source.filters[nextFilter];
                 if (filter.beforeDeclaration != beforeDeclaration) break;
                 core::ModuleClassList modules;
                 modules.reserve(filter.modules.size());
                 for (const auto& name : filter.modules) modules.push_back(bindings->getClass(name));
-                if (modules.empty()) filters.emplace_back();
-                else filters.push_back(std::make_shared<core::ModuleClassFilter>(modules, filter.method));
+                builder.addFilter(filter.method, modules, [](const core::ModuleClassList& classes, eConsiderMethod method) {
+                    return std::make_shared<core::ModuleClassFilter>(classes, method);
+                });
+                ++nextFilter;
             }
         };
         // Build declarations in source order without publishing their metadata until loading succeeds.
@@ -844,7 +849,6 @@ void Lsystem::read(const std::string& filename)
         };
         const auto lower = [&](const detail::SourcePattern& tokens) { return buildPattern(buildPattern, tokens); };
         for (const auto& tokens : source.queries) bindings->queries.push_back(lower(tokens));
-        Lsystem loaded;
         loaded.setFilename(filename);
         loaded.setAxiom(axiom);
         for (std::size_t index = 0; index < source.numericDirectives.size(); ++index) {
@@ -855,28 +859,23 @@ void Lsystem::read(const std::string& filename)
             if (derivation) loaded.setDerivationLength(value);
             else loaded.setDecompositionMaxDepth(value);
         }
-        std::vector<std::size_t> groups;
-        groups.reserve(source.groups.size());
         for (std::size_t index = 0; index < source.groups.size(); ++index) {
             const auto line = source.groups[index].firstLine;
             const auto group = compiled->directiveInteger(groupSymbol(index), line, "group");
             if (group < 0)
                 throw std::runtime_error("line " + std::to_string(line) + ": Invalid value for group : " + std::to_string(group));
-            groups.push_back(static_cast<std::size_t>(group));
+            builder.addGroup(static_cast<std::size_t>(group));
         }
         for (std::size_t index = 0; index < source.rules.size(); ++index) {
             const auto& rule = source.rules[index];
-            const auto group = rule.group ? groups.at(*rule.group) : 0;
-            const auto type = rule.section == core::syntax::RuleSection::Decomposition ? eDecomposition : eProduction;
             const auto& patterns = rule.patterns;
             LsysRule::Patterns nativePatterns{
                 lower(patterns.predecessor), lower(patterns.left), lower(patterns.newLeft),
                 lower(patterns.right), lower(patterns.newRight)};
             const auto body = compiled->body(index);
             const auto location = filename + ":" + std::to_string(rule.body.firstLine);
-            LsysRule nativeRule(std::move(nativePatterns),
-                [compiled, bindings, body, location](const MatchArguments& arguments, LsysRule::Query* query)
-                    -> std::optional<ModuleString> {
+            const auto execute = [compiled, bindings, body, location](const MatchArguments& arguments, LsysRule::Query* query)
+                -> std::optional<ModuleString> {
                     CaptureStorage storage;
                     std::vector<CaptureView> captures;
                     captures.reserve(arguments.size());
@@ -887,9 +886,10 @@ void Lsystem::read(const std::string& filename)
                     if (applied < 0) throw std::runtime_error(location + ": exception in C++ rule body");
                     if (!applied) return std::nullopt;
                     return std::move(output.modules);
-                }, loaded.nbRules(type, group), group, type == eDecomposition ? 'd' : 'p');
-            if (rule.filter) nativeRule.consider(filters.at(*rule.filter));
-            loaded.addRule(std::move(nativeRule), type, group);
+                };
+            builder.addRule(rule.section, rule.group, rule.filter, [&](std::size_t id, std::size_t group, char prefix) {
+                return LsysRule(std::move(nativePatterns), execute, id, group, prefix);
+            });
         }
         LsysContext::LoadedAttributes attributes;
         for (const auto& [type, staged] : metadata) {

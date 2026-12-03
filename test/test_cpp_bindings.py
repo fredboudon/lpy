@@ -1368,3 +1368,41 @@ def test_model_can_have_only_decomposition_rules(tmp_path, loader, suffix):
     assert system.nbProductionRules(0) == 0
     result = system.derive()
     assert [(module.name, module.args) for module in result] == [("B", [2])]
+
+
+@pytest.mark.parametrize("loader, suffix", [(lpy.Lsystem, ".lpy"), (LsystemCpp, ".lcpp")])
+def test_builder_keeps_rule_ids_and_filters_local_to_each_section_and_group(tmp_path, loader, suffix):
+    model = tmp_path / ("builder" + suffix)
+    model.write_text("""\
+Axiom: A+B
+production:
+group 1:
+ignore: +
+A < B:
+    produce X
+endgroup
+ignore:
+B:
+    produce Y
+decomposition:
+maximum depth: 1
+group 1:
+ignore: +
+A < X:
+    produce Z
+endgroup
+ignore:
+Y:
+    produce W
+endlsystem
+""")
+    system = loader(str(model))
+    for group in (0, 1):
+        assert system.nbProductionRules(group) == system.nbDecompositionRules(group) == 1
+        assert system.productionRule(0, group).id == system.decompositionRule(0, group).id == 0
+        assert system.productionRule(0, group).groupId == system.decompositionRule(0, group).groupId == group
+    default = system.derive()
+    assert [module.name for module in default] == ["A", "+", "W"]
+    system.context().useGroup(1)
+    grouped = system.derive()
+    assert [module.name for module in grouped] == ["A", "+", "Z"]

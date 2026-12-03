@@ -31,6 +31,7 @@
 #include "lsystem.h"
 #include "matching.h"
 #include "lpy_parser.h"
+#include "../core/lsystembuilder.h"
 #include "../core/parsing/lexical.h"
 #include "../core/parsing/pattern.h"
 #include <plantgl/tool/util_string.h>
@@ -662,8 +663,7 @@ Lsystem::set( const std::string&   _rules , std::string * pycode,
       {LsysContext::DecompositionMaxDepthVariable, decompositionDepth_, "Decomposition maximum length"},
       {LsysContext::HomomorphismMaxDepthVariable, interpretationDepth_, "Homomorphism maximum length"},
   };
-  std::vector<std::size_t> groups;
-  std::vector<ConsiderFilterPtr> filters;
+  core::LsystemBuilder<LsysRule, ConsiderFilterPtr> builder(*this);
   const auto emitExpression = [&](const std::string& generated, std::string_view original) {
       code += generated;
       const auto missingLines = std::count(original.begin(), original.end(), '\n') -
@@ -708,14 +708,15 @@ Lsystem::set( const std::string&   _rules , std::string * pycode,
           }
           appendPythonComment(code, original);
       } else if (const auto* filter = std::get_if<syntax::FilterNode>(&entry)) {
-          const auto modules = filter->modules.text(rules);
-          filters.push_back(modules.empty() ? ConsiderFilterPtr{}
-              : ConsiderFilterPtr(new ConsiderFilter(std::string(modules), filter->method)));
+          builder.addFilter(filter->method, ConsiderFilter::resolveModules(std::string(filter->modules.text(rules))),
+              [](const ModuleClassList& classes, eConsiderMethod method) {
+                  return ConsiderFilterPtr(new ConsiderFilter(classes, method));
+              });
           appendPythonComment(code, original);
       } else if (const auto* declaration = std::get_if<syntax::GroupNode>(&entry)) {
           const auto group = __context.readInt(std::string(declaration->expression.text(rules)));
           if (group < 0) LsysError("Invalid value for group : " + std::to_string(group) + '.', filename, lineno);
-          groups.push_back(static_cast<std::size_t>(group));
+          builder.addGroup(static_cast<std::size_t>(group));
           appendPythonComment(code, original);
       } else if (std::holds_alternative<syntax::EndGroupNode>(entry)) {
           appendPythonComment(code, original);
@@ -729,11 +730,10 @@ Lsystem::set( const std::string&   _rules , std::string * pycode,
       } else if (const auto* rule = std::get_if<syntax::RuleNode>(&entry)) {
           for (const auto offset : rule->unindentedBlankLines)
               LsysWarning("IndentationWarning: missing indent.", filename, lineno + offset);
-          const auto filter = rule->filter ? filters.at(*rule->filter) : ConsiderFilterPtr{};
-          const auto group = rule->group ? groups.at(*rule->group) : 0;
-          const auto type = rule->section == syntax::RuleSection::Decomposition ? eDecomposition
-                          : rule->section == syntax::RuleSection::Interpretation ? eInterpretation : eProduction;
-          auto& compiled = __addRule(rules, type, group, lineno, filter, rule);
+          auto& compiled = builder.addRule(rule->section, rule->group, rule->filter,
+              [&](std::size_t id, std::size_t group, char prefix) {
+                  return prepareRule(rules, lineno, id, group, prefix, rule);
+              });
           code += compiled.getCoreCode(*rule, rules);
           addedcode += compiled.getCallerCode();
       } else {

@@ -13,8 +13,12 @@ struct LsystemRuleTypes {
     enum eRuleType { eProduction, eDecomposition, eInterpretation };
 };
 
+template<class Rule, class Filter> class LsystemBuilder;
+
 template<class Rule>
 class Lsystem : public LsystemRuleTypes {
+    template<class, class> friend class LsystemBuilder;
+
 public:
     using Backend = typename Rule::BackendType;
     using String = typename Rule::String;

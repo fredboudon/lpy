@@ -102,7 +102,7 @@ bool ConsiderFilter::isNoneCurrent()
 */
 /*---------------------------------------------------------------------------*/
 
-static ModuleClassList resolveConsiderClasses(const std::string& modules)
+ModuleClassList ConsiderFilter::resolveModules(const std::string& modules)
 {
     ModuleClassList classes;
     if (!modules.empty()) {
@@ -114,7 +114,7 @@ static ModuleClassList resolveConsiderClasses(const std::string& modules)
 }
 
 ConsiderFilter::ConsiderFilter(const std::string& modules, eConsiderMethod method)
-    : ConsiderFilter(resolveConsiderClasses(modules), method)
+    : ConsiderFilter(resolveModules(modules), method)
 {}
 
 ConsiderFilter::ConsiderFilter(const ModuleClassList& modules, eConsiderMethod method)
