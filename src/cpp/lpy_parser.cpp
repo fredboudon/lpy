@@ -1171,11 +1171,7 @@ void LsysRule::set( const std::string& rule ){
   // parse header
   std::string header(rule.begin(),endheader);
   parseHeader(header);
-  __hasquery = __predecessor.hasRequestModule() 
-			|| __newleftcontext.hasRequestModule()
-			|| __leftcontext.hasRequestModule()
-			|| __newrightcontext.hasRequestModule()
-			|| __rightcontext.hasRequestModule();
+  refreshQueryFlag();
   // check variables
   if(staticrule) setStatic();
   else {
@@ -1303,11 +1299,11 @@ LsysRule::getCoreCode() {
   std::stringstream head;
   head << "def " << functionName() << "(";
 
-  if(__prefix == 'h' && LsysContext::current()->turtle_in_interpretation && !__isStatic){ head << "turtle," ; } 
-  if(!__formalparameters.empty())
-    for(std::vector<std::string>::const_iterator _it = __formalparameters.begin();
-    _it != __formalparameters.end(); ++_it){
-	     if(_it != __formalparameters.begin()) 
+  if(prefix_ == 'h' && LsysContext::current()->turtle_in_interpretation && !static_){ head << "turtle," ; }
+  if(!formalParameters_.empty())
+    for(std::vector<std::string>::const_iterator _it = formalParameters_.begin();
+    _it != formalParameters_.end(); ++_it){
+	     if(_it != formalParameters_.begin())
             head << ',';
 	    head << *_it;
   }
@@ -1379,11 +1375,11 @@ LsysRule::parseHeader( const std::string& header){
   }
   if (!ncg.empty() && !ncd.empty())LsysError("Ill-formed Rule Header : New left and right contexts found : "+header,"",lineno);
 
-  __predecessor = PatternString(pred,lineno);
-  if(!cg.empty())__leftcontext = PatternString(cg,lineno);
-  if(!ncg.empty())__newleftcontext = PatternString(ncg,lineno);
-  if(!cd.empty())__rightcontext = PatternString(cd,lineno);
-  if(!ncd.empty())__newrightcontext = PatternString(ncd,lineno);
+  patterns_.predecessor = PatternString(pred,lineno);
+  if(!cg.empty())patterns_.left = PatternString(cg,lineno);
+  if(!ncg.empty())patterns_.newLeft = PatternString(ncg,lineno);
+  if(!cd.empty())patterns_.right = PatternString(cd,lineno);
+  if(!ncd.empty())patterns_.newRight = PatternString(ncd,lineno);
 }
 
 

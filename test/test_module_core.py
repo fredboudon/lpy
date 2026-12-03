@@ -1,6 +1,7 @@
 import pytest
 
 from openalea.lpy import (
+    LsysRule,
     LsysVar,
     Lsystem,
     Module,
@@ -100,3 +101,20 @@ def test_pattern_module_traverses_nested_captures():
     assert variable.isArgs() and not variable.isKwds()
     variable.name = "**keywords"
     assert variable.varname() == "keywords" and variable.isKwds()
+
+
+def test_python_rule_process_preserves_the_predecessor_when_the_body_declines():
+    system = Lsystem()
+    system.setCode("module RuleProbe(x)\nmodule RuleResult(x)\nAxiom: RuleProbe(0)RuleProbe(2)\n")
+    context = system.context()
+    context.makeCurrent()
+    try:
+        rule = LsysRule()
+        rule.set("RuleProbe(x):\n    if x > 0:\n        produce RuleResult(x + 1)\n")
+        result = rule.process(system.axiom)
+        assert [(module.name, module.args) for module in result] == [
+            ("RuleProbe", [0]),
+            ("RuleResult", [3]),
+        ]
+    finally:
+        context.done()

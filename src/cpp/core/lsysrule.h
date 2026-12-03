@@ -1,0 +1,275 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+#pragma once
+
+#include "module.h"
+#include "../global.h"
+#include <algorithm>
+#include <iterator>
+#include <optional>
+
+LPY_BEGIN_NAMESPACE
+namespace core {
+
+template<class Pattern>
+struct RulePatterns {
+    Pattern predecessor;
+    Pattern left;
+    Pattern newLeft;
+    Pattern right;
+    Pattern newRight;
+};
+
+template<class Backend>
+class LsysRule {
+public:
+    using String = typename Backend::String;
+    using Iterator = typename String::const_iterator;
+    using Pattern = typename Backend::Pattern;
+    using Patterns = RulePatterns<Pattern>;
+    using Matching = typename Backend::Matching;
+    using Arguments = typename Backend::Arguments;
+    using IteratorMap = typename Backend::IteratorMap;
+    using Filter = typename Backend::Filter;
+
+    virtual ~LsysRule() = default;
+
+    std::size_t getId() const { return id_; }
+    void setId(std::size_t id) { id_ = id; }
+    std::size_t getGroupId() const { return groupId_; }
+    void setGroupId(std::size_t id) { groupId_ = id; }
+    Filter getConsiderFilter() const { return filter_; }
+    const Pattern& predecessor() const { return patterns_.predecessor; }
+    const Pattern& leftContext() const { return patterns_.left; }
+    const Pattern& newLeftContext() const { return patterns_.newLeft; }
+    const Pattern& rightContext() const { return patterns_.right; }
+    const Pattern& newRightContext() const { return patterns_.newRight; }
+    const std::vector<std::string>& formalParameters() const { return formalParameters_; }
+    std::size_t nbParameters() const { return parameterCount_; }
+    bool isStatic() const { return static_; }
+    String getStaticProduction() const { return staticProduction_; }
+    bool hasQuery() const { return hasQuery_; }
+
+    std::size_t nbContexts() const {
+        return std::size_t(!leftContext().empty()) + std::size_t(!newLeftContext().empty()) +
+               std::size_t(!rightContext().empty()) + std::size_t(!newRightContext().empty());
+    }
+    bool isContextFree() const { return nbContexts() == 0; }
+    bool forwardCompatible() const { return newRightContext().empty(); }
+    bool backwardCompatible() const { return newLeftContext().empty(); }
+    bool isCompatible(eDirection direction) const {
+        return direction == eForward ? forwardCompatible() : backwardCompatible();
+    }
+
+    virtual bool match(const String& source, Iterator position, const String& destination,
+                       Iterator& end, Arguments& arguments, IteratorMap* map = nullptr,
+                       eDirection direction = eForward) const {
+        if (predecessor().empty() || position == source.end() || !isCompatible(direction)) return false;
+
+        Arguments predecessorArgs;
+        auto afterPredecessor = position;
+        auto lastMatched = position;
+        const auto begin = source.begin();
+        const auto sourceEnd = source.end();
+        if (direction == eForward) {
+            if (!Matching::match(position, begin, sourceEnd, predecessor().begin(), predecessor().end(),
+                                 afterPredecessor, lastMatched, filter_, predecessorArgs)) return false;
+        } else {
+            afterPredecessor = std::next(position);
+            if (!Matching::reverse_match(position, begin, sourceEnd, predecessor().rbegin(), predecessor().rend(),
+                                         position, filter_, predecessorArgs)) return false;
+        }
+
+        auto left = direction == eForward || position == sourceEnd ? position : std::next(position);
+        Arguments captures;
+        if (!leftContext().empty() &&
+            !Matching::left_match(left, begin, sourceEnd, leftContext().rbegin(), leftContext().rend(),
+                                  left, filter_, captures, map)) return false;
+
+        std::shared_ptr<String> derivedContext;
+        if (direction == eForward && !newLeftContext().empty()) {
+            derivedContext = std::make_shared<String>(destination);
+            Backend::insert_module(*derivedContext, *position, eForward);
+            const String& anchored = *derivedContext;
+            auto bound = std::prev(anchored.end());
+            Arguments contextArgs;
+            if (!Matching::left_match(bound, anchored.begin(), anchored.end(),
+                                      newLeftContext().rbegin(), newLeftContext().rend(), bound, filter_, contextArgs))
+                return false;
+            Backend::append_captures(captures, contextArgs);
+        }
+
+        Backend::append_captures(captures, predecessorArgs);
+        if (direction == eBackward && !newRightContext().empty()) {
+            derivedContext = std::make_shared<String>(destination);
+            Backend::insert_module(*derivedContext, *lastMatched, eForward);
+            const String& anchored = *derivedContext;
+            // Supply the predecessor's scale from the same sequence, just outside the scanned range.
+            const auto contextEnd = std::prev(anchored.end());
+            auto anchor = contextEnd;
+            auto bound = anchored.begin();
+            Arguments contextArgs;
+            if (!Matching::right_match(bound, anchored.begin(), contextEnd,
+                                       newRightContext().begin(), newRightContext().end(), anchor, bound,
+                                       filter_, contextArgs)) return false;
+            Backend::append_captures(captures, contextArgs);
+        }
+
+        auto right = afterPredecessor;
+        if (!rightContext().empty()) {
+            Arguments contextArgs;
+            if (!Matching::right_match(right, begin, sourceEnd, rightContext().begin(), rightContext().end(),
+                                       lastMatched, right, filter_, contextArgs, map)) return false;
+            Backend::append_captures(captures, contextArgs);
+        }
+        prepareMatch(MatchLocations{begin, sourceEnd, left, right, lastMatched, map, std::move(derivedContext)});
+        arguments = std::move(captures);
+        end = direction == eForward ? afterPredecessor : position;
+        return true;
+    }
+
+    bool reverse_match(const String& source, Iterator position, const String& destination,
+                       Iterator& end, Arguments& arguments, IteratorMap* map = nullptr) const {
+        return match(source, position, destination, end, arguments, map, eBackward);
+    }
+
+    String apply(bool* applied = nullptr) const { return applyBody(nullptr, applied); }
+    String apply(const Arguments& arguments, bool* applied = nullptr) const { return applyBody(&arguments, applied); }
+
+    bool applyTo(String& destination, const Arguments& arguments, std::size_t* length = nullptr,
+                 eDirection direction = eForward) const {
+        bool applied = false;
+        const auto production = apply(arguments, &applied);
+        if (!applied) return false;
+        if (!production.empty() && (production.begin()->isStar() || production.begin()->isNone())) {
+            if (length) *length = 0;
+        } else {
+            if (length) *length = production.size();
+            Backend::insert_production(destination, production, direction);
+        }
+        return true;
+    }
+
+    String process(const String& source, eDirection direction = eForward) const {
+        String destination;
+        if (source.empty()) return destination;
+        const auto begin = source.begin();
+        const auto end = source.end();
+        const bool forward = direction == eForward;
+        for (auto position = forward ? begin : std::prev(end); position != end;) {
+            Arguments arguments;
+            auto next = position;
+            if (match(source, position, destination, next, arguments, nullptr, direction) &&
+                next != position && applyTo(destination, arguments, nullptr, direction)) {
+                position = next;
+            } else {
+                Backend::insert_module(destination, *position, direction);
+                position = forward ? std::next(position) : position == begin ? end : std::prev(position);
+            }
+        }
+        return destination;
+    }
+
+protected:
+    explicit LsysRule(std::size_t id = 0, std::size_t group = 0, char prefix = 'p')
+        : id_(id), groupId_(group), prefix_(prefix) {}
+
+    struct MatchLocations {
+        Iterator begin;
+        Iterator end;
+        Iterator left;
+        Iterator right;
+        Iterator rightLastMatch;
+        IteratorMap* map;
+        // Retain the derived sequence while a backend uses captures into it.
+        std::shared_ptr<const String> derivedContext;
+    };
+
+    virtual void prepareMatch(const MatchLocations&) const {}
+    virtual std::optional<String> execute(const Arguments* arguments) const = 0;
+
+    void clearRule() {
+        id_ = groupId_ = 0;
+        prefix_ = 'p';
+        patterns_ = {};
+        formalParameters_.clear();
+        parameterCount_ = 0;
+        hasQuery_ = static_ = false;
+        staticProduction_.clear();
+        filter_ = Filter{};
+    }
+
+    void refreshQueryFlag() {
+        const auto hasRequest = [](const Pattern& pattern) {
+            return std::any_of(pattern.begin(), pattern.end(), [](const auto& module) { return module.isRequest(); });
+        };
+        hasQuery_ = hasRequest(patterns_.predecessor) || hasRequest(patterns_.left) || hasRequest(patterns_.newLeft) ||
+                    hasRequest(patterns_.right) || hasRequest(patterns_.newRight);
+    }
+
+    void collectFormalParameters() {
+        formalParameters_.clear();
+        for (const Pattern* pattern : {&patterns_.left, &patterns_.newLeft, &patterns_.predecessor,
+                                       &patterns_.newRight, &patterns_.right}) {
+            const auto names = pattern->getVarNames();
+            formalParameters_.insert(formalParameters_.end(), names.begin(), names.end());
+        }
+        parameterCount_ = formalParameters_.size();
+    }
+
+    int redundantParameter() const {
+        for (auto name = formalParameters_.begin(); name != formalParameters_.end(); ++name) {
+            if (std::find(std::next(name), formalParameters_.end(), *name) != formalParameters_.end())
+                return static_cast<int>(std::distance(formalParameters_.begin(), name));
+        }
+        return -1;
+    }
+
+    void markStatic() {
+        if (static_) return;
+        static_ = true;
+        for (Pattern* pattern : {&patterns_.left, &patterns_.newLeft, &patterns_.predecessor,
+                                 &patterns_.newRight, &patterns_.right})
+            pattern->setUnnamedVariables();
+        formalParameters_.clear();
+        parameterCount_ = 0;
+    }
+
+    std::string formatHeader(bool quote = false) const {
+        const auto text = [quote](const Pattern& pattern) {
+            auto result = pattern.str();
+            return quote ? "'" + result + "'" : result;
+        };
+        std::string result;
+        if (!leftContext().empty()) result += text(leftContext()) + " < ";
+        if (!newLeftContext().empty()) result += text(newLeftContext()) + " << ";
+        result += text(predecessor());
+        if (!newRightContext().empty()) result += " >> " + text(newRightContext());
+        if (!rightContext().empty()) result += " > " + text(rightContext());
+        return result;
+    }
+
+    std::size_t id_;
+    std::size_t groupId_;
+    char prefix_;
+    Patterns patterns_;
+    std::vector<std::string> formalParameters_;
+    std::size_t parameterCount_ = 0;
+    bool hasQuery_ = false;
+    bool static_ = false;
+    String staticProduction_;
+    Filter filter_{};
+
+private:
+    String applyBody(const Arguments* arguments, bool* applied) const {
+        if (static_) {
+            if (applied) *applied = true;
+            return staticProduction_;
+        }
+        auto production = execute(arguments);
+        if (applied) *applied = production.has_value();
+        return production ? std::move(*production) : String{};
+    }
+};
+
+} // namespace core
+LPY_END_NAMESPACE
