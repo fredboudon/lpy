@@ -1527,15 +1527,12 @@ endlsystem
 
     derived = system.derive()
     assert [(module.name, module.args) for module in derived] == [("C", [2])]
-    interpreted = system.interpret(derived)
-    assert [(module.name, module.args) for module in interpreted] == [("F", [4])]
+    assert [(module.name, module.args) for module in system.interpret(derived)] == [("F", [4])]
     system.context().useGroup(1)
     derived = system.derive()
-    interpreted = system.interpret(derived)
-    assert [(module.name, module.args) for module in interpreted] == [("F", [13])]
+    assert [(module.name, module.args) for module in system.interpret(derived)] == [("F", [13])]
     system.interpretationMaxDepth = 1
-    interpreted = system.interpret(derived)
-    assert [(module.name, module.args) for module in interpreted] == [("D", [12])]
+    assert [(module.name, module.args) for module in system.interpret(derived)] == [("D", [12])]
 
 
 @pytest.mark.parametrize("loader, suffix", [(lpy.Lsystem, ".lpy"), (LsystemCpp, ".lcpp")])
@@ -1553,8 +1550,7 @@ endlsystem
     system = loader(str(model))
     assert system.nbProductionRules(0) == 0
     assert system.interpretationMaxDepth == 1
-    interpreted = system.interpret(system.axiom)
-    assert [(module.name, module.args) for module in interpreted] == [("F", [2])]
+    assert [(module.name, module.args) for module in system.interpret(system.axiom)] == [("F", [2])]
 
 
 @pytest.mark.parametrize("loader, suffix", [(lpy.Lsystem, ".lpy"), (LsystemCpp, ".lcpp")])

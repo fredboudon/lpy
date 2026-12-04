@@ -35,6 +35,7 @@
 #include "python/axialtree_iter.h"
 #include "export_lstring.h"
 #include <plantgl/python/export_list.h>
+#include <boost/python/with_custodian_and_ward.hpp>
 using namespace boost::python;
 LPY_USING_NAMESPACE
 #define bp boost::python
@@ -278,7 +279,8 @@ void export_AxialTree() {
 	.PY_MATCH_WRAPPER_DEC(reverse_match)
 	.PY_MATCH_WRAPPER_DEC(leftmatch)
 	.PY_MATCH_WRAPPER_DEC(rightmatch)
-    .def( "__iter__", &py_at_iter )
+    // The iterator borrows the tree, including when the tree is a temporary.
+    .def("__iter__", &py_at_iter, with_custodian_and_ward_postcall<0, 1>())
     .def( "node", &py_node )
 	;
     axialtree_from_str();
@@ -289,7 +291,7 @@ void export_AxialTree() {
     .def("__next__",&PyAxialTreeIterator::next,return_internal_reference<>(), (bp::arg("onlyConsidered")=false))
 	.def("current",&PyAxialTreeIterator::currentValue,return_internal_reference<>())
 	.def("__length_hint__",&PyAxialTreeIterator::size)
-    .def( "__iter__", &py_ati_iter )
+    .def("__iter__", &py_ati_iter, with_custodian_and_ward_postcall<0, 1>())
 	.def( "toEndBracket", &PyAxialTreeIterator::toEndBracket, return_internal_reference<>(), (bp::arg("startingBeforePos")=false) )
 	;
 
