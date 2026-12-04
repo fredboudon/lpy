@@ -1559,3 +1559,32 @@ def test_interpretation_depth_requires_a_value(tmp_path, loader, suffix):
     model.write_text("Axiom: A\ninterpretation:\nmaximum depth:\nA:\n    produce F\nendlsystem\n")
     with pytest.raises((ValueError, RuntimeError, SyntaxError), match="Cannot find value for maximum depth"):
         loader(str(model))
+
+
+def test_python_can_simulate_and_render_a_native_file(tmp_path):
+    model = tmp_path / "croissance native.lcpp"
+    model.write_text("""\
+module NativeShoot(length)
+Axiom: NativeShoot(2)
+derivation length: 3
+production:
+NativeShoot(length):
+    produce NativeShoot(length + 1)
+interpretation:
+NativeShoot(length):
+    produce F(length)
+endlsystem
+""")
+    system = LsystemCpp(model)
+    derived = system.iterate()
+    assert derived[0].getParameter("length") == 5
+    result = system.simulate()
+    assert isinstance(result, ModuleStringCpp)
+    assert [(module.name, module.args) for module in result] == [("F", [5])]
+
+    system.read(model)
+    drawable = system.simulate(iterations=1).toAxialTree()
+    assert isinstance(drawable, lpy.AxialTree)
+    assert drawable[0].mclass.id == result[0].mclass.id
+    assert drawable[0].args == [3]
+    assert len(lpy.Lsystem().sceneInterpretation(drawable)) == 1

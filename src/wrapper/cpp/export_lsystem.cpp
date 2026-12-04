@@ -11,6 +11,19 @@ using LPY(cpp::LsysRule);
 using LPY(cpp::LsysContext);
 using LPY(cpp::ModuleString);
 
+std::string filesystem_path(const bp::object& filename)
+{
+    const bp::object path(bp::handle<>(PyOS_FSPath(filename.ptr())));
+    if (PyBytes_Check(path.ptr())) return bp::extract<std::string>(path)();
+    Py_ssize_t size = 0;
+    const auto* utf8 = PyUnicode_AsUTF8AndSize(path.ptr(), &size);
+    if (!utf8) bp::throw_error_already_set();
+    return std::string(utf8, size);
+}
+
+Lsystem* load_lsystem(const bp::object& filename)
+{ return new Lsystem(filesystem_path(filename)); }
+
 ModuleString axiom(const Lsystem& system) { return system.getAxiom(); }
 
 void set_axiom(Lsystem& system, const bp::object& modules)
@@ -20,6 +33,12 @@ ModuleString derive_source(Lsystem& system, const bp::object& source, const bp::
 {
     const auto count = iterations.is_none() ? system.derivationLength() : bp::extract<std::size_t>(iterations)();
     return system.derive(module_string(source), count);
+}
+
+ModuleString simulate(Lsystem& system, const bp::object& iterations)
+{
+    const auto count = iterations.is_none() ? system.derivationLength() : bp::extract<std::size_t>(iterations)();
+    return system.interpret(system.derive(count));
 }
 
 template<Lsystem::eRuleType Type>
@@ -36,9 +55,10 @@ LsysRule rule_at(const Lsystem& system, Py_ssize_t position, Py_ssize_t group)
 
 void export_cpp_lsystem()
 {
-    bp::class_<Lsystem, boost::noncopyable>("LsystemCpp")
-        .def(bp::init<const std::string&>(bp::arg("filename")))
-        .def("read", &Lsystem::read, bp::arg("filename"))
+    auto system = bp::class_<Lsystem, boost::noncopyable>("LsystemCpp");
+    system.def("__init__", bp::make_constructor(load_lsystem, bp::default_call_policies(), bp::arg("filename")))
+        .def("read", +[](Lsystem& system, const bp::object& filename) { system.read(filesystem_path(filename)); },
+             bp::arg("filename"))
         .add_property("axiom", axiom, set_axiom)
         .add_property("filename", &Lsystem::getFilename, &Lsystem::setFilename)
         .add_property("derivationLength", &Lsystem::derivationLength, &Lsystem::setDerivationLength)
@@ -66,6 +86,8 @@ void export_cpp_lsystem()
         .def("derive", derive_source, (bp::arg("source"), bp::arg("iterations") = bp::object()))
         .def("derive", static_cast<ModuleString (Lsystem::*)(std::size_t)>(&Lsystem::derive), bp::arg("iterations"))
         .def("derive", static_cast<ModuleString (Lsystem::*)()>(&Lsystem::derive))
+        .def("simulate", simulate, (bp::arg("iterations") = bp::object()),
+             "Derive the axiom and return its final interpretation as a ModuleStringCpp.")
         .def("interpret", +[](const Lsystem& system, const bp::object& source) {
             return system.interpret(module_string(source));
         }, bp::arg("source"))
@@ -75,4 +97,5 @@ void export_cpp_lsystem()
         .def("partial_derivation", +[](const Lsystem& system, const bp::object& source, std::size_t offset, std::size_t length) {
             return system.partial_derivation(module_string(source), offset, length);
         }, (bp::arg("source"), bp::arg("offset"), bp::arg("length")));
+    system.attr("iterate") = system.attr("derive");
 }

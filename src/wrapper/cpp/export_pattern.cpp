@@ -4,6 +4,9 @@
 #include "cpp/matching.h"
 #include <boost/python/stl_iterator.hpp>
 
+#include "python/axialtree.h"
+#undef bp
+
 using namespace lpy_cpp_wrapper;
 
 namespace {
@@ -88,7 +91,18 @@ void export_cpp_patterns()
         .def("setUnnamed", &PatternArgument::setUnnamed)
         .def(bp::self == bp::self);
 
-    bp::class_<ModuleString>("ModuleStringCpp").def(SequenceBindings<ModuleString>());
+    bp::class_<ModuleString>("ModuleStringCpp")
+        .def(SequenceBindings<ModuleString>())
+        .def("toAxialTree", +[](const ModuleString& source) {
+            LPY(AxialTree) tree;
+            tree.reserve(source.size());
+            for (const auto& module : source) {
+                LPY(ParamModule) converted(module.getClass(), bp::tuple());
+                for (const auto& value : module.getParameterList()) converted.append(python_value(value));
+                tree.append(converted);
+            }
+            return tree;
+        }, "Convert the modules to a Python AxialTree while keeping their shared module classes.");
     bp::class_<PatternString>("PatternStringCpp")
         .def(SequenceBindings<PatternString>())
         .def("__str__", &PatternString::str)
