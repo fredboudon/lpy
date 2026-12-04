@@ -81,8 +81,15 @@ public:
 	inline boost::python::list getPyArgs() const
 	{ return toPyList(__constargs()); }
 
-	inline void setPyArgs(const boost::python::list& l)
-	{ __args() = toParameterList(l); }
+    void setPyArgs(const boost::python::list& values)
+    {
+        ParameterList args;
+        const auto count = bp::len(values);
+        args.reserve(count);
+        for (Py_ssize_t i = 0; i < count; ++i)
+            args.push_back(bp::extract<ParameterType>(values[i])());
+        __args().swap(args);
+    }
 
     inline ParameterType getItemAt(int i) const
 	{ return getAt(getValidIndex(i));  }
@@ -192,14 +199,6 @@ protected:
       result.append(*it);
     return result;
   }
-
-  static inline ParameterList toParameterList(const boost::python::object& t){
-	ParameterList result;
-	bp::object iter_obj = bp::object( bp::handle<>( PyObject_GetIter( t.ptr() ) ) );
-	try {  while( 1 ) result.push_back(bp::extract<ParameterType>(iter_obj.attr( "next" )())()); }
-    catch( bp::error_already_set ){ PyErr_Clear(); }
-   return result;
- }
 
 };
 

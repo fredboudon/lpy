@@ -1,5 +1,8 @@
 from openalea.lpy import *
 import traceback as tb
+from string import ascii_letters
+
+import pytest
 
 def test_lstring2py():
 	""" Test use of lstring2py """
@@ -49,24 +52,23 @@ def test_parsingcorrespondance():
     # It work only because rules are simple and do not necessitate new lines of code.
     assert lcode.count('\n') == pycode.count('\n') and "lines correspondance is maybe not preserved." 
 
-fakecode = """
-Axiom: A
+def test_options_init():
+    # Earlier tests can register single-letter modules in the shared table.
+    table = ModuleClassTable.get()
+    symbol = next(name for name in ascii_letters if table.find(name) is None)
+    code = f"""
+Axiom: {symbol}
 ###### INITIALISATION ######
-def """+LsysContext.InitialisationFunctionName+"""(context):
-	context.options.setSelection("Module declaration",1)
+def {LsysContext.InitialisationFunctionName}(context):
+    context.options.setSelection("Module declaration", "Mandatory")
 """
+    lsys = Lsystem()
+    with pytest.raises(SyntaxError, match=f"Invalid symbol '{symbol}'"):
+        lsys.setCode(code)
 
-def test_options_init(verbose = False):
-    l = Lsystem()
-    try:
-        l.set(fakecode)
-        raised = False
-    except:
-        if verbose:
-            tb.print_exc()
-        raised = True
-    if not raised:
-        raise Exception('Parsing options were not respected')
+    lsys.setCode(f"module {symbol}\n{code}")
+    assert lsys.axiom[0].name == symbol
+
 
 def test_format_reading(verbose = False):
     version = 2.5
