@@ -1,17 +1,29 @@
-from openalea.lpy import *
-from openalea.plantgl.all import Scene
+from openalea.lpy import AxialTree, Lsystem
+
 
 def test_addHomRule():
-    """ Regression around 010708 """
-    s="PANNN[+ANNN][-ANNN]AN"
-    l = Lsystem()
-    tree = AxialTree(s) 
-    l.addInterpretationRule('N --> F', 0)
-    geom_tree = l.interpret(tree)
-    scene = l.sceneInterpretation(geom_tree)
-    assert len(scene) == 10, "len(scene) == %d instead of 10"%len(scene)
-    undeclare('P,A,N')
-    assert len(LsysContext.currentContext().declaredModules()) == 0
+    """Interpret a branched string using a rule added from Python."""
+    system = Lsystem()
+    context = system.context()
+    modules = "HomRuleRoot,HomRuleAxis,HomRuleDraw"
+    context.makeCurrent()
+    try:
+        context.declare(modules)
+        tree = AxialTree(
+            "HomRuleRoot HomRuleAxis HomRuleDraw HomRuleDraw HomRuleDraw "
+            "[+ HomRuleAxis HomRuleDraw HomRuleDraw HomRuleDraw] "
+            "[- HomRuleAxis HomRuleDraw HomRuleDraw HomRuleDraw] "
+            "HomRuleAxis HomRuleDraw"
+        )
+        system.addInterpretationRule("HomRuleDraw --> F", 0)
+        scene = system.sceneInterpretation(system.interpret(tree))
+        assert len(scene) == 10
+
+        context.undeclare(modules)
+        assert not context.declaredModules()
+    finally:
+        context.done()
+
 
 if __name__ == '__main__':
     test_addHomRule()

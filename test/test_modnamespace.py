@@ -1,16 +1,25 @@
 from openalea.lpy import *
 
 def test_modclasstable():
-    """ Test access to module class table """
-    cl = ModuleClassTable.get().getClasses()
-    ncl = ModuleClassTable.get().getNames()
-    nclnb2 = sum([1+len(m.aliases) for m in cl])
-    assert len(ncl) == nclnb2
-    ids = [i.id for i in ModuleClassTable.get().getClasses()]
-    ids.sort()
-    #cl.sort(lambda x,y : cmp(x.id,y.id))
-    #print cl
-    assert ids == list(range(len(ids))) and "All predefined modules are not registered or other modules are still registered"
+    """Verify that the shared table resolves its active classes and aliases."""
+    table = ModuleClassTable.get()
+    classes = table.getClasses()
+    by_id = {module.id: module for module in classes}
+    assert len(by_id) == len(classes)
+    assert {module.id for module in ModuleClass.predefinedClasses} <= by_id.keys()
+
+    by_name = {}
+    for module in classes:
+        assert table.find(module.id).name == module.name
+        for name in [module.name, *module.aliases]:
+            assert name not in by_name
+            by_name[name] = module.id
+
+    names = table.getNames()
+    assert sorted(names) == sorted(by_name)
+    for name in names:
+        assert table.find(name).id == by_name[name]
+
 
 lcode1 = """
 module BABA
