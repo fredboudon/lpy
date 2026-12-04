@@ -47,11 +47,8 @@ void LPY(Lpy_Initialize)()
 {
     if (!Py_IsInitialized()) {
         Py_Initialize();
-        // boost::python::object main = boost::python::import("__main__");
-        boost::python::object lpy = boost::python::import("openalea.lpy");
-        boost::python::object atexit = boost::python::import("atexit");
-
-        atexit.attr("register")(lpy.attr("cleanLpy"));
+        // The Python package registers cleanLpy with atexit when imported.
+        boost::python::import("openalea.lpy");
     }
     else {
         define_stl_exceptions();

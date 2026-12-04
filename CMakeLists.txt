@@ -102,4 +102,9 @@ endif()
 add_subdirectory("src/cpp")
 add_subdirectory("src/wrapper")
 
+include(CTest)
+if (BUILD_TESTING)
+    add_subdirectory("test/cembedding")
+endif()
+
 install_share("share" "lpy")

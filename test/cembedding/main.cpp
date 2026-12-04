@@ -1,32 +1,31 @@
-
 #include <lpy/lsystem.h>
 #include <lpy/lpyrun.h>
-#include <plantgl/python/boost_python.h>
+#include <cstdlib>
+#include <exception>
+#include <iostream>
 
 LPY_USING_NAMESPACE
 
-int main(int argc, char * argv[]) {
-    bool verbose = false;
-    if ((argc > 1) && (std::string(argv[1]) == "-v")) {
-        verbose = true;
-    }
-    if (verbose) printf("Lpy_Initialize\n");
-    Lpy_Initialize();
-
-    {
-
-        if (verbose) printf("Create Lsystem\n");
-        Lsystem l("../fibonacci.lpy");
-        AxialTree a = l.derive();
-        printf("'%s'\n",a.c_str());
-        // LocalContext l;
-        // AxialTree a;
-
+int main(int argc, char* argv[])
+{
+    if (argc != 2) {
+        std::cerr << "Usage: embeddedlpy FILE.lpy\n";
+        return EXIT_FAILURE;
     }
 
-    if (verbose) printf("Lpy_Finalize\n");
+    try {
+        Lpy_Initialize();
+        Lsystem system(argv[1]);
+        std::cout << "'" << system.derive().str() << "'\n";
+    } catch (const boost::python::error_already_set&) {
+        PyErr_Print();
+        Lpy_Finalize();
+        return EXIT_FAILURE;
+    } catch (const std::exception& error) {
+        std::cerr << error.what() << '\n';
+        Lpy_Finalize();
+        return EXIT_FAILURE;
+    }
     Lpy_Finalize();
-
-    if (verbose) printf("Done.\n");
     return EXIT_SUCCESS;
 }
