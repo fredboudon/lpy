@@ -6,6 +6,8 @@
 #include <plantgl/scenegraph/scene/scene.h>
 
 LPY_BEGIN_NAMESPACE
+namespace core::syntax { struct SourceDocument; }
+
 namespace cpp {
 
 class Lsystem : public core::Lsystem<LsysRule> {
@@ -15,6 +17,7 @@ public:
     LPY_API Lsystem();
     explicit Lsystem(const std::string& filename) : Lsystem() { read(filename); }
     LPY_API void read(const std::string& filename);
+    LPY_API void setCode(const std::string& code);
 
     void addRule(LsysRule rule, eRuleType type = eProduction, std::size_t group = 0) {
         rule.setGroupId(group);
@@ -92,6 +95,7 @@ public:
 
 private:
     class SourceBuilder;
+    void loadDocument(const core::syntax::SourceDocument& document, const std::string& filename);
 
     AxialTree stepProduction(AxialTree& source, const RuleMap& rules, bool, bool& matched,
                                 eDirection direction) override {

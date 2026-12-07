@@ -144,6 +144,17 @@ struct ParseOptions {
     std::optional<std::size_t> initialisation;
 };
 
+struct SourceDocument {
+    std::string source;
+    std::string layout;
+    SyntaxTree tree;
+};
+
+using LayoutScanner = std::string (*)(std::string_view);
+
+LPY_API std::string readSourceFile(const std::string& filename);
+LPY_API SourceDocument parseDocument(std::string source, LayoutScanner scanLayout, ParseOptions options);
+
 struct ParseError : std::runtime_error {
     ParseError(const std::string& message, std::size_t line, bool invalidValue = false)
         : std::runtime_error(message), line(line), invalidValue(invalidValue) {}

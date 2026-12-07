@@ -217,6 +217,19 @@ static std::string pythonLayout(std::string_view source)
     return layout;
 }
 
+syntax::SourceDocument LpyParsing::parseDocument(std::string source, bool allowVariadicParameters)
+{
+    syntax::ParseOptions options{syntax::HostSyntax::Indented, allowVariadicParameters, {}};
+    const auto initialisation = source.find(InitialisationBeginTag);
+    if (initialisation != std::string::npos) options.initialisation = initialisation;
+    return syntax::parseDocument(std::move(source), pythonLayout, options);
+}
+
+syntax::SourceDocument LpyParsing::readDocument(const std::string& filename, bool allowVariadicParameters)
+{
+    return parseDocument(syntax::readSourceFile(filename), allowVariadicParameters);
+}
+
 static std::size_t pythonArgumentToken(std::string_view source, std::size_t pos)
 {
     if (source[pos] == '#') return syntax::lineEnd(source, pos);
@@ -866,26 +879,21 @@ Lsystem::set( const std::string&   _rules , std::string * pycode,
   }
 
   // Initialisation configures the context before syntax such as variadic module arguments is read.
-  const auto initpos = __context.__initialiseFrom(rules);
+  __context.__initialiseFrom(rules);
   if (len(parameters) > 0) __context.updateNamespace(parameters);
 
-  const auto layout = pythonLayout(rules);
-  syntax::ParseOptions options;
-  options.host = syntax::HostSyntax::Indented;
-  options.allowVariadicParameters = MatchingEngine::getModuleMatchingMethod() != MatchingEngine::eMSimple;
-  if (initpos != std::string::npos) options.initialisation = initpos;
-
-  syntax::SyntaxTree tree;
+  syntax::SourceDocument document;
   try {
-      tree = syntax::Parser(rules, layout).parse(options);
+      document = python::LpyParsing::parseDocument(
+          rules, MatchingEngine::getModuleMatchingMethod() != MatchingEngine::eMSimple);
   } catch (const syntax::ParseError& error) {
       if (error.invalidValue) LsysError(error.what(), filename, error.line);
       else LsysSyntaxError(error.what(), filename, error.line);
       return;
   }
 
-  SourceBuilder backend(*this, rules, layout, filename, pycode);
-  SourceBuilder::Builder(*this).build(tree, backend);
+  SourceBuilder backend(*this, document.source, document.layout, filename, pycode);
+  SourceBuilder::Builder(*this).build(document.tree, backend);
 
   RELEASE_RESSOURCE
 }

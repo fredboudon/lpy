@@ -30,6 +30,7 @@
 
 #include "lsystem.h"
 #include "../core/lsystembuilder.h"
+#include "../core/parsing/syntax_tree.h"
 #include "plot/interpretation.h"
 #include "plot/plot.h"
 #include "../core/tracker.h"
@@ -294,40 +295,20 @@ Lsystem::__importPyFunctions(){
   }
 }
 
-#include <fstream>
-
-void
-Lsystem::read(const std::string& filename,
-			  const boost::python::dict& parameters){
-  clear();
-  std::ifstream file(filename.c_str());
-  if(file){
+void Lsystem::read(const std::string& filename, const boost::python::dict& parameters)
+{
+    clear();
+    std::string source;
+    try {
+        source = core::syntax::readSourceFile(filename);
+    } catch (const std::runtime_error& error) {
+        const auto message = std::string(error.what()) == "cannot open file"
+            ? "No such file or directory." : error.what();
+        LsysError("'" + filename + "': " + message);
+        return;
+    }
     setFilename(filename);
-
-/* This part raise seg fault while trying to read certain lpy files.
- * It is replaced by the usage of file.rdbuf here below. TC. nov 2009
- *
- * std::string content;
-#define bufsize 100000
-	char text[bufsize+1];
-	text[bufsize] = '\0';
-	while(!file.eof()){
-		file.read(text,bufsize);
-	  content += std::string(text);
-	}
-	set(content);
-*/
-
-  std::stringstream buffer;
-  buffer << file.rdbuf();
-  file.close();
-  //std::cout << "buffer : " << buffer.str() << '\n';
-  //std::cout << "Taille du buffer : " << buffer.str().size() << '\n';
-  set(buffer.str(),NULL,parameters);
-  }
-  else {
-	LsysError('\''+filename+"': No such file or directory.");
-  }
+    set(source, nullptr, parameters);
 }
 
 void Lsystem::setFilename(const std::string& filename)

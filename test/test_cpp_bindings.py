@@ -66,6 +66,34 @@ def test_cpp_modules_share_classes_and_preserve_typed_values():
     assert MatchModuleCpp(numeric).args == [1.5, 2]
 
 
+@pytest.mark.parametrize(
+    ("system_type", "extension", "expression"),
+    [(lpy.Lsystem, ".lpy", "result = value + 1"), (LsystemCpp, ".lcpp", "auto result = value + 1;")],
+)
+def test_system_parsing_from_code_and_file(tmp_path, system_type, extension, expression):
+    source = f"""module ParserInput(value), ParserOutput(value)
+Axiom: ParserInput(41)
+derivation length: 1
+production:
+ParserInput(value):
+    {expression}
+    produce ParserOutput(result)
+"""
+    path = tmp_path / ("modèle" + extension)
+    path.write_text(source, encoding="utf-8")
+    from_code, from_file = system_type(), system_type()
+    from_code.setCode(source)
+    from_file.read(str(path))
+
+    for system in (from_code, from_file):
+        assert [(module.name, module.args) for module in system.derive()] == [("ParserOutput", [42])]
+        assert system.nbProductionRules() == 1
+    assert from_file.getShortFilename() == path.name
+    from_file.setCode(source.replace("41", "7"))
+    assert from_file.getShortFilename() == path.name
+    assert from_file.derive()[0].args == [8]
+
+
 def test_typed_param_module_round_trips_through_a_native_axial_tree_and_rule():
     system = LsystemCpp()
     values = [True, 2**53 + 1, 2**64 - 1, "é\0x"]

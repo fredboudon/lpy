@@ -1,11 +1,10 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #include "lpy_parser.h"
+#include "model_source.h"
 #include "../core/parsing/lexical.h"
 
 #include <algorithm>
 #include <charconv>
-#include <filesystem>
-#include <fstream>
 #include <iomanip>
 #include <set>
 #include <sstream>
@@ -440,25 +439,6 @@ private:
 
 } // namespace
 
-SourceDocument readDocument(const std::string& filename)
-{
-    std::ifstream input(std::filesystem::u8path(filename));
-    if (!input) throw std::runtime_error("cannot open file");
-    std::ostringstream buffer;
-    buffer << input.rdbuf();
-    if (input.bad()) throw std::runtime_error("cannot read file");
-
-    SourceDocument document;
-    document.source = buffer.str();
-    document.layout = cppLayout(document.source);
-    try {
-        document.tree = syntax::Parser(document.source, document.layout).parse();
-    } catch (const syntax::ParseError& error) {
-        throw std::runtime_error("line " + std::to_string(error.line) + ": " + error.what());
-    }
-    return document;
-}
-
 SourceModel lowerModel(std::string_view source, std::string_view layout, const syntax::SyntaxTree& tree)
 {
     std::size_t line = 1;
@@ -477,4 +457,16 @@ SourceModel lowerModel(std::string_view source, std::string_view layout, const s
 }
 
 } // namespace cpp::detail
+
+core::syntax::SourceDocument cpp::LpyParsing::parseDocument(std::string source, bool allowVariadicParameters)
+{
+    return core::syntax::parseDocument(std::move(source), detail::cppLayout,
+                                       {core::syntax::HostSyntax::Braced, allowVariadicParameters, {}});
+}
+
+core::syntax::SourceDocument cpp::LpyParsing::readDocument(const std::string& filename, bool allowVariadicParameters)
+{
+    return parseDocument(core::syntax::readSourceFile(filename), allowVariadicParameters);
+}
+
 LPY_END_NAMESPACE

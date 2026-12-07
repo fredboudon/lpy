@@ -60,6 +60,7 @@ void export_cpp_lsystem()
     system.def("__init__", bp::make_constructor(load_lsystem, bp::default_call_policies(), bp::arg("filename")))
         .def("read", +[](Lsystem& system, const bp::object& filename) { system.read(filesystem_path(filename)); },
              bp::arg("filename"))
+        .def("setCode", &Lsystem::setCode, bp::arg("code"), "Load and compile an L-system from source code.")
         .add_property("axiom", axiom, set_axiom)
         .def(lpy_wrapper::SystemBindings<Lsystem>())
         .def("context", static_cast<LsysContext& (Lsystem::*)()>(&Lsystem::context), bp::return_internal_reference<>())

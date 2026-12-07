@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #include "lsystem.h"
 #include "lpy_parser.h"
+#include "model_source.h"
 #include "../core/keywordarguments.h"
 #include "../core/lsystembuilder.h"
 
@@ -725,7 +726,7 @@ public:
     using Builder = core::LsystemBuilder<LsysRule, std::shared_ptr<const ModuleFilter>>;
     static constexpr bool bindModulesFirst = true;
 
-    SourceBuilder(const detail::SourceDocument& document, LsysContext& context, const std::string& filename)
+    SourceBuilder(const core::syntax::SourceDocument& document, LsysContext& context, const std::string& filename)
         : document(document), context(context), filename(filename) {}
 
     void prepare(const core::syntax::SyntaxTree& tree)
@@ -927,7 +928,7 @@ private:
         return pattern;
     }
 
-    const detail::SourceDocument& document;
+    const core::syntax::SourceDocument& document;
     LsysContext& context;
     const std::string& filename;
     SourceModel source;
@@ -947,17 +948,37 @@ private:
 void Lsystem::read(const std::string& filename)
 {
     try {
-        const auto document = detail::readDocument(filename);
-        SourceBuilder backend(document, context_, filename);
-        Lsystem loaded;
-        loaded.setFilename(filename);
-        SourceBuilder::Builder(loaded).build(document.tree, backend);
-        loaded.ruleRevision_ = ruleRevision_ + 1;
-        Base::operator=(loaded);
-        backend.publish();
+        loadDocument(LpyParsing::readDocument(filename), filename);
+    } catch (const core::syntax::ParseError& error) {
+        throw std::runtime_error(filename + ": line " + std::to_string(error.line) + ": " + error.what());
     } catch (const std::exception& error) {
         throw std::runtime_error(filename + ": " + error.what());
     }
+}
+
+void Lsystem::setCode(const std::string& code)
+{
+    const auto filename = getFilename();
+    const auto label = filename.empty() ? std::string("<string>") : filename;
+    try {
+        loadDocument(LpyParsing::parseDocument(code), filename);
+    } catch (const core::syntax::ParseError& error) {
+        throw std::runtime_error(label + ": line " + std::to_string(error.line) + ": " + error.what());
+    } catch (const std::exception& error) {
+        throw std::runtime_error(label + ": " + error.what());
+    }
+}
+
+void Lsystem::loadDocument(const core::syntax::SourceDocument& document, const std::string& filename)
+{
+    const auto label = filename.empty() ? std::string("<string>") : filename;
+    SourceBuilder backend(document, context_, label);
+    Lsystem loaded;
+    loaded.setFilename(filename);
+    SourceBuilder::Builder(loaded).build(document.tree, backend);
+    loaded.ruleRevision_ = ruleRevision_ + 1;
+    Base::operator=(loaded);
+    backend.publish();
 }
 
 } // namespace cpp

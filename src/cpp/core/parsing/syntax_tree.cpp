@@ -1,8 +1,30 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #include "syntax_tree.h"
 
+#include <filesystem>
+#include <fstream>
+#include <sstream>
+
 LPY_BEGIN_NAMESPACE
 namespace core::syntax {
+
+std::string readSourceFile(const std::string& filename)
+{
+    std::ifstream input(std::filesystem::u8path(filename));
+    if (!input) throw std::runtime_error("cannot open file");
+    std::ostringstream buffer;
+    buffer << input.rdbuf();
+    if (input.bad()) throw std::runtime_error("cannot read file");
+    return buffer.str();
+}
+
+SourceDocument parseDocument(std::string source, LayoutScanner scanLayout, ParseOptions options)
+{
+    auto layout = scanLayout(source);
+    auto tree = Parser(source, layout).parse(options);
+    return {std::move(source), std::move(layout), std::move(tree)};
+}
+
 namespace {
 
 std::optional<RuleSection> ruleSection(Directive kind)

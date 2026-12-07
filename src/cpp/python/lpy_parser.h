@@ -32,7 +32,7 @@
 #define __LPY_PARSER_H__
 
 #include "../core/lpy_config.h"
-#include "../core/parsing/lpy_parser.h"
+#include "../core/parsing/syntax_tree.h"
 #include <string>
 #include <vector>
 #include <plantgl/tool/util_types.h>
@@ -45,6 +45,9 @@ class PatternModule;
 /*---------------------------------------------------------------------------*/
 class LPY_API LpyParsing {
 public:
+    // Parse the source as written, without executing initialisation or expanding imports.
+    static core::syntax::SourceDocument parseDocument(std::string source, bool allowVariadicParameters = false);
+    static core::syntax::SourceDocument readDocument(const std::string& filename, bool allowVariadicParameters = false);
 
 /*---------------------------------------------------------------------------*/
 	// static variables
@@ -156,6 +159,8 @@ public:
 };
 
 /*---------------------------------------------------------------------------*/
+
+namespace python { using LpyParsing = LPY(LpyParsing); }
 
 LPY_END_NAMESPACE
 
