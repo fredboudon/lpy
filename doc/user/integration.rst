@@ -148,6 +148,22 @@ In such case, the viewer used to plot the 3D scene can be parameterized (By defa
 
 From the Lsystem point of view, it is possible to use the function ``animate`` or ``record`` to plot at each step the 3D interpretation of the Lsystem using the defined plotter.
 
+Running a C++ model from Python
+-------------------------------
+
+The :download:`branching example <../../share/examples/lcpp/branching.py>`
+loads :download:`branching.lcpp <../../share/examples/lcpp/branching.lcpp>`
+with ``LsystemCpp``. Keep both files in the same directory. LPy uses a C++17
+compiler to compile the rule bodies when it loads the model. The script runs
+the production rules, applies the interpretation rules and passes the
+resulting turtle commands to PlantGL.
+
+.. code-block:: shell
+
+    python share/examples/lcpp/branching.py
+
+Pass ``--no-viewer`` to build the scene without opening a window.
+
 Graphical Parameters Manipulation
 =====================================
 
