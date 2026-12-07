@@ -21,8 +21,7 @@ void ModuleVTable::ensure(ModuleClass& owner)
 {
     if (owner.contextAttributes()) return;
     auto attributes = std::make_shared<ModuleVTable>(owner.shared_from_this());
-    LsysContext::current()->__modulesvtables.push_back(attributes);
-    owner.setContextAttributes(attributes);
+    LsysContext::current()->setModuleAttributes(owner.shared_from_this(), std::move(attributes));
 }
 
 ModuleVTable::ModuleVTable(const ModuleClassPtr& owner) : owner_(owner)

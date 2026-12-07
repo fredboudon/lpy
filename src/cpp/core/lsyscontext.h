@@ -36,8 +36,16 @@ public:
 
     static LsysContext* activeContext();
     bool isCurrent() const { return activeContext() == this; }
+    bool empty() const { return modules_.empty(); }
     ModuleClassList declaredModules() const { return modules_; }
     bool isDeclared(const ModuleClassPtr& type) const;
+    bool isDeclared(const std::string& name) const;
+    ModuleClassPtr declareModule(const std::string& name, const std::vector<std::string>& parameters);
+    void declareModules(const ModuleClassList& types);
+    void declareAlias(const std::string& alias, const ModuleClassPtr& type);
+    ModuleClassPtr declareAlias(const std::string& alias, const std::string& target);
+    void undeclareModule(const ModuleClassPtr& type);
+    void undeclareModule(const std::string& name);
 
 protected:
     LsysContext();
@@ -61,17 +69,26 @@ protected:
 
     void addModule(const ModuleClassPtr& type);
     std::size_t moduleCount() const { return modules_.size(); }
-    void addModules(const ModuleClassList& types);
-    bool removeModule(const ModuleClassPtr& type);
-    void rememberAlias(const std::string& alias, const ModuleClassPtr& type, bool installed = false);
+    ModuleClassPtr declareModule(const std::string& name);
     static void validateScopedAliasName(const std::string& name);
+    void clearDeclarations();
+    void setModuleAttributes(const ModuleClassPtr& type, std::shared_ptr<ModuleClassAttributes> attributes);
+    void importModuleAttributes(const LsysContext& other);
+
+private:
+    struct Alias {
+        ModuleClassPtr type;
+        bool installed;
+    };
+
+    ModuleClassPtr findScopedModule(const std::string& name) const;
+    static void removeAlias(const std::string& name, const Alias& alias);
     void activateModules();
     void activateAliases();
     void deactivateAliases();
     void deactivateModules();
-    void clearDeclarations();
-
-private:
+    void attachModuleAttributes();
+    void detachModuleAttributes();
     eDirection direction_ = eForward;
     std::size_t group_ = 0;
     int bracketMapping_ = 0;
@@ -79,11 +96,8 @@ private:
     std::atomic<std::size_t> iteration_{0};
     std::atomic<bool> earlyReturn_{false};
     ModuleClassList modules_;
-    struct Alias {
-        ModuleClassPtr type;
-        bool installed;
-    };
     std::unordered_map<std::string, Alias> aliases_;
+    std::unordered_map<ModuleClassPtr, std::shared_ptr<ModuleClassAttributes>> attributes_;
 };
 
 template<class Context>
@@ -101,10 +115,10 @@ private:
     bool entered_;
 };
 
-template<class String, class Append>
+template<class String>
 class ProductionBuffer {
 public:
-    void append(const String& production) { Append{}(pending_, production); }
+    void append(const String& production) { pending_.append(production); }
     void reset() { pending_.clear(); }
     const String& get() const { return pending_; }
     void set(const String& production) { pending_ = production; }
@@ -114,12 +128,34 @@ public:
         String result;
         using std::swap;
         swap(result, pending_);
-        if (production) Append{}(result, *production);
+        if (production) result.append(*production);
         return result;
     }
 
 private:
     String pending_;
+};
+
+// Shared production operations with storage selected by the backend.
+template<class String>
+class LsysContextWithProduction : public LsysContext {
+public:
+    void nproduce(const String& production) { productionBuffer(true)->append(production); }
+    void reset_nproduction() { if (auto* buffer = productionBuffer(false)) buffer->reset(); }
+    String get_nproduction() const {
+        const auto* buffer = productionBuffer(false);
+        return buffer ? buffer->get() : String{};
+    }
+    void set_nproduction(const String& production) { productionBuffer(true)->set(production); }
+    std::optional<String> finishProduction(std::optional<String> production) {
+        auto* buffer = productionBuffer(false);
+        return buffer ? buffer->finish(std::move(production)) : std::move(production);
+    }
+
+protected:
+    using PendingProduction = ProductionBuffer<String>;
+
+    virtual PendingProduction* productionBuffer(bool create) const = 0;
 };
 
 } // namespace core

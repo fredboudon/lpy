@@ -50,8 +50,8 @@ LPY_BEGIN_NAMESPACE
 
 /*---------------------------------------------------------------------------*/
 
-class LPY_API LsysContext : public core::LsysContext {
-  using Base = core::LsysContext;
+class LPY_API LsysContext : public core::LsysContextWithProduction<AxialTree> {
+  using Base = core::LsysContextWithProduction<AxialTree>;
 public:
   friend class Lsystem;
   friend class LsysRule;
@@ -74,8 +74,6 @@ public:
 
   /** clear context. Set python namespace to default. Keep __builtin__, lpy and __filename__ object */
   void clear();
-  /** Test whether namespace is empty */
-  bool empty() const;
 
   /** string representation */
   std::string str() const ;
@@ -168,7 +166,6 @@ public:
 
   /** make current or disable a context */
   void makeCurrent();
-  bool isCurrent() const ;
   void done() ;
 
   /** static functions to access context */
@@ -186,12 +183,7 @@ public:
   inline void frameDisplay(bool enabled) { __frameDisplay = enabled; }
   inline bool isFrameDisplayed() const  { return __frameDisplay; }
 
-  /** iterative production */
-  void nproduce(const AxialTree& prod);
-  void reset_nproduction() ;
-  AxialTree get_nproduction() ;
-  void set_nproduction(const AxialTree& prod) ;
-
+  using Base::nproduce;
 
   inline void nproduce(const boost::python::list& prod)
   { nproduce(AxialTree(prod)); }
@@ -274,11 +266,7 @@ public:
 
   void undeclare(const std::string& modules);
   void undeclare(ModuleClassPtr module);
-  bool isDeclared(const std::string& module);
-  bool isDeclared(ModuleClassPtr module);
-  void declareModules(const ModuleClassList& other);
 
-  void declareAlias(const std::string& aliasName, ModuleClassPtr module);
 
   void setModuleScale(const std::string& modules, int scale);
 
@@ -334,20 +322,14 @@ protected:
   void suspend(core::LsysContext* next) override { pushedEvent(dynamic_cast<LsysContext*>(next)); }
   void resume(core::LsysContext* previous) override { restoreEvent(dynamic_cast<LsysContext*>(previous)); }
 
-  ModuleVTableList __modulesvtables;
   bool __frameDisplay = true;
 
-  struct AppendProduction {
-    void operator()(AxialTree& destination, const AxialTree& production) const { destination.append(production); }
-  };
-  using PendingProduction = core::ProductionBuffer<AxialTree, AppendProduction>;
 #ifdef PRODUCTION_PER_THREAD
-  QThreadStorage<PendingProduction*> pendingProduction_;
+  mutable QThreadStorage<PendingProduction*> pendingProduction_;
 #else
-  PendingProduction pendingProduction_;
+  mutable PendingProduction pendingProduction_;
 #endif
-  PendingProduction& productionBuffer();
-  std::optional<AxialTree> finishProduction(std::optional<AxialTree> explicitProduction);
+  PendingProduction* productionBuffer(bool create) const override;
 
   /// selection required property
   bool __selection_always_required;

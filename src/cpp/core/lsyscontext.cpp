@@ -131,26 +131,106 @@ void LsysContext::unwindTo(LsysContext& context)
 bool LsysContext::isDeclared(const ModuleClassPtr& type) const
 { return std::find(modules_.begin(), modules_.end(), type) != modules_.end(); }
 
-void LsysContext::addModule(const ModuleClassPtr& type) { modules_.push_back(type); }
-
-void LsysContext::addModules(const ModuleClassList& types)
+ModuleClassPtr LsysContext::findScopedModule(const std::string& name) const
 {
-    modules_.insert(modules_.end(), types.begin(), types.end());
-    const bool active = isCurrent();
-    for (const auto& type : types) ModuleClassTable::get().activate(type, active);
+    const auto alias = aliases_.find(name);
+    if (alias != aliases_.end()) return alias->second.type;
+    const auto type = ModuleClassTable::get().findRegistered(name);
+    return type && type->name == name && isDeclared(type) ? type : ModuleClassPtr{};
 }
 
-bool LsysContext::removeModule(const ModuleClassPtr& type)
+bool LsysContext::isDeclared(const std::string& name) const
+{ return bool(findScopedModule(name)); }
+
+void LsysContext::addModule(const ModuleClassPtr& type)
+{
+    if (!type) throw std::invalid_argument("Invalid module class");
+    if (!isDeclared(type)) modules_.push_back(type);
+}
+
+ModuleClassPtr LsysContext::declareModule(const std::string& name)
+{
+    auto& table = ModuleClassTable::get();
+    const bool wasActive = bool(table.find(name));
+    auto type = table.declare(name);
+    addModule(type);
+    if (!wasActive && !isCurrent()) type->desactivate();
+    return type;
+}
+
+ModuleClassPtr LsysContext::declareModule(const std::string& name, const std::vector<std::string>& parameters)
+{
+    auto type = declareModule(name);
+    type->setParameterNames(parameters);
+    return type;
+}
+
+void LsysContext::declareModules(const ModuleClassList& types)
+{
+    const bool active = isCurrent();
+    for (const auto& type : types) {
+        addModule(type);
+        if (active) ModuleClassTable::get().activate(type);
+    }
+}
+
+void LsysContext::undeclareModule(const ModuleClassPtr& type)
 {
     const auto entry = std::find(modules_.begin(), modules_.end(), type);
-    if (entry == modules_.end()) return false;
+    if (entry == modules_.end())
+        throw std::invalid_argument("Cannot undeclare module '" + (type ? type->name : std::string{}) +
+                                    "'. Not declared in this scope.");
+    for (auto alias = aliases_.begin(); alias != aliases_.end();) {
+        if (alias->second.type != type) {
+            ++alias;
+            continue;
+        }
+        removeAlias(alias->first, alias->second);
+        alias = aliases_.erase(alias);
+    }
+    const auto attributes = attributes_.find(type);
+    if (attributes != attributes_.end()) {
+        if (type->contextAttributes() == attributes->second) type->setContextAttributes(nullptr);
+        attributes_.erase(attributes);
+    }
+    if (isCurrent()) type->desactivate();
     modules_.erase(entry);
-    return true;
 }
 
-void LsysContext::rememberAlias(const std::string& alias, const ModuleClassPtr& type, bool installed)
+void LsysContext::undeclareModule(const std::string& name)
 {
-    if (alias != type->name) aliases_.insert_or_assign(alias, Alias{type, installed});
+    const auto alias = aliases_.find(name);
+    if (alias != aliases_.end()) {
+        removeAlias(name, alias->second);
+        aliases_.erase(alias);
+        return;
+    }
+    if (auto type = findScopedModule(name)) undeclareModule(type);
+    else throw std::invalid_argument("Cannot undeclare module '" + name + "'. Not declared in this scope.");
+}
+
+void LsysContext::declareAlias(const std::string& name, const ModuleClassPtr& type)
+{
+    if (!type) throw std::invalid_argument("Invalid module class for alias");
+    if (name == type->name) return;
+    const bool active = isCurrent();
+    if (active) ModuleClassTable::get().alias(name, type);
+    aliases_.insert_or_assign(name, Alias{type, active});
+}
+
+ModuleClassPtr LsysContext::declareAlias(const std::string& name, const std::string& target)
+{
+    auto type = findScopedModule(target);
+    if (!type) type = ModuleClassTable::get().findRegistered(target);
+    if (!type) throw std::invalid_argument("Undefined module '" + target + "' for alias.");
+    declareAlias(name, type);
+    return type;
+}
+
+void LsysContext::removeAlias(const std::string& name, const Alias& alias)
+{
+    if (alias.installed && ModuleClassTable::get().find(name) == alias.type)
+        ModuleClassTable::get().remove(name);
 }
 
 void LsysContext::validateScopedAliasName(const std::string& name)
@@ -180,9 +260,8 @@ void LsysContext::activateAliases()
 
 void LsysContext::deactivateAliases()
 {
-    auto& table = ModuleClassTable::get();
     for (auto& [name, alias] : aliases_) {
-        if (alias.installed && table.find(name) == alias.type) table.remove(name);
+        removeAlias(name, alias);
         alias.installed = false;
     }
 }
@@ -193,23 +272,50 @@ void LsysContext::deactivateModules()
 void LsysContext::activate()
 {
     activateModules();
+    attachModuleAttributes();
     activateAliases();
 }
 
 void LsysContext::deactivate()
 {
     deactivateAliases();
+    detachModuleAttributes();
     deactivateModules();
+}
+
+void LsysContext::setModuleAttributes(const ModuleClassPtr& type, std::shared_ptr<ModuleClassAttributes> attributes)
+{
+    attributes_.insert_or_assign(type, attributes);
+    if (isCurrent()) type->setContextAttributes(std::move(attributes));
+}
+
+void LsysContext::importModuleAttributes(const LsysContext& other)
+{
+    for (const auto& [type, attributes] : other.attributes_) attributes_.insert_or_assign(type, attributes);
+}
+
+void LsysContext::attachModuleAttributes()
+{
+    for (const auto& [type, attributes] : attributes_) type->setContextAttributes(attributes);
+}
+
+void LsysContext::detachModuleAttributes()
+{
+    for (const auto& [type, attributes] : attributes_) {
+        if (type->contextAttributes() == attributes) type->setContextAttributes(nullptr);
+    }
 }
 
 void LsysContext::clearDeclarations()
 {
     if (isCurrent()) {
         deactivateAliases();
+        detachModuleAttributes();
         deactivateModules();
     }
     modules_.clear();
     aliases_.clear();
+    attributes_.clear();
 }
 
 } // namespace core

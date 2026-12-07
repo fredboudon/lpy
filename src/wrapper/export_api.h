@@ -2,7 +2,9 @@
 #pragma once
 
 #include "core/global.h"
+#include "core/moduleclass.h"
 #include <boost/python.hpp>
+#include <boost/python/stl_iterator.hpp>
 #include <type_traits>
 
 namespace lpy_wrapper {
@@ -38,7 +40,7 @@ template<class Context>
 struct ContextBindings : boost::python::def_visitor<ContextBindings<Context>> {
     template<class Class>
     void visit(Class& cls) const {
-        using boost::python::object;
+        using namespace boost::python;
         cls.def("makeCurrent", &Context::makeCurrent)
             .def("isCurrent", &Context::isCurrent)
             .def("done", &Context::done)
@@ -65,7 +67,38 @@ struct ContextBindings : boost::python::def_visitor<ContextBindings<Context>> {
             .def("getGroup", &Context::getGroup)
             .def("getIterationNb", &Context::getIterationNb)
             .def("stop", &Context::stop)
-            .def("isEarlyReturnEnabled", &Context::isEarlyReturnEnabled);
+            .def("isEarlyReturnEnabled", &Context::isEarlyReturnEnabled)
+            .def("current", &Context::current, return_value_policy<reference_existing_object>())
+            .staticmethod("current")
+            .def("currentContext", &Context::currentContext, return_value_policy<reference_existing_object>())
+            .staticmethod("currentContext")
+            .def("empty", &Context::empty)
+            .def("declareModule", +[](Context& context, const std::string& name, const object& parameters) {
+                std::vector<std::string> names;
+                if (!parameters.is_none()) names.assign(stl_input_iterator<std::string>(parameters), {});
+                return context.declareModule(name, names);
+            }, (arg("name"), arg("parameters") = object()))
+            .def("declareAlias", +[](Context& context, const std::string& alias, const LPY(core::ModuleClassPtr)& type) {
+                context.declareAlias(alias, type);
+            })
+            .def("declareAlias", +[](Context& context, const std::string& alias, const std::string& target) {
+                return context.declareAlias(alias, target);
+            })
+            .def("undeclareModule", +[](Context& context, const std::string& name) { context.undeclareModule(name); })
+            .def("undeclareModule", +[](Context& context, const LPY(core::ModuleClassPtr)& type) {
+                context.undeclareModule(type);
+            })
+            .def("isDeclared", +[](const Context& context, const std::string& name) { return context.isDeclared(name); })
+            .def("isDeclared", +[](const Context& context, const LPY(core::ModuleClassPtr)& type) {
+                return context.isDeclared(type);
+            })
+            .def("declaredModules", +[](const Context& context) {
+                list result;
+                for (const auto& module : context.declaredModules()) result.append(module);
+                return result;
+            })
+            .def("reset_nproduction", &Context::reset_nproduction)
+            .def("get_nproduction", &Context::get_nproduction);
     }
 };
 

@@ -135,21 +135,15 @@ void LsysContext::done()
     if (!leaveContext() && this != DEFAULT_LSYSCONTEXT) LsysError("Not current context trying to be done.");
 }
 
-bool LsysContext::isCurrent() const { return Base::isCurrent(); }
-
 void LsysContext::currentEvent()
 {
     for (auto option = options.begin(); option != options.end(); ++option) (*option)->activateSelection();
-    activateModules();
-    for (const auto& attributes : __modulesvtables) attributes->activate();
-    activateAliases();
+    Base::activate();
 }
 
 void LsysContext::doneEvent()
 {
-    deactivateAliases();
-    deactivateModules();
-    for (const auto& attributes : __modulesvtables) attributes->desactivate();
+    Base::deactivate();
 }
 
 void LsysContext::pushedEvent(LsysContext*) { doneEvent(); }
@@ -206,8 +200,8 @@ LsysContext& LsysContext::operator=(const LsysContext& other)
 
 void LsysContext::importContext(const LsysContext& other)
 {
-    addModules(other.declaredModules());
-    __modulesvtables.insert(__modulesvtables.end(), other.__modulesvtables.begin(), other.__modulesvtables.end());
+    declareModules(other.declaredModules());
+    importModuleAttributes(other);
     add_pproductions(other.get_pproductions());
     updateFromContextNamespace(other);
 }
@@ -332,74 +326,44 @@ LsysContext::clear(){
   __nbargs_of_starteach = 0;
   __nbargs_of_start = 0;
   clearDeclarations();
-  __modulesvtables.clear();
   __paramproductions.clear();
   reset_nproduction();
   clearNamespace();
   pyturtle().attr("clear_parameters")();
 }
 
-bool
-LsysContext::empty( ) const {
-  return moduleCount() == 0;
-}
-/*---------------------------------------------------------------------------*/
-
-void
-LsysContext::declare(const std::string& modules)
+void LsysContext::declare(const std::string& modules)
 {
-	LpyParsing::ModDeclarationList moduleclasses = LpyParsing::parse_moddeclist(modules);
-	bool iscurrent = isCurrent();
-	for(LpyParsing::ModDeclarationList::const_iterator it = moduleclasses.begin();
-		it != moduleclasses.end(); ++it)
-	{
-		ModuleClassPtr mod;
-		if(!it->alias){
-			mod = ModuleClassTable::get().declare(it->name);
-			addModule(mod);
-            if (it->hasParameterText) mod->setParameterNames(it->parameters);
-		}
-		else mod = ModuleClassTable::get().alias(it->name, *it->alias);
-		ModuleClassTable::get().activate(mod, iscurrent);
-	}
+    for (const auto& declaration : LpyParsing::parse_moddeclist(modules)) {
+        if (declaration.alias) {
+            declareAlias(declaration.name, *declaration.alias);
+        } else if (declaration.hasParameterText) {
+            declareModule(declaration.name, declaration.parameters);
+        } else {
+            declareModule(declaration.name);
+        }
+    }
 }
 
-void LsysContext::declareModules(const ModuleClassList& types) { addModules(types); }
-
-void
-LsysContext::undeclare(const std::string& modules)
+void LsysContext::undeclare(const std::string& modules)
 {
-	LpyParsing::ModNameList moduleclasses = LpyParsing::parse_modlist(modules);
-	bool iscurrent = isCurrent();
-	for(LpyParsing::ModNameList::const_iterator it = moduleclasses.begin();
-		it != moduleclasses.end(); ++it)
-	{
-		ModuleClassPtr mod = ModuleClassTable::get().getClass(*it);
-		undeclare(mod);
-	}
+    for (const auto& name : LpyParsing::parse_modlist(modules)) {
+        try {
+            undeclareModule(name);
+        } catch (const std::invalid_argument& error) {
+            LsysError(error.what());
+        }
+    }
 }
 
 void LsysContext::undeclare(ModuleClassPtr module)
 {
-    if (!removeModule(module)) {
-        LsysError("Cannot undeclare module '" + module->name + "'. Not declared in this scope.");
-        return;
+    try {
+        undeclareModule(module);
+    } catch (const std::invalid_argument& error) {
+        LsysError(error.what());
     }
-    if (auto attributes = std::dynamic_pointer_cast<ModuleVTable>(module->contextAttributes())) {
-        const auto entry = std::find(__modulesvtables.begin(), __modulesvtables.end(), attributes);
-        if (entry != __modulesvtables.end()) __modulesvtables.erase(entry);
-    }
-    if (isCurrent()) module->desactivate();
 }
-
-bool LsysContext::isDeclared(const std::string& module)
-{ return Base::isDeclared(ModuleClassTable::get().getClass(module)); }
-
-bool LsysContext::isDeclared(ModuleClassPtr module)
-{ return Base::isDeclared(module); }
-
-void LsysContext::declareAlias(const std::string& alias, ModuleClassPtr module)
-{ rememberAlias(alias, module, isCurrent() && ModuleClassTable::get().find(alias) == module); }
 
 void LsysContext::setModuleScale(const std::string& modules, int scale)
 {
@@ -804,35 +768,18 @@ LsysContext::check_init_functions()
 
 
 
-LsysContext::PendingProduction& LsysContext::productionBuffer()
+LsysContext::PendingProduction* LsysContext::productionBuffer(bool create) const
 {
 #ifdef PRODUCTION_PER_THREAD
-    if (!pendingProduction_.hasLocalData()) pendingProduction_.setLocalData(new PendingProduction());
-    return *pendingProduction_.localData();
+    if (!pendingProduction_.hasLocalData()) {
+        if (!create) return nullptr;
+        pendingProduction_.setLocalData(new PendingProduction());
+    }
+    return pendingProduction_.localData();
 #else
-    return pendingProduction_;
+    return &pendingProduction_;
 #endif
 }
-
-void LsysContext::nproduce(const AxialTree& production)
-{ productionBuffer().append(production); }
-
-void LsysContext::reset_nproduction()
-{ productionBuffer().reset(); }
-
-AxialTree LsysContext::get_nproduction()
-{
-#ifdef PRODUCTION_PER_THREAD
-    if (!pendingProduction_.hasLocalData()) return AxialTree{};
-#endif
-    return productionBuffer().get();
-}
-
-void LsysContext::set_nproduction(const AxialTree& production)
-{ productionBuffer().set(production); }
-
-std::optional<AxialTree> LsysContext::finishProduction(std::optional<AxialTree> explicitProduction)
-{ return productionBuffer().finish(std::move(explicitProduction)); }
 
 /*---------------------------------------------------------------------------*/
 

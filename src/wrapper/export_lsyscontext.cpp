@@ -49,10 +49,6 @@ std::string getInitialisationFunctionName() { return LsysContext::Initialisation
 
 LsysContext * create_a_context() { return new LocalContext(); }
 
-boost::python::object py_LcDeclaredModules(LsysContext * c) {
-	return make_list<ModuleClassList>(c->declaredModules())();
-}
-
 boost::python::object py_LcInitFrom(LsysContext * c, const std::string& code) {
 	size_t pos = c->initialiseFrom(code);
 	if (pos == std::string::npos) return object();
@@ -122,7 +118,6 @@ void export_LsysContext(){
 	.def("__str__",        &LsysContext::str)
 	.def("__repr__",        &LsysContext::str)
 	.def("clear",          &LsysContext::clear)
-	.def("empty",          &LsysContext::empty)
 	.def("locals",          &LsysContext::locals)
 	.def("globals",          &py_get_globals)
 	/*.def("consider",       &LsysContext::consider)
@@ -143,8 +138,6 @@ void export_LsysContext(){
 	.def("keyword",        &LsysContext::keyword)*/
 	.def("declare",        (void(LsysContext::*)(const std::string&))&LsysContext::declare)
 	.def("undeclare",      (void(LsysContext::*)(const std::string&))&LsysContext::undeclare)
-	.def("isDeclared",     (bool(LsysContext::*)(const std::string&))&LsysContext::isDeclared)
-	.def("declaredModules", &py_LcDeclaredModules)
 	.def("setModuleScale",&LsysContext::setModuleScale)
 	.def("getNamespace",   
 	(void (LsysContext::*)(dict&) const)&LsysContext::getNamespace)
@@ -173,10 +166,6 @@ void export_LsysContext(){
 	.def("__setitem__",    &LsysContext::setObject)
 	.def("__delitem__",    &LsysContext::delObject)
 	.def(lpy_wrapper::ContextBindings<LsysContext>())
-	.def("currentContext", &LsysContext::currentContext,return_value_policy<reference_existing_object>())
-	.staticmethod("currentContext")
-	.def("current", &LsysContext::current,return_value_policy<reference_existing_object>())
-	.staticmethod("current")
 	.def("defaultContext", &LsysContext::defaultContext,return_value_policy<reference_existing_object>())
 	.staticmethod("defaultContext")
 	.def("default", &LsysContext::defaultContext,return_value_policy<reference_existing_object>())
@@ -192,6 +181,7 @@ void export_LsysContext(){
     .def("requestSelection", &LsysContext::requestSelection,(bp::arg("message")))
 
     .def("isAnimationEnabled",  &LsysContext::isAnimationEnabled)
+	.def("set_nproduction", &LsysContext::set_nproduction)
 	.add_property("__production_buffer__",&LsysContext::get_nproduction,&LsysContext::set_nproduction)
 	.def("__reset_production_buffer",&LsysContext::reset_nproduction)
 	.add_property("__successor_patterns__",py_LcGetPProductions) 

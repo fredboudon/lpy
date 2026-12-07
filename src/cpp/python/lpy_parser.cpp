@@ -596,12 +596,9 @@ public:
     {
         ModuleClassPtr type;
         if (declaration.alias) {
-            type = ModuleClassTable::get().alias(declaration.name, *declaration.alias);
-            context.declareAlias(declaration.name, type);
+            type = context.declareAlias(declaration.name, *declaration.alias);
         } else {
-            type = ModuleClassTable::get().declare(declaration.name);
-            context.declare(type);
-            type->setParameterNames(declaration.parameters);
+            type = context.declareModule(declaration.name, declaration.parameters);
         }
         if (scale != ModuleClass::DEFAULT_SCALE) { ModuleVTable::ensure(*type); type->setScale(scale); }
         if (!bases.empty()) { ModuleVTable::ensure(*type); type->setBases(bases); }

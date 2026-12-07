@@ -7,52 +7,30 @@
 LPY_BEGIN_NAMESPACE
 namespace cpp {
 
-class LsysContext : public core::LsysContext {
+class LsysContext : public core::LsysContextWithProduction<AxialTree> {
 public:
     ~LsysContext() override { detachContext(); }
 
     static LsysContext* current() { return dynamic_cast<LsysContext*>(activeContext()); }
+    static LsysContext* currentContext() { return current(); }
     void makeCurrent() { enterContext(); }
     void done() {
         if (!leaveContext()) throw std::logic_error("Not current context trying to be done.");
     }
 
-    using core::LsysContext::isDeclared;
     using core::LsysContext::setIterationNb;
     void enableAxiomDecomposition(bool enabled) { setAxiomDecomposition(enabled); }
 
     core::ModuleClassPtr declare(const std::string& name, const std::vector<std::string>& parameters = {}) {
-        auto& table = core::ModuleClassTable::get();
-        const bool wasActive = bool(table.find(name));
-        auto type = table.declare(name);
-        type->setParameterNames(parameters);
-        if (!isDeclared(type)) addModule(type);
-        if (!wasActive && !isCurrent()) type->desactivate();
-        return type;
+        return declareModule(name, parameters);
     }
 
-    void declareAlias(const std::string& alias, const core::ModuleClassPtr& type) {
-        if (!type) throw std::invalid_argument("Invalid module class for alias");
-        if (alias == type->name) return;
-        const bool active = isCurrent();
-        if (active) core::ModuleClassTable::get().alias(alias, type);
-        rememberAlias(alias, type, active);
-    }
+    void undeclare(const std::string& name) { undeclareModule(name); }
 
     void clear() {
-        detachLoadedAttributes();
-        loadedAttributes_.clear();
         resetDerivationState();
         clearDeclarations();
         reset_nproduction();
-    }
-
-    void nproduce(const AxialTree& production) { production_.append(production); }
-    void reset_nproduction() { production_.reset(); }
-    AxialTree get_nproduction() const { return production_.get(); }
-    void set_nproduction(const AxialTree& production) { production_.set(production); }
-    std::optional<AxialTree> finishProduction(std::optional<AxialTree> production) {
-        return production_.finish(std::move(production));
     }
 
 private:
@@ -64,43 +42,13 @@ private:
     void replaceLoadedDeclarations(const core::ModuleClassList& modules, const LoadedAliases& aliases,
                                    LoadedAttributes attributes) {
         clear();
-        for (const auto& module : modules) addModule(module);
-        loadedAttributes_ = std::move(attributes);
-        if (isCurrent()) {
-            activateModules();
-            attachLoadedAttributes();
-        }
+        declareModules(modules);
+        for (auto& [type, metadata] : attributes) setModuleAttributes(type, std::move(metadata));
         for (const auto& [name, type] : aliases) declareAlias(name, type);
     }
 
-    void activate() override {
-        core::LsysContext::activate();
-        attachLoadedAttributes();
-    }
-
-    void deactivate() override {
-        detachLoadedAttributes();
-        core::LsysContext::deactivate();
-    }
-
-    void attachLoadedAttributes() {
-        for (const auto& [type, attributes] : loadedAttributes_) type->setContextAttributes(attributes);
-    }
-
-    void detachLoadedAttributes() {
-        for (const auto& [type, attributes] : loadedAttributes_) {
-            if (type->contextAttributes() == attributes) type->setContextAttributes(nullptr);
-        }
-    }
-
-    LoadedAttributes loadedAttributes_;
-
-    struct AppendProduction {
-        void operator()(AxialTree& destination, const AxialTree& production) const {
-            destination.append(production);
-        }
-    };
-    core::ProductionBuffer<AxialTree, AppendProduction> production_;
+    PendingProduction* productionBuffer(bool) const override { return &production_; }
+    mutable PendingProduction production_;
 };
 
 inline void nproduce(const AxialTree& production)

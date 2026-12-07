@@ -239,6 +239,50 @@ def test_cpp_context_manages_declarations_and_restores_python_context():
         python_context.done()
 
 
+@pytest.mark.parametrize("context_type", [LsysContext, LsysContextCpp])
+def test_context_declaration_api_is_shared(context_type):
+    context = context_type()
+    registry = ModuleClassTable.get()
+    declared = context.declareModule("SharedContextModule", ("weight",))
+    alias = context.declareAlias("SharedContextAlias", "SharedContextModule")
+    assert alias.id == declared.id
+    assert context.isDeclared("SharedContextModule")
+    assert context.isDeclared("SharedContextAlias")
+    assert declared.getParameterPosition("weight") == 0
+    assert registry.find("SharedContextModule") is None
+
+    with context:
+        assert context_type.currentContext().isCurrent()
+        assert registry.find("SharedContextAlias").id == declared.id
+        context.undeclareModule("SharedContextAlias")
+        assert registry.find("SharedContextAlias") is None
+        assert context.isDeclared(declared)
+        context.declareAlias("SharedContextAlias", declared)
+        context.undeclareModule(declared)
+        assert context.empty() and not context.isDeclared("SharedContextAlias")
+        assert registry.find("SharedContextModule") is None
+
+
+def test_module_metadata_follows_context_switches_between_backends():
+    python, cpp = lpy.Lsystem(), LsystemCpp()
+    source = """module SharedContextMetadata: scale = {}
+Axiom: SharedContextMetadata
+production:
+SharedContextMetadata:
+    produce SharedContextMetadata
+"""
+    python.setCode(source.format(2))
+    cpp.setCode(source.format(4))
+    module = python.axiom[0].mclass
+    assert module.id == cpp.axiom[0].mclass.id
+    with python.context():
+        assert module.scale == 2
+        with cpp.context():
+            assert module.scale == 4
+        assert module.scale == 2
+    assert module.scale not in (2, 4)
+
+
 def test_cpp_rule_wraps_captures_contexts_and_a_python_callable():
     value = PatternArgumentCpp.capture("value")
     item = PatternModuleCpp("CppRuleInput", [value])
