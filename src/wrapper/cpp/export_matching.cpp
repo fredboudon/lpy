@@ -15,14 +15,6 @@ using LPY(cpp::PatternArgument);
 using LPY(cpp::PatternModule);
 using PatternString = PatternArgument::Subpattern;
 
-struct PythonModuleFilter : ModuleFilter, bp::wrapper<ModuleFilter> {
-    bool isIgnored(const LPY(core::Module)& module) const override {
-        if (const auto override = get_override("isIgnored")) return override(LPY(core::Module)(module));
-        python_error(PyExc_NotImplementedError, "override ModuleFilterCpp.isIgnored");
-        return false;
-    }
-};
-
 bp::object match_module(const ParamModule& module, const PatternModule& pattern)
 {
     MatchArguments captures;
@@ -76,9 +68,6 @@ void export_cpp_matching()
 {
     bp::class_<IteratorCapture>("IteratorCaptureCpp", bp::no_init)
         .def_readonly("position", &IteratorCapture::position);
-    bp::class_<PythonModuleFilter, boost::noncopyable>("ModuleFilterCpp")
-        .def("isIgnored", bp::pure_virtual(&ModuleFilter::isIgnored));
-
     bp::enum_<MatchingEngine::eModuleMatchingMethod>("ModuleMatchingMethodCpp")
         .value("eMSimple", MatchingEngine::eMSimple)
         .value("eMWithStar", MatchingEngine::eMWithStar)

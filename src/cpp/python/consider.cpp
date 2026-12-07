@@ -30,81 +30,13 @@
 
 #include "consider.h"
 #include "axialtree.h"
-#include "../core/tracker.h"
 
-// using namespace boost::python;
-LPY_USING_NAMESPACE
+LPY_BEGIN_NAMESPACE
+namespace python {
 
-/*---------------------------------------------------------------------------*/
-
-/*---------------------------------------------------------------------------*/
-
-/*
-static std::stack<ConsiderFilterPtr> CONSIDERFILTER_STACK;
-static ConsiderFilterPtr CURRENT_CONSIDERFILTER = NULL;
-
-ConsiderFilterPtr 
-ConsiderFilter::current() { return CURRENT_CONSIDERFILTER; }
-
-void makeFilterCurrent(ConsiderFilter * filter = NULL)
+core::ModuleClassList resolveFilterModules(const std::string& modules)
 {
-	// printf("make filter current : %i\n",filter);
-	CONSIDERFILTER_STACK.push(CURRENT_CONSIDERFILTER);
-	CURRENT_CONSIDERFILTER = ConsiderFilterPtr(filter);
-}
-
-void makeFilterDone(ConsiderFilter * filter = NULL)
-{
-	// printf("done filter current : %i\n",filter);
-	if (filter != CURRENT_CONSIDERFILTER.get()) 
-		LsysError("Consider Filter to pop is different from current.");
-	else {
-		if (CONSIDERFILTER_STACK.empty()) 
-			LsysError("Consider Filter stack empty. Cannot done");
-		else {
-			CURRENT_CONSIDERFILTER = CONSIDERFILTER_STACK.top();
-			CONSIDERFILTER_STACK.pop();
-		}
-	}
-}
-
-void 
-ConsiderFilter::makeCurrent()
-{
-	makeFilterCurrent(this);
-}
-
-void ConsiderFilter::done()
-{
-	makeFilterDone(this);
-}
-
-bool ConsiderFilter::isCurrent()
-{
-	return CURRENT_CONSIDERFILTER.get() == this;
-}
-
-void 
-ConsiderFilter::makeNoneCurrent()
-{
-	makeFilterCurrent();
-}
-
-void ConsiderFilter::doneNone()
-{
-	makeFilterDone();
-}
-
-bool ConsiderFilter::isNoneCurrent()
-{
-	return !is_null_ptr(CURRENT_CONSIDERFILTER);
-}
-*/
-/*---------------------------------------------------------------------------*/
-
-ModuleClassList ConsiderFilter::resolveModules(const std::string& modules)
-{
-    ModuleClassList classes;
+    core::ModuleClassList classes;
     if (!modules.empty()) {
         const AxialTree tree(modules);
         classes.reserve(tree.size());
@@ -113,58 +45,5 @@ ModuleClassList ConsiderFilter::resolveModules(const std::string& modules)
     return classes;
 }
 
-ConsiderFilter::ConsiderFilter(const std::string& modules, eConsiderMethod method)
-    : ConsiderFilter(resolveModules(modules), method)
-{}
-
-ConsiderFilter::ConsiderFilter(const ModuleClassList& modules, eConsiderMethod method)
-    : RefCountObject(), core::ModuleClassFilter(modules, method)
-{
-    IncTracker(ConsiderFilter)
-}
-
-ConsiderFilter::~ConsiderFilter()
-{
-    DecTracker(ConsiderFilter)
-}
-
-bool ConsiderFilter::isIgnored(const ModuleClassPtr moduleclass) const
-{
-    return core::ModuleClassFilter::isIgnored(*moduleclass);
-}
-
-std::string ConsiderFilter::keyword() const { return core::ModuleClassFilter::keyword(); }
-std::string ConsiderFilter::str() const { return core::ModuleClassFilter::str(); }
-
-ConsiderFilterPtr ConsiderFilter::ignorePredefined() 
-{   
-    ModuleClassList mcl(ModuleClass::getPredefinedClasses());
-    std::vector<std::string> toremove;
-    toremove.push_back("");
-    toremove.push_back("[");
-    toremove.push_back("]");
-    for(std::vector<std::string>::const_iterator itn = toremove.begin(); itn != toremove.end(); ++itn){
-        ModuleClassList::iterator itm = mcl.begin();
-        for(; itm != mcl.end() && (*itm)->name != *itn; ++itm);
-        if(itm != mcl.end()) mcl.erase(itm);
-    }
-    return ConsiderFilterPtr(new ConsiderFilter(mcl,eIgnore)); 
-}
-/*---------------------------------------------------------------------------*/
-/*
-ConsiderFilterMaintainer::ConsiderFilterMaintainer(ConsiderFilterPtr _filter) : 
-    to_set(!(is_valid_ptr(_filter)?_filter->isCurrent():ConsiderFilter::isNoneCurrent())), filter(_filter)
-{ 
-	if (to_set) {
-		if(is_valid_ptr(filter))filter->makeCurrent();
-		else ConsiderFilter::makeNoneCurrent();
-	}
-}
-
-ConsiderFilterMaintainer::~ConsiderFilterMaintainer() { 
-	if (to_set) {
-		if(is_valid_ptr(filter))filter->done(); 
-		else ConsiderFilter::doneNone();
-	}
-}
-*/
+} // namespace python
+LPY_END_NAMESPACE

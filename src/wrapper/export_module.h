@@ -28,6 +28,7 @@
  # ---------------------------------------------------------------------------
  */
 
+#include "export_api.h"
 #include <plantgl/python/boost_python.h>
 
 
@@ -59,11 +60,7 @@ class module_func : public boost::python::def_visitor<module_func<ParamModule> >
     template <class classT>
     void visit(classT& c) const
 	{
-		c.def("argSize", &ParamModule::size)
-		 .def("empty",  &ParamModule::empty)
-		 .def("hasArg",  &ParamModule::hasArg)
-		 .def("__len__", &ParamModule::size)
-		 .def("__tuple__",  &ParamModule::toTuple)
+		c.def("__tuple__",  &ParamModule::toTuple)
 		 .def("__getitem__",&ParamModule::getItemAt)
 		 .def("__setitem__",&ParamModule::setItemAt)
 		 .def("__delitem__",&ParamModule::delItemAt)
@@ -76,11 +73,9 @@ class module_func : public boost::python::def_visitor<module_func<ParamModule> >
 		 .def(boost::python::self != boost::python::self)
 		 .add_property("args",&ParamModule::getPyArgs,&ParamModule::setPyArgs)
 		 .def("getParameterNames",&ParamModule::getParameterNames)
-		 .def("getParameterPosition",&ParamModule::getParameterPosition)
-		 .def("hasParameter",&ParamModule::hasParameter)
+		 .def(lpy_wrapper::ParameterMetadataBindings<ParamModule>())
 		 .def("getParameter",&ParamModule::getParameter)
 		 .def("setParameter",&ParamModule::setParameter)
-         .def("getNamedParameterNb",&ParamModule::getNamedParameterNb)
          .def("getNamedParameters",&ParamModule::getNamedParameters,(boost::python::arg("receiver"),boost::python::arg("fromIndex")=0))
         ;
     }

@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
+#include "../export_api.h"
 #include "export_cpp.h"
 #include "matching_conversions.h"
 #include "cpp/lsysrule.h"
@@ -123,16 +124,8 @@ void export_cpp_lsysrule()
              bp::arg("id") = 0, bp::arg("group") = 0, bp::arg("prefix") = 'p')),
              "Build a native rule. body(captures) returns modules, or None to decline the rule.")
         .def(bp::init<const LsysRule&>())
-        .add_property("id", &LsysRule::getId, &LsysRule::setId)
-        .add_property("groupId", &LsysRule::getGroupId, &LsysRule::setGroupId)
-        .def("name", &LsysRule::name)
+        .def(lpy_wrapper::RuleBindings<LsysRule>())
         .def("__str__", &LsysRule::name)
-        .def("nbParameters", &LsysRule::nbParameters)
-        .def("nbContexts", &LsysRule::nbContexts)
-        .def("isContextFree", &LsysRule::isContextFree)
-        .def("hasQuery", &LsysRule::hasQuery)
-        .def("forwardCompatible", &LsysRule::forwardCompatible)
-        .def("backwardCompatible", &LsysRule::backwardCompatible)
         .def("consider", consider, bp::arg("filter"))
         .def("parameterNames", +[](const LsysRule& rule) { return python_list(rule.formalParameters()); })
         .def("predecessor", &LsysRule::predecessor, bp::return_value_policy<bp::copy_const_reference>())

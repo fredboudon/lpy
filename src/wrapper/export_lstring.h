@@ -49,31 +49,14 @@ LString& py_lstring_imult(LString* lstring, int i) {
 }
 
 template<class LString>
-size_t normedindex(LString * tree, boost::python::object pos, bool start = true)
-{ 
-  int ipos = 0;   
-  size_t len = tree->size();
-  if (pos == boost::python::object()) {
-    ipos = (start?0:len);
-  }
-  else {
-    ipos = boost::python::extract<int>(pos)();
-  } 
-  while (ipos < 0) ipos += len;
-  while (ipos > len) ipos -= len;
-  return (size_t)ipos;
-}
-
-
-template<class LString>
-boost::python::object iter_to_int(LString * tree, typename LString::const_iterator pos)
+boost::python::object iter_to_int(const LString* tree, typename LString::const_iterator pos)
 { 
   if (pos == tree->end()) return boost::python::object();
   else return boost::python::object(tree->pos(pos));
 }
 
 template<class LString>
-boost::python::object veciter_to_list(LString * tree, std::vector<typename LString::const_iterator> res)
+boost::python::object veciter_to_list(const LString* tree, std::vector<typename LString::const_iterator> res)
 {
   typedef std::vector<typename LString::const_iterator> IterVector;
   typedef typename IterVector::const_iterator IterVectorIterator;
@@ -90,7 +73,7 @@ boost::python::object veciter_to_list(LString * tree, std::vector<typename LStri
 
 
 template<class LString>
-typename LString::const_iterator int_to_iter(LString * tree, int pos)
+typename LString::const_iterator int_to_iter(const LString* tree, int pos)
 { 
   size_t len= tree->size();
   if(pos < 0)pos += len;
@@ -105,27 +88,27 @@ typename LString::const_iterator int_to_iter(LString * tree, int pos)
 
 
 template<class LString>
-boost::python::object py_roots(LString * tree, ConsiderFilter * filter = NULL)
+boost::python::object py_roots(const LString* tree, const core::ModuleFilter* filter = nullptr)
 { return veciter_to_list(tree,tree->roots(filter)); }
 
 template<class LString>
-boost::python::object py_parent(LString * tree, int pos, ConsiderFilter * filter = NULL)
-{ return iter_to_int(tree,tree->parent(int_to_iter(tree,pos), ConsiderFilterPtr(filter))); }
+boost::python::object py_parent(const LString* tree, int pos, const core::ModuleFilter* filter = nullptr)
+{ return iter_to_int(tree,tree->parent(int_to_iter(tree,pos), filter)); }
 
 template<class LString>
-boost::python::object py_children(LString * tree, int pos, ConsiderFilter * filter = NULL)
+boost::python::object py_children(const LString* tree, int pos, const core::ModuleFilter* filter = nullptr)
 { return veciter_to_list(tree,tree->children(int_to_iter(tree,pos),filter)); }
 
 template<class LString>
-boost::python::object py_lateral_children(LString * tree, int pos, ConsiderFilter * filter = NULL)
+boost::python::object py_lateral_children(const LString* tree, int pos, const core::ModuleFilter* filter = nullptr)
 { return veciter_to_list(tree,tree->lateral_children(int_to_iter(tree,pos),filter)); }
 
 template<class LString>
-boost::python::object py_direct_child(LString * tree, int pos, ConsiderFilter * filter = NULL)
+boost::python::object py_direct_child(const LString* tree, int pos, const core::ModuleFilter* filter = nullptr)
 { return iter_to_int(tree,tree->direct_child(int_to_iter(tree,pos),filter)); }
 
 template<class LString>
-boost::python::object py_typed_children(LString * tree, int pos, char edge_type, ConsiderFilter * filter = NULL)
+boost::python::object py_typed_children(const LString* tree, int pos, char edge_type, const core::ModuleFilter* filter = nullptr)
 { if (edge_type == '<') return py_direct_child<LString>(tree,pos,filter);
   else if (edge_type == '+') return py_lateral_children<LString>(tree,pos,filter);
   else {
@@ -136,43 +119,43 @@ boost::python::object py_typed_children(LString * tree, int pos, char edge_type,
 }
 
 template<class LString>
-boost::python::object py_endBracket(LString * tree, int pos, bool startingBeforePos) 
+boost::python::object py_endBracket(const LString* tree, int pos, bool startingBeforePos)
 { return iter_to_int(tree,tree->endBracket(int_to_iter(tree,pos),startingBeforePos)); }
 
 template<class LString>
-boost::python::object py_beginBracket(LString * tree, int pos, bool startingAfterPos) 
+boost::python::object py_beginBracket(const LString* tree, int pos, bool startingAfterPos)
 { return iter_to_int(tree,tree->beginBracket(int_to_iter(tree,pos),startingAfterPos)); }
 
 template<class LString>
-boost::python::object py_complex1(LString * tree, int pos, int scale, ConsiderFilter * filter = NULL)
+boost::python::object py_complex1(const LString* tree, int pos, int scale, const core::ModuleFilter* filter = nullptr)
 { return iter_to_int(tree,tree->complex(int_to_iter(tree,pos),scale,filter)); }
 
 template<class LString>
-boost::python::object py_complex(LString * tree, int pos, ConsiderFilter * filter = NULL)
+boost::python::object py_complex(const LString* tree, int pos, const core::ModuleFilter* filter = nullptr)
 { return iter_to_int(tree,tree->complex(int_to_iter(tree,pos),filter)); }
 
 template<class LString>
-boost::python::object py_components(LString * tree, int pos, ConsiderFilter * filter = NULL)
+boost::python::object py_components(const LString* tree, int pos, const core::ModuleFilter* filter = nullptr)
 { return veciter_to_list(tree,tree->components(int_to_iter(tree,pos),filter) ); }
 
 template<class LString>
-boost::python::object py_components_at_scale(LString * tree, int pos, int scale, ConsiderFilter * filter = NULL)
+boost::python::object py_components_at_scale(const LString* tree, int pos, int scale, const core::ModuleFilter* filter = nullptr)
 { return veciter_to_list(tree,tree->components_at_scale(int_to_iter(tree,pos),scale,filter)); }
 
 template<class LString>
-boost::python::object py_successor_at_scale(LString * tree, int pos, int scale, ConsiderFilter * filter = NULL)
+boost::python::object py_successor_at_scale(const LString* tree, int pos, int scale, const core::ModuleFilter* filter = nullptr)
 { return iter_to_int(tree,successor_at_scale(int_to_iter(tree,pos),scale,tree->const_end(),filter)); }
 
 template<class LString>
-boost::python::object py_successor_at_level(LString * tree, int pos, int scale, ConsiderFilter * filter = NULL)
+boost::python::object py_successor_at_level(const LString* tree, int pos, int scale, const core::ModuleFilter* filter = nullptr)
 { return iter_to_int(tree,successor_at_level(int_to_iter(tree,pos),scale,tree->const_end(),filter)); }
 
 template<class LString>
-boost::python::object py_predecessor_at_scale(LString * tree, int pos, int scale, ConsiderFilter * filter = NULL)
+boost::python::object py_predecessor_at_scale(const LString* tree, int pos, int scale, const core::ModuleFilter* filter = nullptr)
 { return iter_to_int(tree,predecessor_at_scale(int_to_iter(tree,pos),scale,tree->const_begin(),tree->const_end(),filter)); }
 
 template<class LString>
-boost::python::object py_predecessor_at_level(LString * tree, int pos, int scale, ConsiderFilter * filter = NULL)
+boost::python::object py_predecessor_at_level(const LString* tree, int pos, int scale, const core::ModuleFilter* filter = nullptr)
 { return iter_to_int(tree,predecessor_at_level(int_to_iter(tree,pos),scale,tree->const_begin(),tree->const_end(),filter)); }
 
 template<class LString>
@@ -201,56 +184,89 @@ template<class LString>
 void py_insert_lstring(LString * first, int i, const std::string& pattern) { first->insertItemAt(i,LString(pattern)); }
 
 
-template<class LString>
-boost::python::object py_getslice(LString * tree, boost::python::slice sl) 
-{ 
-    size_t start = normedindex(tree,sl.start());
-    size_t stop = normedindex(tree,sl.stop(), false);
-    LString result = tree->template getRange<LString>(start, stop); 
-    return boost::python::object(result);
-}
+struct LStringSlice {
+    Py_ssize_t start, stop, step, size;
+
+    LStringSlice(const boost::python::slice& slice, std::size_t length) {
+        if (PySlice_GetIndicesEx(slice.ptr(), length, &start, &stop, &step, &size) < 0)
+            boost::python::throw_error_already_set();
+    }
+};
 
 template<class LString>
-void py_delslice(LString * tree, boost::python::slice sl) 
-{ 
-    size_t start = normedindex(tree,sl.start());
-    size_t stop = normedindex(tree,sl.stop(), false);
-    tree->removeRange(start, stop); 
-}
-
-template<class LString>
-class lstring_func : public boost::python::def_visitor<lstring_func<LString> >
+LString py_getslice(const LString& tree, const boost::python::slice& input)
 {
-    typedef LString LStringType;
-    typedef typename LString::ModuleType Module;
+    const LStringSlice slice(input, tree.size());
+    if (slice.size == 0) return {};
+    if (slice.step == 1) return LString(tree.cbegin() + slice.start, tree.cbegin() + slice.stop);
 
+    LString result;
+    for (Py_ssize_t count = 0; count < slice.size; ++count)
+        result.append(tree[slice.start + count * slice.step]);
+    return result;
+}
+
+template<class LString>
+void py_delslice(LString& tree, const boost::python::slice& input)
+{
+    const LStringSlice slice(input, tree.size());
+    if (slice.size == 0) return;
+    if (slice.step == 1) {
+        tree.removeRange(slice.start, slice.stop);
+        return;
+    }
+
+    // Delete from right to left so earlier positions stay valid.
+    for (Py_ssize_t count = 0; count < slice.size; ++count) {
+        const auto offset = slice.step < 0 ? count : slice.size - count - 1;
+        tree.erase(tree.cbegin() + slice.start + offset * slice.step);
+    }
+}
+
+template<class LString, bool BorrowModule = true>
+class lstring_func : public boost::python::def_visitor<lstring_func<LString, BorrowModule>>
+{
+    using Module = typename LString::ModuleType;
     friend class boost::python::def_visitor_access;
 
-    template <class classT>
-    void visit(classT& c) const
-	{
-		c.def("argSize", &LString::size)
-		 .def("empty",  &LString::empty)
-		 .def("clear",  &LString::clear)
-		 .def("__len__", &LString::size)
-		 .def("__getitem__",&LString::getItemAt, boost::python::return_internal_reference<1>())
+    template<class Class>
+    void visit(Class& c) const
+    {
+        if constexpr (BorrowModule) {
+            c.def("__getitem__", &LString::getItemAt, boost::python::return_internal_reference<1>());
+        } else {
+            c.def("__getitem__", +[](const LString& tree, int index) {
+                try { return Module(tree.getItemAt(index)); }
+                catch (const std::out_of_range&) {
+                    PyErr_SetString(PyExc_IndexError, "index out of range");
+                    boost::python::throw_error_already_set();
+                    throw;
+                }
+            });
+        }
+        if constexpr (std::is_constructible_v<LString, std::string>) {
+            c.def("append", &py_append_lstring<LString>)
+             .def("prepend", &py_prepend_lstring<LString>)
+             .def("insertAt", &py_insert_lstring<LString>);
+        }
+        c.def("argSize", &LString::size)
+         .def("empty", &LString::empty)
+         .def("clear", &LString::clear)
+         .def("__len__", &LString::size)
          .def("__getitem__",&py_getslice<LString>)
 		 .def("__setitem__",&LString::setItemAt)
 		 .def("__delitem__",&LString::removeItemAt)
 		 .def("__delitem__",&py_delslice<LString>)
 		 .def("append",(void(LString::*)(const Module&))&LString::append)
 		 .def("append",(void(LString::*)(const LString&))&LString::append)
-		 .def("append",&py_append_lstring<LString>)
 		 .def("__iadd__",&py_iadd_lstring<LString>, boost::python::return_internal_reference<1>())
 		 .def("__iadd__",&py_iadd_lstring_mod<LString>, boost::python::return_internal_reference<1>())
 		 .def("__add__",&py_add_lstring<LString>)
 		 .def("__add__",&py_add_lstring_mod<LString>)
 		 .def("prepend",(void(LString::*)(const Module&))&LString::prepend)
 		 .def("prepend",(void(LString::*)(const LString&))&LString::prepend)
-		 .def("prepend",&py_prepend_lstring<LString>)
 		 .def("insertAt",(void(LString::*)(int,const Module&))&LString::insertItemAt)
 		 .def("insertAt",(void(LString::*)(int,const LString&))&LString::insertItemAt)
-		 .def("insertAt",&py_insert_lstring<LString>)
 		 .def("__mul__",&py_lstring_mult<LString>)
 		 .def("__imul__",&py_lstring_imult<LString>, boost::python::return_internal_reference<1>())
 
@@ -261,23 +277,23 @@ class lstring_func : public boost::python::def_visitor<lstring_func<LString> >
 		 .def( "isAPath", &LString::isAPath )
 		 .def( "hasRequestModule", &LString::hasRequestModule )
 
-		 .def( "roots",  &py_roots<LString>, (boost::python::arg("filter") = ConsiderFilterPtr()) ) 
-		 .def( "parent", &py_parent<LString>, (boost::python::arg("pos"),boost::python::arg("filter") = ConsiderFilterPtr()) ) 
-		 .def( "children",   &py_children<LString>, (boost::python::arg("pos"),boost::python::arg("filter") = ConsiderFilterPtr()) ) 
-		 .def( "children",   &py_typed_children<LString>, (boost::python::arg("pos"),boost::python::arg("edge_type"),boost::python::arg("filter") = ConsiderFilterPtr()) ) 
+		 .def( "roots",  &py_roots<LString>, (boost::python::arg("filter") = boost::python::object()) )
+		 .def( "parent", &py_parent<LString>, (boost::python::arg("pos"),boost::python::arg("filter") = boost::python::object()) )
+		 .def( "children",   &py_children<LString>, (boost::python::arg("pos"),boost::python::arg("filter") = boost::python::object()) )
+		 .def( "children",   &py_typed_children<LString>, (boost::python::arg("pos"),boost::python::arg("edge_type"),boost::python::arg("filter") = boost::python::object()) )
 		 
-		 .def( "lateral_children", &py_lateral_children<LString>, (boost::python::arg("pos"),boost::python::arg("filter") = ConsiderFilterPtr()) ) 
-		 .def( "direct_child", &py_direct_child<LString>, (boost::python::arg("pos"),boost::python::arg("filter") = ConsiderFilterPtr()) ) 
+		 .def( "lateral_children", &py_lateral_children<LString>, (boost::python::arg("pos"),boost::python::arg("filter") = boost::python::object()) )
+		 .def( "direct_child", &py_direct_child<LString>, (boost::python::arg("pos"),boost::python::arg("filter") = boost::python::object()) )
 		 .def( "endBracket", &py_endBracket<LString>, (bp::arg("startingBeforePos")=false) ) 
 		 .def( "beginBracket", &py_beginBracket<LString>, (bp::arg("startingAfterPos")=false) ) 
-         .def( "complex", &py_complex1<LString>, (boost::python::arg("pos"),boost::python::arg("filter") = ConsiderFilterPtr()) ) 
-         .def( "complex", &py_complex<LString>, (boost::python::arg("pos"),boost::python::arg("scale"),boost::python::arg("filter") = ConsiderFilterPtr()) ) 
-         .def( "components", &py_components<LString>, (boost::python::arg("pos"),boost::python::arg("filter") = ConsiderFilterPtr()) ) 
-         .def( "components_at_scale", &py_components_at_scale<LString>, (boost::python::arg("pos"),boost::python::arg("scale"),boost::python::arg("filter") = ConsiderFilterPtr()) ) 
-		 .def( "successor_at_scale", &py_successor_at_scale<LString>, (boost::python::arg("pos"),boost::python::arg("scale"),boost::python::arg("filter") = ConsiderFilterPtr()) ) 
-		 .def( "successor_at_level", &py_successor_at_level<LString>, (boost::python::arg("pos"),boost::python::arg("level"),boost::python::arg("filter") = ConsiderFilterPtr()) ) 
-		 .def( "predecessor_at_scale", &py_predecessor_at_scale<LString>, (boost::python::arg("pos"),boost::python::arg("scale"),boost::python::arg("filter") = ConsiderFilterPtr()) ) 
-		 .def( "predecessor_at_level", &py_predecessor_at_level<LString>, (boost::python::arg("pos"),boost::python::arg("level"),boost::python::arg("filter") = ConsiderFilterPtr()) ) 
+         .def( "complex", &py_complex1<LString>, (boost::python::arg("pos"),boost::python::arg("filter") = boost::python::object()) )
+         .def( "complex", &py_complex<LString>, (boost::python::arg("pos"),boost::python::arg("scale"),boost::python::arg("filter") = boost::python::object()) )
+         .def( "components", &py_components<LString>, (boost::python::arg("pos"),boost::python::arg("filter") = boost::python::object()) )
+         .def( "components_at_scale", &py_components_at_scale<LString>, (boost::python::arg("pos"),boost::python::arg("scale"),boost::python::arg("filter") = boost::python::object()) )
+		 .def( "successor_at_scale", &py_successor_at_scale<LString>, (boost::python::arg("pos"),boost::python::arg("scale"),boost::python::arg("filter") = boost::python::object()) )
+		 .def( "successor_at_level", &py_successor_at_level<LString>, (boost::python::arg("pos"),boost::python::arg("level"),boost::python::arg("filter") = boost::python::object()) )
+		 .def( "predecessor_at_scale", &py_predecessor_at_scale<LString>, (boost::python::arg("pos"),boost::python::arg("scale"),boost::python::arg("filter") = boost::python::object()) )
+		 .def( "predecessor_at_level", &py_predecessor_at_level<LString>, (boost::python::arg("pos"),boost::python::arg("level"),boost::python::arg("filter") = boost::python::object()) )
 		 ;
     }
 };

@@ -11,7 +11,7 @@ namespace detail {
 
 struct RuleBackend {
     using String = AxialTree;
-    using Pattern = PatternString<PatternModule>;
+    using Pattern = cpp::PatternString;
     using Matching = MatchingEngine;
     using Arguments = MatchArguments;
     using IteratorMap = Matching::IteratorMap;

@@ -235,6 +235,9 @@ public:
 
 /*---------------------------------------------------------------------------*/
 
+namespace python {
+using LPY(MatchingEngine);
+} // namespace python
 LPY_END_NAMESPACE
 
 #endif

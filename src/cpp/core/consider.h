@@ -13,13 +13,21 @@ struct ModuleFilter {
     virtual bool isIgnored(const Module&) const = 0;
 };
 
-class ModuleClassFilter : public ModuleFilter {
+class ConsiderFilter;
+using ConsiderFilterPtr = std::shared_ptr<ConsiderFilter>;
+
+class ConsiderFilter : public ModuleFilter {
 public:
-    ModuleClassFilter(const ModuleClassList& modules, eConsiderMethod method) : method_(method) {
+    explicit ConsiderFilter(const ModuleClassList& modules, eConsiderMethod method = eConsider) : method_(method) {
         for (const auto& module : modules) modules_.insert_or_assign(module->getId(), module);
     }
 
     bool isIgnored(const Module& module) const override { return isIgnored(*module.getClass()); }
+    bool isIgnored(const ModuleClassPtr& module) const { return isIgnored(*module); }
+    bool isIgnored(const std::string& module) const { return isIgnored(ModuleClassTable::get().getClass(module)); }
+    bool isConsidered(const Module& module) const { return !isIgnored(module); }
+    bool isConsidered(const ModuleClassPtr& module) const { return !isIgnored(module); }
+    bool isConsidered(const std::string& module) const { return !isIgnored(module); }
 
     bool isIgnored(const ModuleClass& module) const {
         if (modules_.empty()) return false;
@@ -28,6 +36,23 @@ public:
     }
 
     eConsiderMethod method() const { return method_; }
+    bool ignoring() const { return method_ == eIgnore; }
+
+    static ConsiderFilterPtr make(const ModuleClassList& modules, eConsiderMethod method) {
+        return modules.empty() ? ConsiderFilterPtr{} : std::make_shared<ConsiderFilter>(modules, method);
+    }
+
+    static ConsiderFilterPtr consider(const ModuleClassList& modules) { return make(modules, eConsider); }
+    static ConsiderFilterPtr ignore(const ModuleClassList& modules) { return make(modules, eIgnore); }
+
+    static ConsiderFilterPtr ignorePredefined() {
+        ModuleClassList modules;
+        for (const auto& module : ModuleClass::getPredefinedClasses()) {
+            if (!module->name.empty() && !module->isLeftBracket() && !module->isRightBracket())
+                modules.push_back(module);
+        }
+        return std::make_shared<ConsiderFilter>(modules, eIgnore);
+    }
 
     std::string keyword() const {
         std::string result;
@@ -47,6 +72,8 @@ private:
     std::unordered_map<std::size_t, ModuleClassPtr> modules_;
     eConsiderMethod method_;
 };
+
+using ModuleClassFilter = ConsiderFilter;
 
 } // namespace core
 LPY_END_NAMESPACE

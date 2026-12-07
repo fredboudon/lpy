@@ -28,6 +28,7 @@
  # ---------------------------------------------------------------------------
  */
 
+#include "export_api.h"
 #include "python/lsyscontext.h"
 #include "python/compilation.h"
 #include "python/patternstring.h"
@@ -171,9 +172,7 @@ void export_LsysContext(){
 	.def("get",            &LsysContext::getObject)
 	.def("__setitem__",    &LsysContext::setObject)
 	.def("__delitem__",    &LsysContext::delObject)
-	.def("makeCurrent",    &LsysContext::makeCurrent)
-	.def("isCurrent",      &LsysContext::isCurrent)
-	.def("done",           &LsysContext::done)
+	.def(lpy_wrapper::ContextBindings<LsysContext>())
 	.def("currentContext", &LsysContext::currentContext,return_value_policy<reference_existing_object>())
 	.staticmethod("currentContext")
 	.def("current", &LsysContext::current,return_value_policy<reference_existing_object>())
@@ -184,20 +183,14 @@ void export_LsysContext(){
 	.staticmethod("default")
 	.def("globalContext", &LsysContext::globalContext,return_value_policy<reference_existing_object>())
 	.staticmethod("globalContext")
-	.def("backward",      &LsysContext::backward)
-	.def("forward",      &LsysContext::forward)
-	.def("isForward",      &LsysContext::isForward)
-	.def("stop",      &LsysContext::stop)
 	.def("nproduce",  (void (LsysContext::*)(const AxialTree&) )&LsysContext::nproduce)
     .def("nproduce",  (void (LsysContext::*)(const boost::python::list&) )&LsysContext::nproduce)
-	.def("useGroup",  &LsysContext::useGroup)
-    .def("getGroup",  &LsysContext::getGroup)
 	.def("frameDisplay",  &LsysContext::frameDisplay,(bp::arg("enabled")=true))
     .def("isFrameDisplayed",  &LsysContext::isFrameDisplayed)
     .def("isSelectionAlwaysRequired", &LsysContext::isSelectionAlwaysRequired)
     .def("setSelectionAlwaysRequired", &LsysContext::setSelectionAlwaysRequired)
     .def("requestSelection", &LsysContext::requestSelection,(bp::arg("message")))
-    .def("getIterationNb", &LsysContext::getIterationNb)
+
     .def("isAnimationEnabled",  &LsysContext::isAnimationEnabled)
 	.add_property("__production_buffer__",&LsysContext::get_nproduction,&LsysContext::set_nproduction)
 	.def("__reset_production_buffer",&LsysContext::reset_nproduction)

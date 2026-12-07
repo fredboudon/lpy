@@ -28,6 +28,7 @@
  # ---------------------------------------------------------------------------
  */
 
+#include "export_api.h"
 #include "python/lsystem.h"
 #include <plantgl/python/export_list.h>
 using namespace boost::python;
@@ -118,10 +119,7 @@ void export_Lsystem(){
 	  ("Lsystem", init<optional<std::string,boost::python::dict> >("Lsystem([filename])", args("filename","globals")))
 	.enable_pickling()
 	.add_property("axiom",&lsys_axiom,(void(Lsystem::*)(const AxialTree&))&Lsystem::setAxiom)
-	.add_property("derivationLength",&Lsystem::derivationLength,&Lsystem::setDerivationLength)
-	.add_property("decompositionMaxDepth",&Lsystem::decompositionMaxDepth,&Lsystem::setDecompositionMaxDepth)
-	.add_property("interpretationMaxDepth",&Lsystem::interpretationMaxDepth,&Lsystem::setInterpretationMaxDepth)
-	.add_property("filename",&Lsystem::getFilename,&Lsystem::setFilename)
+	.def(lpy_wrapper::SystemBindings<Lsystem>())
 	.def("__str__", &Lsystem::str)
 	//.def("__repr__", &Lsystem::str)
 	.def("context", (LsysContext*(Lsystem::*)())&Lsystem::context,return_internal_reference<>(),"Return execution context of the L-system. See also execContext.")
@@ -148,11 +146,6 @@ void export_Lsystem(){
 	.def("stepInterpretation", &Lsystem::stepInterpretation,"Apply interpretation step by step and display construction of the scene.")
 	.def("plot", (void(Lsystem::*)(AxialTree&,bool))&Lsystem::plot,(bp::arg("lstring"),bp::arg("checkLastComputedScene")=false),"Apply interpretation with execContext().turtle and plot the resulting scene. If checkLastComputedScene, check whether during last iteration a scene was computed. If yes reuse it.")
 	.def("interpret", &Lsystem::interpret,"Apply interpretation rule and gives the resulting string.")
-	.def("nbProductionRules", &Lsystem::nbProductionRules, (bp::arg("group")=0))
-	.def("nbDecompositionRules", &Lsystem::nbDecompositionRules, (bp::arg("group")=0))
-	.def("nbInterpretationRules", &Lsystem::nbInterpretationRules, (bp::arg("group")=0))
-	.def("nbTotalRules", &Lsystem::nbTotalRules,"Return total number of rules considering all groups")
-	.def("nbGroups", &Lsystem::nbGroups,"Return number of groups")
 	.def("productionRule", py_productionRule, return_internal_reference<>(), (bp::arg("ruleid")=0,bp::arg("group")=0))
 	.def("decompositionRule", py_decompositionRule, return_internal_reference<>(), (bp::arg("ruleid")=0,bp::arg("group")=0))
 	.def("interpretationRule", py_interpretationRule, return_internal_reference<>(), (bp::arg("ruleid")=0,bp::arg("group")=0))

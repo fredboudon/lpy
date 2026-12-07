@@ -28,79 +28,71 @@
  # ---------------------------------------------------------------------------
  */
 
-#include <plantgl/python/export_refcountptr.h>
 #include "python/consider.h"
+#include <boost/python.hpp>
+#include <boost/python/stl_iterator.hpp>
 
-using namespace boost::python;
-#define bp boost::python
+namespace bp = boost::python;
 LPY_USING_NAMESPACE
 
-DEF_POINTEE( ConsiderFilter )
+namespace {
 
-void export_Consider(){
+using core::Module;
+using core::ModuleClassPtr;
+using core::ModuleFilter;
 
-    enum_<eConsiderMethod>("eConsiderMethod")
-	  .value("eConsider",eConsider)
-	  .value("eIgnore",eIgnore)
-	  .export_values()
-	  ;
+struct PythonModuleFilter : ModuleFilter, bp::wrapper<ModuleFilter> {
+    bool isIgnored(const Module& module) const override {
+        if (const auto implementation = get_override("isIgnored")) return implementation(Module(module));
+        PyErr_SetString(PyExc_NotImplementedError, "override ModuleFilter.isIgnored");
+        bp::throw_error_already_set();
+        return false;
+    }
+};
 
-    class_<ConsiderFilter,ConsiderFilterPtr,boost::noncopyable>
-	("ConsiderFilter", "Filter on the module to consider in the context of the rules", 
-		init<std::string,optional<eConsiderMethod> >("Create a filter of module",args("modules","method") ))
+ConsiderFilterPtr make_filter(const bp::object& modules, eConsiderMethod method)
+{
+    const bp::extract<std::string> text(modules);
+    if (text.check()) return std::make_shared<ConsiderFilter>(LPY(python::resolveFilterModules)(text()), method);
+    using Iterator = bp::stl_input_iterator<ModuleClassPtr>;
+    return std::make_shared<ConsiderFilter>(core::ModuleClassList(Iterator(modules), Iterator{}), method);
+}
 
-	// .def("clear",          &ConsiderFilter::clear)
-	// .def("empty",          &ConsiderFilter::empty)
-	.def("isConsidered",   
-	(bool (ConsiderFilter::*)(const std::string& module) const)
-						   &ConsiderFilter::isConsidered)
-	.def("isIgnored",      
-	(bool (ConsiderFilter::*)(const std::string& module) const)
-						   &ConsiderFilter::isIgnored)
-	.def("isConsidered",   
-	(bool (ConsiderFilter::*)(const Module& module) const)
-						   &ConsiderFilter::isConsidered)
-	.def("isIgnored",      
-	(bool (ConsiderFilter::*)(const Module& module) const)
-						   &ConsiderFilter::isIgnored)
-	.def("isConsidered",   
-	(bool (ConsiderFilter::*)(const ModuleClassPtr module) const)
-						   &ConsiderFilter::isConsidered)
-	.def("isIgnored",      
-	(bool (ConsiderFilter::*)(const ModuleClassPtr module) const)
-						   &ConsiderFilter::isIgnored)
+template<eConsiderMethod Method>
+ConsiderFilterPtr make_named_filter(const bp::object& modules)
+{
+    const bp::extract<std::string> text(modules);
+    if (text.check() ? text().empty() : bp::len(modules) == 0) return {};
+    return make_filter(modules, Method);
+}
 
-	.def("ignoring",       &ConsiderFilter::ignoring)
-	.def("keyword",        &ConsiderFilter::keyword)
+} // namespace
 
-	.def("str",            &ConsiderFilter::str)
-/*
-	.def("makeCurrent",    &ConsiderFilter::makeCurrent)
-	.def("done",		   &ConsiderFilter::done)
-	.def("isCurrent",	   &ConsiderFilter::isCurrent)
+void export_Consider()
+{
+    bp::enum_<eConsiderMethod>("eConsiderMethod")
+        .value("eConsider", eConsider)
+        .value("eIgnore", eIgnore)
+        .export_values();
 
-	.def("makeNoneCurrent",    &ConsiderFilter::makeNoneCurrent)
-	.staticmethod("makeNoneCurrent")
-	.def("doneNone",		   &ConsiderFilter::doneNone)
-	.staticmethod("doneNone")
-	.def("isNoneCurrent",	   &ConsiderFilter::isNoneCurrent)
-	.staticmethod("isNoneCurrent")
+    bp::class_<PythonModuleFilter, boost::noncopyable>("ModuleFilter")
+        .def("isIgnored", bp::pure_virtual(&ModuleFilter::isIgnored));
+    bp::scope().attr("ModuleFilterCpp") = bp::scope().attr("ModuleFilter");
 
-	.def("current",	   &ConsiderFilter::current)
-	.staticmethod("current")
-*/
-	.def("consider",       &ConsiderFilter::consider)
-	.staticmethod("consider")
-
-    .def("ignore",         &ConsiderFilter::ignore)
-    .staticmethod("ignore")
-
-    .def("ignorePredefined",         &ConsiderFilter::ignorePredefined)
-    .staticmethod("ignorePredefined")
-
-
-	;
-
-
-
+    bp::class_<ConsiderFilter, ConsiderFilterPtr, bp::bases<ModuleFilter>, boost::noncopyable>(
+        "ConsiderFilter", "Filter the modules to consider in a rule context.", bp::no_init)
+        .def("__init__", bp::make_constructor(make_filter, bp::default_call_policies(),
+            (bp::arg("modules"), bp::arg("method") = eConsider)))
+        .def("isIgnored", static_cast<bool (ConsiderFilter::*)(const std::string&) const>(&ConsiderFilter::isIgnored))
+        .def("isIgnored", static_cast<bool (ConsiderFilter::*)(const Module&) const>(&ConsiderFilter::isIgnored))
+        .def("isIgnored", static_cast<bool (ConsiderFilter::*)(const ModuleClassPtr&) const>(&ConsiderFilter::isIgnored))
+        .def("isConsidered", static_cast<bool (ConsiderFilter::*)(const std::string&) const>(&ConsiderFilter::isConsidered))
+        .def("isConsidered", static_cast<bool (ConsiderFilter::*)(const Module&) const>(&ConsiderFilter::isConsidered))
+        .def("isConsidered", static_cast<bool (ConsiderFilter::*)(const ModuleClassPtr&) const>(&ConsiderFilter::isConsidered))
+        .def("ignoring", &ConsiderFilter::ignoring)
+        .def("keyword", &ConsiderFilter::keyword)
+        .def("str", &ConsiderFilter::str)
+        .def("consider", make_named_filter<eConsider>).staticmethod("consider")
+        .def("ignore", make_named_filter<eIgnore>).staticmethod("ignore")
+        .def("ignorePredefined", &ConsiderFilter::ignorePredefined).staticmethod("ignorePredefined");
 }

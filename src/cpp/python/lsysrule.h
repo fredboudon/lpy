@@ -194,6 +194,9 @@ using RulePtrMap = core::RulePtrMap<LsysRule>;
 
 /*---------------------------------------------------------------------------*/
 
+namespace python {
+using LPY(LsysRule);
+} // namespace python
 LPY_END_NAMESPACE
 
 #endif

@@ -28,99 +28,19 @@
 # ---------------------------------------------------------------------------
 */
 
-#ifndef __CONSIDER_H__
-#define __CONSIDER_H__
+#pragma once
 
 #include "../core/consider.h"
-#include "module.h"
 
 LPY_BEGIN_NAMESPACE
+using core::ConsiderFilter;
+using core::ConsiderFilterPtr;
 
-/*---------------------------------------------------------------------------*/
+namespace python {
+using core::ConsiderFilter;
+using core::ConsiderFilterPtr;
+using core::ModuleFilter;
 
-class ConsiderFilter;
-typedef RCPtr<ConsiderFilter> ConsiderFilterPtr;
-
-class LPY_API ConsiderFilter  : public TOOLS(RefCountObject), public core::ModuleClassFilter {
-public:
-
-  ConsiderFilter(const std::string& modules, eConsiderMethod method = eConsider);
-
-  ConsiderFilter(const ModuleClassList& modules, eConsiderMethod method = eConsider);
-
-  ~ConsiderFilter();
-
-  static ModuleClassList resolveModules(const std::string& modules);
-
-  // isConsidered
-  inline bool isConsidered(const std::string& module) const
-  { return !isIgnored(module); }
-
-  inline bool isConsidered(const Module& module) const
-  { return !isIgnored(module.getClass()); }
-
-  inline bool isConsidered(const ModuleClassPtr moduleclass) const
-  { return !isIgnored(moduleclass); }
-
-  // isIgnored
-  inline bool isIgnored(const std::string& module) const
-  { return isIgnored(ModuleClassTable::get().getClass(module)); }
-
-  inline bool isIgnored(const Module& module) const override
-  { return isIgnored(module.getClass()); }
-
-  bool isIgnored(const ModuleClassPtr module) const;
-
-  inline bool ignoring() const { return method() == eIgnore; }
-  inline eConsiderMethod method() const { return core::ModuleClassFilter::method(); }
-
-  std::string keyword() const;
-
-  std::string str() const;
-  inline const char * c_str() const { return str().c_str(); }
-
-/*  
-  void makeCurrent();
-  void done();
-  bool isCurrent();
-
-  static void makeNoneCurrent();
-  static void doneNone();
-  static bool isNoneCurrent();
-
-  static ConsiderFilterPtr current();
-*/
-
-  static ConsiderFilterPtr consider(const std::string& modules)
-  {   
-	  if (modules.empty()) return ConsiderFilterPtr();
-	  return ConsiderFilterPtr(new ConsiderFilter(modules)); 
-  }
-
-  static ConsiderFilterPtr ignore(const std::string& modules) 
-  {   
-      if (modules.empty()) return ConsiderFilterPtr();
-      return ConsiderFilterPtr(new ConsiderFilter(modules,eIgnore)); 
-  }
-
-  static ConsiderFilterPtr ignorePredefined() ;
-
-};
-
-
-/*
-struct ConsiderFilterMaintainer {
-    bool to_set;
-    ConsiderFilterPtr filter;
-
-    ConsiderFilterMaintainer(ConsiderFilterPtr _filter);
-    ~ConsiderFilterMaintainer() ;
-
-};
-*/
-
-/*---------------------------------------------------------------------------*/
-
+LPY_API core::ModuleClassList resolveFilterModules(const std::string& modules);
+} // namespace python
 LPY_END_NAMESPACE
-
-#endif

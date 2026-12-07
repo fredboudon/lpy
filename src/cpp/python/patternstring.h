@@ -98,6 +98,9 @@ protected:
 
 /*---------------------------------------------------------------------------*/
 
+namespace python {
+using LPY(PatternString);
+} // namespace python
 LPY_END_NAMESPACE
 
 #endif

@@ -359,13 +359,13 @@ LsysRule::consider(const ConsiderFilterPtr consider)
 void
 LsysRule::consider(const std::string& modules)
 {
-	filter_ = ConsiderFilterPtr(new ConsiderFilter(modules));
+	filter_ = std::make_shared<ConsiderFilter>(python::resolveFilterModules(modules));
 }
 
 void
 LsysRule::ignore(const std::string& modules)
 {
-	filter_ = ConsiderFilterPtr(new ConsiderFilter(modules,eIgnore));
+	filter_ = std::make_shared<ConsiderFilter>(python::resolveFilterModules(modules), eIgnore);
 }
 
 /*---------------------------------------------------------------------------*/

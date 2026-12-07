@@ -132,6 +132,58 @@ def test_cpp_axial_filter_and_native_capture_objects():
     assert MatchingEngineCpp.left_match(source, PatternStringCpp(PatternModuleCpp(start.mclass)), -1, IgnoreModule()) == []
 
 
+def test_consider_filter_and_axial_navigation_are_shared_by_both_backends():
+    plus = ModuleClassTable.get().find("+")
+    ignored = lpy.ConsiderFilter.ignore([plus])
+    assert isinstance(ignored, lpy.ModuleFilter)
+    assert lpy.ModuleFilter is ModuleFilterCpp
+    assert ignored.isIgnored(plus)
+    assert ignored.isConsidered("F")
+    assert lpy.ConsiderFilter.consider([]) is None
+    assert lpy.ConsiderFilter.ignorePredefined().isConsidered("[")
+
+    python_tree = lpy.AxialTreePython("F+f")
+    native_tree = AxialTreeCpp([ParamModuleCpp(name) for name in ("F", "+", "f")])
+    for tree in (python_tree, native_tree):
+        assert tree.direct_child(0, ignored) == 2
+        assert tree.parent(2, ignored) == 0
+        assert [module.name for module in tree[::-1]] == ["f", "+", "F"]
+        copy = tree[:]
+        del copy[::2]
+        assert [module.name for module in copy] == ["+"]
+        assert len(tree) == 3
+
+    python_system = lpy.Lsystem()
+    python_system.axiom = python_tree
+    python_system.addProductionRule("F < f --> F", filter=ignored)
+
+    native_system = LsystemCpp()
+    native_system.axiom = native_tree
+    rule = LsysRuleCpp(PatternModuleCpp("f"), lambda _: ParamModuleCpp("F"), left=PatternModuleCpp("F"))
+    rule.consider(ignored)
+    native_system.addProductionRule(rule)
+    for system in (python_system, native_system):
+        assert [module.name for module in system.derive(1)] == ["F", "+", "F"]
+
+
+@pytest.mark.parametrize("loader", [lpy.Lsystem, LsystemCpp])
+def test_shared_system_and_context_controls(loader):
+    system = loader()
+    context = system.context()
+    assert system.nbGroups() == system.nbTotalRules() == 0
+    with context:
+        assert context.isCurrent()
+        system.group = 2
+        system.direction = eBackward
+        assert context.group == context.getGroup() == 2
+        assert system.direction == context.direction == eBackward
+        context.returnIfNoMatching = False
+        context.bracketMappingOptimLevel = 2
+        assert context.returnIfNoMatching is False
+        assert context.bracketMappingOptimLevel == 2
+    assert not context.isCurrent()
+
+
 def test_cpp_context_manages_declarations_and_restores_python_context():
     python_context = LsysContext()
     python_context.makeCurrent()
@@ -283,7 +335,7 @@ endlsystem
     for (int i = 0; i < 2; ++i) {
         x = grow(x);
     }
-    produce A(std::max(x, 0.0)) /* comment starts on the production line
+    produce A(std::max<double>(x, 0.0)) /* comment starts on the production line
        and ends on the next one */
 endlsystem
 
@@ -749,7 +801,7 @@ def test_rule_body_preserves_host_code_and_lpy_operation_order(tmp_path, loader,
         (lpy.Lsystem, ".lpy", "", "2, (0, 7)[1]",
          '(x, x + 1)[1], {"v": y, ",)": 0}["v"]'),
         (LsystemCpp, ".lcpp", "#include <algorithm>\n#include <array>\n", "2, 7",
-         "std::array<double, 2>{x, x + 1}[1], std::max(y, 0.0)"),
+         "std::array<double, 2>{x, x + 1}[1], std::max<double>(y, 0.0)"),
     ],
 )
 def test_lstring_nodes_preserve_module_order_and_host_arguments(tmp_path, loader, suffix, host, axiom, arguments):
@@ -1656,3 +1708,76 @@ def test_native_scene_matches_python_turtle_on_branching_model():
         python_bounds = BoundingBox(python.geometry)
         assert tuple(native_bounds.lowerLeftCorner) == pytest.approx(tuple(python_bounds.lowerLeftCorner))
         assert tuple(native_bounds.upperRightCorner) == pytest.approx(tuple(python_bounds.upperRightCorner))
+
+
+def test_lcpp_scalar_types_survive_axiom_captures_and_production_commands(tmp_path):
+    model = tmp_path / "typed-values.lcpp"
+    model.write_text(r"""
+constexpr std::int64_t exact = 9007199254740993LL;
+constexpr std::uint64_t largest = 18446744073709551615ULL;
+const std::string label("é\0x", 4);
+
+module TypedInput, TypedOutput
+Axiom: TypedInput(true, exact, largest, std::numeric_limits<std::int64_t>::min(), 1.25, label)
+production:
+TypedInput(flag, signedValue if signedValue.as<std::int64_t>() == exact, unsignedValue, smallest, real, text):
+    if (!flag.as<bool>() || unsignedValue.as<std::uint64_t>() != largest || text.text() != label) return;
+    const auto sample = makestring(TypedOutput(flag, signedValue, unsignedValue, smallest, real, text));
+    nproduce N(sample[0].args[2], sample[0].args[5])
+    nsproduce(sample);
+    produce TypedOutput(flag, signedValue, unsignedValue, smallest, real, text)
+endlsystem
+""")
+    system = LsystemCpp(model)
+    values = [True, 2**53 + 1, 2**64 - 1, -(2**63), 1.25, "é\0x"]
+    assert system.axiom[0].args == values
+    result = system.derive()
+    assert [module.name for module in result] == ["N", "TypedOutput", "TypedOutput"]
+    assert result[0].args == [2**64 - 1, "é\0x"]
+    for module in list(result)[1:]:
+        assert module.args == values
+        assert [type(value) for value in module.args] == [bool, int, int, int, float, str]
+
+
+def test_lcpp_typed_iterators_context_queries_and_unpacking(tmp_path):
+    model = tmp_path / "typed-packs.lcpp"
+    model.write_text("""\
+module TypedPacked(value, label), TypedResult(start, value, label)
+Axiom: T TypedPacked(true, 18446744073709551615ULL, "leaf")
+production:
+T ?I(cursor):
+    LpyCaptures captures;
+    if (!InRightContext(TypedPacked(*pos, **kw), captures)) return;
+    const auto& pos = captures.at("pos");
+    const auto& kw = captures.at("kw");
+    const auto lookahead = cursor.current();
+    const auto sample = makestring(TypedResult(*pos, **kw));
+    nproduce Q(lookahead.args[1], kw.at("label"))
+    nsproduce(sample);
+    produce U(pos[0], kw.at("value"))
+endlsystem
+""")
+    system = LsystemCpp(model)
+    assert [(module.name, module.args) for module in system.derive()] == [
+        ("Q", [2**64 - 1, "leaf"]),
+        ("TypedResult", [True, 2**64 - 1, "leaf"]),
+        ("U", [True, 2**64 - 1]),
+        ("TypedPacked", [True, 2**64 - 1, "leaf"]),
+    ]
+
+
+def test_lcpp_fixed_pattern_values_keep_their_types(tmp_path):
+    model = tmp_path / "typed-fixed-values.lcpp"
+    model.write_text("""
+Axiom: A(true, 9007199254740993LL, "leaf") A(false, 9007199254740993LL, "leaf") A(true, 9007199254740992LL, "leaf")
+production:
+A(true, 9007199254740993LL, "leaf"):
+    produce B("matched")
+endlsystem
+""")
+    system = LsystemCpp(model)
+    assert [(module.name, module.args) for module in system.derive()] == [
+        ("B", ["matched"]),
+        ("A", [False, 2**53 + 1, "leaf"]),
+        ("A", [True, 2**53, "leaf"]),
+    ]

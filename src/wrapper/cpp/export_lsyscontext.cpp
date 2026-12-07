@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
+#include "../export_api.h"
 #include "export_cpp.h"
 #include "matching_conversions.h"
 #include "cpp/lsyscontext.h"
@@ -16,47 +17,16 @@ ModuleClassPtr declare(LsysContext& context, const std::string& name, const bp::
     return context.declare(name, names);
 }
 
-LsysContext& enter(LsysContext& context)
-{
-    context.makeCurrent();
-    return context;
-}
-
-bool exit_context(LsysContext& context, const bp::object&, const bp::object&, const bp::object&)
-{
-    context.done();
-    return false;
-}
 } // namespace
 
 void export_cpp_lsyscontext()
 {
     bp::class_<LsysContext, boost::noncopyable>("LsysContextCpp")
-        .def("makeCurrent", &LsysContext::makeCurrent)
-        .def("isCurrent", &LsysContext::isCurrent)
-        .def("done", &LsysContext::done)
-        .def("__enter__", enter, bp::return_internal_reference<>())
-        .def("__exit__", exit_context)
+        .def(lpy_wrapper::ContextBindings<LsysContext>())
         .def("current", &LsysContext::current, bp::return_value_policy<bp::reference_existing_object>(),
              "Return the active C++ context as a borrowed reference, or None.")
         .staticmethod("current")
         .def("clear", &LsysContext::clear)
-        .add_property("direction", &LsysContext::getDirection, &LsysContext::setDirection)
-        .add_property("group", &LsysContext::getGroup, &LsysContext::useGroup)
-        .add_property("returnIfNoMatching", bp::make_getter(&LsysContext::return_if_no_matching),
-                      &LsysContext::setReturnIfNoMatching)
-        .add_property("bracketMappingOptimLevel", &LsysContext::brackectMappingOptimLevel,
-                      &LsysContext::setBracketMappingOptimLevel)
-        .add_property("axiomDecompositionEnabled", &LsysContext::axiomDecompositionEnabled,
-                      &LsysContext::enableAxiomDecomposition)
-        .def("forward", &LsysContext::forward)
-        .def("backward", &LsysContext::backward)
-        .def("isForward", &LsysContext::isForward)
-        .def("useGroup", &LsysContext::useGroup)
-        .def("getGroup", &LsysContext::getGroup)
-        .def("getIterationNb", &LsysContext::getIterationNb)
-        .def("stop", &LsysContext::stop)
-        .def("isEarlyReturnEnabled", &LsysContext::isEarlyReturnEnabled)
         .def("declare", declare, (bp::arg("name"), bp::arg("parameters") = bp::object()))
         .def("declareAlias", &LsysContext::declareAlias)
         .def("isDeclared", &LsysContext::isDeclared)

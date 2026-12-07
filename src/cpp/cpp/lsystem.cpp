@@ -9,7 +9,6 @@
 #include <QProcess>
 #include <QTemporaryDir>
 
-#include <cmath>
 #include <exception>
 #include <filesystem>
 #include <fstream>
@@ -28,6 +27,7 @@ std::string scaleSymbol(std::size_t index) { return "lpy_scale_" + std::to_strin
 std::string groupSymbol(std::size_t index) { return "lpy_group_" + std::to_string(index); }
 std::string numericSymbol(std::size_t index) { return "lpy_numeric_" + std::to_string(index); }
 std::string constraintSymbol(std::size_t index) { return "lpy_constraint_" + std::to_string(index); }
+std::string fixedValueSymbol(std::size_t index) { return "lpy_fixed_" + std::to_string(index); }
 
 void writeBlock(std::ostream& output, const SourceBlock& block)
 {
@@ -45,11 +45,24 @@ void writeIntegerDirective(std::ostream& output, const std::string& symbol, cons
     output << "); return 0; } catch (...) { return -1; }\n}\n";
 }
 
+#define LPY_MODEL_ABI(...) __VA_ARGS__
+#include "model_abi.inc"
+#undef LPY_MODEL_ABI
+
+#define LPY_MODEL_ABI(...) #__VA_ARGS__
+constexpr const char* modelAbi =
+#include "model_abi.inc"
+;
+#undef LPY_MODEL_ABI
+
+static_assert(std::is_same_v<ScalarValue, ParameterValue>);
+
 void writeSource(std::ostream& output, const SourceModel& model)
 {
-    // The shared library exchanges only numbers and byte spans with LPy.
+    // Only scalar views and opaque handles cross the shared-library boundary.
     output << R"cpp(
 #include <cstddef>
+#include <cstdint>
 #include <initializer_list>
 #include <limits>
 #include <map>
@@ -86,34 +99,51 @@ Result lpy_directive_integer(Value value) {
     return static_cast<Result>(value);
 }
 
-using Emit = void (*)(void*, const char*, std::size_t, const double*, std::size_t, const void*) noexcept;
+)cpp" << modelAbi << R"cpp(
+
+class LpyCapture;
+
+class LpyScalar {
+public:
+    LpyScalar() : value_(0.0) {}
+    LpyScalar(const LpyCapture& value);
+    explicit LpyScalar(ScalarView view) : value_(readScalar(view)) {}
+    LpyScalar(bool value) : value_(value) {}
+    template<class Integer, std::enable_if_t<std::is_integral_v<Integer> && !std::is_same_v<Integer, bool>, int> = 0>
+    LpyScalar(Integer value) : value_(static_cast<std::conditional_t<std::is_signed_v<Integer>,
+                                                                    std::int64_t, std::uint64_t>>(value)) {
+        static_assert(sizeof(Integer) <= sizeof(std::uint64_t), "LPy integers must fit in 64 bits");
+    }
+    template<class Real, std::enable_if_t<std::is_floating_point_v<Real>, int> = 0>
+    LpyScalar(Real value) : value_(static_cast<double>(value)) {}
+    LpyScalar(std::string value) : value_(std::move(value)) {}
+    LpyScalar(std::string_view value) : value_(std::string(value)) {}
+    template<std::size_t N>
+    LpyScalar(const char (&value)[N]) : value_(std::string(value, N - 1)) {}
+    template<class Pointer, std::enable_if_t<std::is_pointer_v<std::remove_reference_t<Pointer>> &&
+              std::is_convertible_v<Pointer, const char*>, int> = 0>
+    LpyScalar(Pointer&& value) : value_(std::string(value)) {}
+
+    template<class T> const T& as() const { return std::get<T>(value_); }
+    const std::string& text() const { return as<std::string>(); }
+    operator double() const {
+        return std::visit([](const auto& value) -> double {
+            if constexpr (std::is_arithmetic_v<std::decay_t<decltype(value)>>) return value;
+            else throw std::logic_error("Expected a numeric .lcpp value");
+        }, value_);
+    }
+    ScalarView view() const noexcept { return viewScalar(value_); }
+
+private:
+    ScalarValue value_;
+};
 
 struct LpyModule {
     std::string name;
-    std::vector<double> args;
+    std::vector<LpyScalar> args;
     std::shared_ptr<const void> captured{};
 };
 using LpyString = std::vector<LpyModule>;
-using LpyCaptures = std::map<std::string, double>;
-
-enum class CaptureKind { Missing, Number, List, Keywords, Text, Module, Iterator };
-
-struct CaptureView {
-    CaptureKind kind = CaptureKind::Missing;
-    double number = 0;
-    const CaptureView* items = nullptr;
-    std::size_t count = 0;
-    const char* text = nullptr;
-    std::size_t textSize = 0;
-    const char* key = nullptr;
-    std::size_t keySize = 0;
-    const void* payload = nullptr;
-    const void* (*copyPayload)(const void*) noexcept = nullptr;
-    void (*deletePayload)(const void*) noexcept = nullptr;
-    double (*numberAt)(const void*, std::size_t) noexcept = nullptr;
-    std::size_t position = 0;
-    bool (*readIterator)(const void*, std::size_t, CaptureView*) noexcept = nullptr;
-};
 
 std::shared_ptr<const void> ownCapture(CaptureView view) {
     std::shared_ptr<const void> snapshot(view.copyPayload(view.payload), view.deletePayload);
@@ -124,7 +154,7 @@ std::shared_ptr<const void> ownCapture(CaptureView view) {
 LpyModule capturedModule(CaptureView view) {
     LpyModule module{std::string(view.text, view.textSize), {}, ownCapture(view)};
     module.args.reserve(view.count);
-    for (std::size_t i = 0; i < view.count; ++i) module.args.push_back(view.numberAt(view.payload, i));
+    for (std::size_t i = 0; i < view.count; ++i) module.args.emplace_back(view.argumentAt(view.payload, i));
     return module;
 }
 
@@ -166,7 +196,7 @@ public:
 
     explicit LpyCapture(CaptureView view) {
         switch (view.kind) {
-        case CaptureKind::Number: value_ = view.number; break;
+        case CaptureKind::Scalar: value_.emplace<LpyScalar>(view.scalar); break;
         case CaptureKind::List: {
             auto& items = value_.emplace<List>();
             items.reserve(view.count);
@@ -181,7 +211,6 @@ public:
             }
             break;
         }
-        case CaptureKind::Text: value_ = std::string(view.text, view.textSize); break;
         case CaptureKind::Module: value_ = capturedModule(view); break;
         case CaptureKind::Iterator: value_.emplace<LpyIterator>(view); break;
         case CaptureKind::Missing: break;
@@ -189,8 +218,7 @@ public:
     }
     bool has_value() const { return !std::holds_alternative<std::monostate>(value_); }
     double value() const {
-        if (const auto* number = std::get_if<double>(&value_)) return *number;
-        throw std::logic_error("Expected a numeric capture");
+        return scalar();
     }
     double value_or(double fallback) const { return has_value() ? value() : fallback; }
     operator double() const { return value(); }
@@ -205,7 +233,9 @@ public:
     bool contains(std::string_view name) const { return keywords().find(name) != keywords().end(); }
     const List& items() const { return std::get<List>(value_); }
     const Keywords& keywords() const { return std::get<Keywords>(value_); }
-    const std::string& text() const { return std::get<std::string>(value_); }
+    const LpyScalar& scalar() const { return std::get<LpyScalar>(value_); }
+    template<class T> const T& as() const { return scalar().as<T>(); }
+    const std::string& text() const { return scalar().text(); }
     const LpyModule& module() const { return std::get<LpyModule>(value_); }
     std::size_t position() const { return std::get<LpyIterator>(value_).position(); }
     bool at_end() const { return std::get<LpyIterator>(value_).at_end(); }
@@ -213,24 +243,16 @@ public:
     LpyModule next() { return std::get<LpyIterator>(value_).next(); }
 
 private:
-    std::variant<std::monostate, double, List, Keywords, std::string, LpyModule, LpyIterator> value_;
+    std::variant<std::monostate, LpyScalar, List, Keywords, LpyModule, LpyIterator> value_;
 };
+
+LpyScalar::LpyScalar(const LpyCapture& value) : LpyScalar(value.scalar()) {}
 
 const LpyModule& lpy_reinsert(const LpyModule& module) { return module; }
 const LpyModule& lpy_reinsert(const LpyCapture& capture) { return capture.module(); }
 
-using LpyPatternCaptures = std::map<std::string, LpyCapture>;
-using Capture = bool (*)(void*, const char*, std::size_t, const CaptureView*) noexcept;
-using Query = int (*)(void*, bool, std::size_t, void*, Capture) noexcept;
-
-struct KeywordName {
-    const char* text;
-    std::size_t size;
-};
-
-using BindKeywords = bool (*)(void*, const char*, std::size_t, std::size_t,
-                              const KeywordName*, std::size_t, std::size_t*) noexcept;
-
+using LpyCaptures = std::map<std::string, LpyCapture>;
+using LpyPatternCaptures = LpyCaptures;
 struct QueryScope {
     void* state;
     Query query;
@@ -245,7 +267,7 @@ struct QueryScope {
 
 bool lpy_query(bool left, std::size_t index, void* captures = nullptr, Capture capture = nullptr) {
     const auto* scope = QueryScope::current;
-    if (!scope) throw std::logic_error("Context query requires an active rule match");
+    if (!scope || !scope->query) throw std::logic_error("Context query requires an active rule match");
     const int result = scope->query(scope->state, left, index, captures, capture);
     if (result < 0) throw std::runtime_error("Context query failed");
     return result != 0;
@@ -266,17 +288,17 @@ bool lpy_query(bool left, std::size_t index, std::map<std::string, Value>* captu
 }
 
 struct LpyPositional {
-    std::vector<double> values;
+    std::vector<LpyScalar> values;
 };
 
 struct LpyKeywords {
-    std::vector<std::pair<std::string, double>> values;
+    std::vector<std::pair<std::string, LpyScalar>> values;
 };
 
 template<class Range>
 LpyPositional lpy_unpack(const Range& range) {
     LpyPositional result;
-    for (const auto& value : range) result.values.emplace_back(static_cast<double>(value));
+    for (const auto& value : range) result.values.emplace_back(value);
     return result;
 }
 
@@ -286,16 +308,16 @@ template<class Map>
 LpyKeywords lpy_unpack_keywords(const Map& map) {
     LpyKeywords result;
     for (const auto& [key, value] : map)
-        result.values.emplace_back(std::string(key), static_cast<double>(value));
+        result.values.emplace_back(std::string(key), LpyScalar(value));
     return result;
 }
 
 LpyKeywords lpy_unpack_keywords(const LpyCapture& capture) { return lpy_unpack_keywords(capture.keywords()); }
 
 struct LpyArgument {
-    std::variant<double, LpyPositional, LpyKeywords> value;
-    LpyArgument(double number) : value(number) {}
-    LpyArgument(const LpyCapture& capture) : value(capture.value()) {}
+    std::variant<LpyScalar, LpyPositional, LpyKeywords> value;
+    template<class Value>
+    LpyArgument(const Value& scalar) : value(std::in_place_type<LpyScalar>, scalar) {}
     LpyArgument(LpyPositional packed) : value(std::move(packed)) {}
     LpyArgument(LpyKeywords packed) : value(std::move(packed)) {}
 };
@@ -303,10 +325,10 @@ struct LpyArgument {
 LpyModule lpy_make_module(std::string name, std::initializer_list<LpyArgument> arguments) {
     LpyModule module{std::move(name), {}};
     std::vector<KeywordName> names;
-    std::vector<double> values;
+    std::vector<LpyScalar> values;
     bool hasKeywords = false;
     for (const auto& argument : arguments) {
-        if (const auto* number = std::get_if<double>(&argument.value)) module.args.push_back(*number);
+        if (const auto* scalar = std::get_if<LpyScalar>(&argument.value)) module.args.push_back(*scalar);
         else if (const auto* positional = std::get_if<LpyPositional>(&argument.value))
             module.args.insert(module.args.end(), positional->values.begin(), positional->values.end());
         else {
@@ -341,21 +363,38 @@ struct Producer {
         if (applied) (*this)("");
         else applied = true;
     }
-    void operator()(std::string_view name, std::initializer_list<double> arguments = {}) {
+    void operator()(std::string_view name, std::initializer_list<LpyScalar> arguments = {}) {
         append(name, arguments.begin(), arguments.size());
     }
     void operator()(const LpyModule& module) {
         append(module.name, module.args.data(), module.args.size(), module.captured.get());
     }
 
-    void append(std::string_view name, const double* arguments, std::size_t count, const void* captured = nullptr) {
+    void append(std::string_view name, const LpyScalar* arguments, std::size_t count, const void* captured = nullptr) {
+        std::vector<ScalarView> views;
+        views.reserve(count);
+        for (std::size_t i = 0; i < count; ++i) views.push_back(arguments[i].view());
         applied = true;
-        emit(output, name.data(), name.size(), arguments, count, captured);
+        emit(output, name.data(), name.size(), views.data(), views.size(), captured);
     }
 };
 }
 )cpp";
     for (const auto& block : model.declarations) writeBlock(output, block);
+    output << "LPY_EXPORT int lpy_axiom(void* output, Emit emit, BindKeywords bindKeywords) noexcept {\n"
+           << "    QueryScope activeQuery(output, nullptr, bindKeywords);\n"
+           << "    Producer produce{output, emit};\n"
+           << "    try {\n        const auto axiom =\n";
+    writeBlock(output, *model.axiom);
+    output << "        ;\n        for (const auto& module : axiom) produce(module);\n"
+           << "        return 0;\n    } catch (...) { return -1; }\n}\n";
+    for (std::size_t index = 0; index < model.fixedValues.size(); ++index) {
+        output << "LPY_EXPORT int " << fixedValueSymbol(index) << "(void* output, EmitScalar emit) noexcept {\n"
+               << "    try {\n        const LpyScalar value(\n";
+        writeBlock(output, model.fixedValues[index]);
+        output << "        );\n        emit(output, value.view());\n"
+               << "        return 0;\n    } catch (...) { return -1; }\n}\n";
+    }
     for (std::size_t index = 0; index < model.moduleLines.size(); ++index) {
         const auto& line = *model.moduleLines[index];
         if (!line.metadata.scale) continue;
@@ -368,10 +407,10 @@ struct Producer {
     for (std::size_t index = 0; index < model.constraints.size(); ++index) {
         const auto& constraint = model.constraints[index];
         output << "LPY_EXPORT int " << constraintSymbol(index) << "(const CaptureView* argument) noexcept {\n"
-               << "    try {\n        return [](" << (constraint.structured ? "LpyCapture " : "double ")
+               << "    try {\n        return [](" << (constraint.structured ? "LpyCapture " : "LpyScalar ")
                << PatternVariable(constraint.variable).varname() << ") { return static_cast<bool>((\n";
         writeBlock(output, constraint.expression);
-        output << ")); }(LpyCapture(*argument)" << (constraint.structured ? "" : ".value()")
+        output << ")); }(LpyCapture(*argument)" << (constraint.structured ? "" : ".scalar()")
                << "); } catch (...) { return -1; }\n}\n";
     }
     for (std::size_t index = 0; index < model.rules.size(); ++index) {
@@ -389,7 +428,7 @@ struct Producer {
         for (std::size_t slot = 0; slot < rule.captures.size(); ++slot) {
             if (slot) output << ", ";
             const auto& capture = rule.captures[slot];
-            output << (capture.structured ? "LpyCapture " : "double ") << capture.name;
+            output << (capture.structured ? "LpyCapture " : "LpyScalar ") << capture.name;
         }
         output << ") {\n";
         writeBlock(output, rule.body);
@@ -397,45 +436,14 @@ struct Producer {
         for (std::size_t slot = 0; slot < rule.captures.size(); ++slot) {
             if (slot) output << ", ";
             output << "LpyCapture(args[" << slot << "])";
-            if (!rule.captures[slot].structured) output << ".value()";
+            if (!rule.captures[slot].structured) output << ".scalar()";
         }
         output << ");\n        return lpy_produce.applied;\n    } catch (...) { return -1; }\n}\n";
     }
 }
 
-using Emit = void (*)(void*, const char*, std::size_t, const double*, std::size_t, const void*) noexcept;
-
-// Keep this view in sync with the declaration emitted by writeSource.
-enum class CaptureKind { Missing, Number, List, Keywords, Text, Module, Iterator };
-
-struct CaptureView {
-    CaptureKind kind = CaptureKind::Missing;
-    double number = 0;
-    const CaptureView* items = nullptr;
-    std::size_t count = 0;
-    const char* text = nullptr;
-    std::size_t textSize = 0;
-    const char* key = nullptr;
-    std::size_t keySize = 0;
-    const void* payload = nullptr;
-    const void* (*copyPayload)(const void*) noexcept = nullptr;
-    void (*deletePayload)(const void*) noexcept = nullptr;
-    double (*numberAt)(const void*, std::size_t) noexcept = nullptr;
-    std::size_t position = 0;
-    bool (*readIterator)(const void*, std::size_t, CaptureView*) noexcept = nullptr;
-};
-
-using Capture = bool (*)(void*, const char*, std::size_t, const CaptureView*) noexcept;
-using Query = int (*)(void*, bool, std::size_t, void*, Capture) noexcept;
-
-struct KeywordName {
-    const char* text;
-    std::size_t size;
-};
-
-using BindKeywords = bool (*)(void*, const char*, std::size_t, std::size_t,
-                              const KeywordName*, std::size_t, std::size_t*) noexcept;
 using CompiledBody = int (*)(const CaptureView*, void*, Emit, Query, BindKeywords) noexcept;
+using CompiledAxiom = int (*)(void*, Emit, BindKeywords) noexcept;
 using CompiledConstraint = int (*)(const CaptureView*) noexcept;
 
 class CompiledModel {
@@ -490,6 +498,27 @@ public:
     CompiledBody body(std::size_t index)
     {
         return resolve<CompiledBody>(ruleSymbol(index));
+    }
+
+    CompiledAxiom axiom() { return resolve<CompiledAxiom>("lpy_axiom"); }
+
+    ParameterValue fixedValue(std::size_t index, std::size_t line)
+    {
+        struct Result {
+            std::optional<ParameterValue> value;
+            std::exception_ptr error;
+        } result;
+        const auto receive = [](void* output, ScalarView scalar) noexcept {
+            auto& target = *static_cast<Result*>(output);
+            try { target.value = readScalar(scalar); }
+            catch (...) { target.error = std::current_exception(); }
+        };
+        using ReadValue = int (*)(void*, EmitScalar) noexcept;
+        const auto status = resolve<ReadValue>(fixedValueSymbol(index))(&result, receive);
+        if (result.error) std::rethrow_exception(result.error);
+        if (status != 0 || !result.value)
+            throw std::runtime_error("line " + std::to_string(line) + ": invalid C++ fixed pattern value");
+        return std::move(*result.value);
     }
 
     CompiledConstraint constraint(std::size_t index)
@@ -556,10 +585,8 @@ struct Production {
     LsysRule::Query* context;
 };
 
-double projectedNumber(const PatternValue& value);
-
 void emitModule(void* output, const char* name, std::size_t length,
-                const double* values, std::size_t count, const void* captured) noexcept
+                const ScalarView* values, std::size_t count, const void* captured) noexcept
 {
     auto& production = *static_cast<Production*>(output);
     if (production.error) return;
@@ -568,19 +595,7 @@ void emitModule(void* output, const char* name, std::size_t length,
         const std::string spelling = length ? std::string(name, length) : std::string{};
         ParamModule module(original && spelling == original->name() ? original->getClass()
                                                                     : production.modulesByName.getClass(spelling));
-        for (std::size_t index = 0; index < count; ++index) {
-            if (original && index < original->size()) {
-                const auto& value = original->getAt(index);
-                const auto projection = projectedNumber(value);
-                const bool unchanged = projection == values[index] &&
-                    (projection != 0 || std::signbit(projection) == std::signbit(values[index]));
-                if (unchanged || (std::isnan(projection) && std::isnan(values[index]))) {
-                    module.append(value);
-                    continue;
-                }
-            }
-            module.append(values[index]);
-        }
+        for (std::size_t index = 0; index < count; ++index) module.append(readScalar(values[index]));
         production.modules.push_back(std::move(module));
     } catch (...) {
         production.error = std::current_exception();
@@ -604,19 +619,6 @@ bool bindKeywords(void* output, const char* name, std::size_t length, std::size_
         production.error = std::current_exception();
         return false;
     }
-}
-
-std::optional<double> numericValue(const PatternValue& scalar)
-{
-    return std::visit([](const auto& value) -> std::optional<double> {
-        if constexpr (std::is_arithmetic_v<std::decay_t<decltype(value)>>) return static_cast<double>(value);
-        else return std::nullopt;
-    }, scalar);
-}
-
-double projectedNumber(const PatternValue& value)
-{
-    return numericValue(value).value_or(std::numeric_limits<double>::quiet_NaN());
 }
 
 using CaptureStorage = std::deque<std::vector<CaptureView>>;
@@ -644,8 +646,8 @@ CaptureView moduleCaptureView(const ParamModule& module) noexcept
     view.payload = &module;
     view.copyPayload = copyCapturePayload<ParamModule>;
     view.deletePayload = deleteCapturePayload<ParamModule>;
-    view.numberAt = [](const void* payload, std::size_t index) noexcept {
-        return projectedNumber(static_cast<const ParamModule*>(payload)->getAt(index));
+    view.argumentAt = [](const void* payload, std::size_t index) noexcept {
+        return viewScalar(static_cast<const ParamModule*>(payload)->getAt(index));
     };
     return view;
 }
@@ -657,7 +659,7 @@ CaptureView captureView(const MatchValue& argument, CaptureStorage& storage)
         auto& items = storage.emplace_back();
         items.reserve(list->size());
         for (const auto& item : *list) items.push_back(captureView(item, storage));
-        return {CaptureKind::List, 0, items.data(), items.size()};
+        return {CaptureKind::List, {}, items.data(), items.size()};
     }
     if (const auto* keywords = std::get_if<MatchValue::Keywords>(&argument.value)) {
         auto& items = storage.emplace_back();
@@ -668,13 +670,10 @@ CaptureView captureView(const MatchValue& argument, CaptureStorage& storage)
             item.keySize = key.size();
             items.push_back(item);
         }
-        return {CaptureKind::Keywords, 0, items.data(), items.size()};
+        return {CaptureKind::Keywords, {}, items.data(), items.size()};
     }
-    if (const auto* scalar = std::get_if<PatternValue>(&argument.value)) {
-        if (const auto* text = std::get_if<std::string>(scalar))
-            return {CaptureKind::Text, 0, nullptr, 0, text->data(), text->size()};
-        if (const auto value = numericValue(*scalar)) return {CaptureKind::Number, *value};
-    }
+    if (const auto* scalar = std::get_if<PatternValue>(&argument.value))
+        return {CaptureKind::Scalar, viewScalar(*scalar)};
     if (const auto* module = std::get_if<ParamModule>(&argument.value)) return moduleCaptureView(*module);
     if (const auto* iterator = std::get_if<IteratorCapture>(&argument.value)) {
         CaptureView view;
@@ -792,11 +791,6 @@ public:
         return modules;
     }
 
-    std::shared_ptr<const ModuleFilter> makeFilter(const core::ModuleClassList& classes, eConsiderMethod method)
-    {
-        return std::make_shared<core::ModuleClassFilter>(classes, method);
-    }
-
     void finishBindings()
     {
         for (const auto& tokens : source.queries) bindings->queries.push_back(buildPattern(tokens));
@@ -804,13 +798,12 @@ public:
 
     std::optional<AxialTree> readAxiom() const
     {
-        AxialTree axiom;
-        for (const auto& token : source.axiom) {
-            ParamModule module(bindings->getClass(token.name));
-            for (const auto value : token.arguments) module.append(value);
-            axiom.push_back(std::move(module));
-        }
-        return axiom;
+        Production output{{}, {}, *bindings, nullptr};
+        const auto status = compiled->axiom()(&output, emitModule, bindKeywords);
+        if (output.error) std::rethrow_exception(output.error);
+        if (status != 0) throw std::runtime_error("line " + std::to_string(source.axiom->firstLine) +
+                                                  ": exception in C++ axiom");
+        return std::move(output.modules);
     }
 
     std::optional<std::size_t> evaluateNumeric(const core::syntax::NumericDirectiveNode& node)
@@ -919,11 +912,14 @@ private:
                         [compiled = compiled, predicate, location, structured = condition.structured](const MatchValue& value) {
                             CaptureStorage storage;
                             const auto view = captureView(value, storage);
-                            return (structured || view.kind == CaptureKind::Number) &&
+                            return (structured || view.kind == CaptureKind::Scalar) &&
                                    compiled->matches(predicate, view, location);
                         }));
                 } else if (const auto* target = std::get_if<detail::SourceModuleClass>(&argument)) {
                     module.append(PatternArgument::moduleClass(bindings->getClass(target->name)));
+                } else if (const auto* literal = std::get_if<detail::SourceFixedValue>(&argument)) {
+                    module.append(PatternArgument::literal(compiled->fixedValue(
+                        literal->expression, source.fixedValues.at(literal->expression).firstLine)));
                 } else module.append(std::get<PatternArgument>(argument));
             }
             pattern.push_back(std::move(module));

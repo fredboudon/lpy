@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
+#include "../export_api.h"
 #include "export_cpp.h"
 #include "conversions.h"
 #include "cpp/matching.h"
@@ -50,7 +51,6 @@ struct ModuleBindings : bp::def_visitor<ModuleBindings<Module>> {
                                                   (bp::arg("name"), bp::arg("args"))))
             .def("__init__", bp::make_constructor(&make_module<Module, ModuleClassPtr>, bp::default_call_policies(),
                                                   (bp::arg("module_class"), bp::arg("args"))))
-            .def("__len__", &Module::size)
             .def("__iter__", +[](const Module& module) { return arguments(module).attr("__iter__")(); })
             .def("__getitem__", +[](const Module& module, Py_ssize_t index) {
                 return value_to_python(module.getAt(checked_index(index, module.size())));
@@ -65,9 +65,7 @@ struct ModuleBindings : bp::def_visitor<ModuleBindings<Module>> {
             .def("prepend", +[](Module& module, const bp::object& value) { module.prepend(convert(value)); })
             .add_property("args", arguments)
             .def("getParameterNames", parameter_names)
-            .def("getParameterPosition", &Module::getParameterPosition)
-            .def("getNamedParameterNb", &Module::getNamedParameterNb)
-            .def("hasParameter", &Module::hasParameter)
+            .def(lpy_wrapper::ParameterMetadataBindings<Module>())
             .def("getParameter", +[](const Module& module, const std::string& name) {
                 return value_to_python(module.getParameter(name));
             })

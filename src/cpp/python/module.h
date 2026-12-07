@@ -32,7 +32,7 @@
 #define __LSYS_MODULES_H__
 
 #include "error.h"
-#include "../core/module.h"
+#include "../core/consider.h"
 #include <vector>
 #include <plantgl/python/boost_python.h>
 #include <plantgl/tool/util_string.h>
@@ -43,8 +43,8 @@
 LPY_BEGIN_NAMESPACE
 
 /*---------------------------------------------------------------------------*/
-class ConsiderFilter;
-typedef RCPtr<ConsiderFilter> ConsiderFilterPtr;
+using core::ConsiderFilter;
+using core::ConsiderFilterPtr;
 
 using core::Module;
 
@@ -299,6 +299,10 @@ protected:
 /*---------------------------------------------------------------------------*/
 
 
+namespace python {
+using LPY(Module);
+using LPY(ParamModule);
+} // namespace python
 LPY_END_NAMESPACE
 
 /*---------------------------------------------------------------------------*/

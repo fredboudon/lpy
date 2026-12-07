@@ -605,14 +605,9 @@ public:
 
     ModuleClassList resolveFilter(const syntax::FilterNode& filter)
     {
-        auto modules = ConsiderFilter::resolveModules(std::string(filter.modules.text(rules)));
+        auto modules = python::resolveFilterModules(std::string(filter.modules.text(rules)));
         comment(filter.source);
         return modules;
-    }
-
-    ConsiderFilterPtr makeFilter(const ModuleClassList& modules, eConsiderMethod method)
-    {
-        return ConsiderFilterPtr(new ConsiderFilter(modules, method));
     }
 
     std::size_t evaluateGroup(const syntax::GroupNode& declaration)

@@ -320,6 +320,9 @@ private:
 
 /*---------------------------------------------------------------------------*/
 
+namespace python {
+using LPY(Lsystem);
+} // namespace python
 LPY_END_NAMESPACE
 
 #endif

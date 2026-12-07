@@ -7,7 +7,6 @@
 #include <filesystem>
 #include <fstream>
 #include <iomanip>
-#include <locale>
 #include <set>
 #include <sstream>
 
@@ -141,14 +140,11 @@ const std::vector<syntax::SourceSpan>& checkedArguments(const syntax::LstringMod
     return module.arguments.values;
 }
 
-double number(const std::string& text)
+SourceFixedValue lowerFixedValue(syntax::SourceSpan expression, Text source, SourceModel& model)
 {
-    std::istringstream input(text);
-    input.imbue(std::locale::classic());
-    double value;
-    if (!(input >> value) || input.peek() != std::char_traits<char>::eof())
-        throw std::runtime_error("expected a numeric axiom argument, got '" + text + "'");
-    return value;
+    const auto index = model.fixedValues.size();
+    model.fixedValues.push_back({expression.line, std::string(expression.text(source))});
+    return {index};
 }
 
 PatternArgument repetitionBound(Text text)
@@ -199,10 +195,14 @@ SourcePattern lowerCppPattern(const syntax::PatternNode& node, Text source, Sour
             const bool wildcard = patternKind(module.name, model) == core::ModuleKind::Star;
             for (const auto& argument : term.arguments) {
                 if (const auto* capture = std::get_if<syntax::CaptureNode>(&argument)) {
-                    module.arguments.push_back(lowerCppCapture(*capture, source, model, wildcard && module.arguments.empty()));
+                    const auto name = capture->name.text(source);
+                    if (capture->kind == syntax::CaptureKind::Named && !capture->constraint &&
+                        (name == "true" || name == "false"))
+                        module.arguments.emplace_back(lowerFixedValue(capture->name, source, model));
+                    else module.arguments.push_back(lowerCppCapture(*capture, source, model, wildcard && module.arguments.empty()));
                 } else {
                     const auto value = std::get<syntax::FixedValueNode>(argument).expression;
-                    module.arguments.emplace_back(PatternArgument::literal(number(std::string(value.text(source)))));
+                    module.arguments.emplace_back(lowerFixedValue(value, source, model));
                 }
             }
         }
@@ -399,15 +399,11 @@ public:
     {
         if (directive.kind == syntax::Directive::EndLsystem) return;
         if (directive.kind != syntax::Directive::Axiom) unsupported();
-        if (axiomSeen) throw std::runtime_error("duplicate Axiom directive");
-        axiomSeen = true;
-        const auto axiom = parseCppLstring(source, layout, directive.argument, model);
-        for (const auto& token : axiom.modules) {
-            SourceModule<double> module{std::string(token.name.text(source)), {}};
-            for (const auto& value : checkedArguments(token))
-                module.arguments.push_back(number(std::string(value.text(source))));
-            model.axiom.push_back(std::move(module));
-        }
+        if (model.axiom) throw std::runtime_error("duplicate Axiom directive");
+        const auto span = directive.argument;
+        const syntax::CodeBody code{span,
+            {syntax::ProductionNode{span, span, syntax::ProductionCommand::MakeString}}};
+        model.axiom = SourceBlock{span.line, lowerCppBody(source, layout, code, line, model)};
     }
 
     void operator()(const syntax::RuleNode& node)
@@ -419,7 +415,7 @@ public:
 
     SourceModel finish()
     {
-        if (!axiomSeen) throw std::runtime_error("missing Axiom directive");
+        if (!model.axiom) throw std::runtime_error("missing Axiom directive");
         if (model.rules.empty()) throw std::runtime_error("expected at least one rule");
         for (auto& host : model.declarations) {
             line = host.firstLine;
@@ -440,7 +436,6 @@ private:
     Text layout;
     std::size_t& line;
     SourceModel model;
-    bool axiomSeen = false;
 };
 
 } // namespace

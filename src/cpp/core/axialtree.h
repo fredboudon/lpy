@@ -129,6 +129,7 @@ public:
 
   /// Returns an iterator at the beginning of \e self.
   inline const_reverse_iterator const_rbegin() const { return __conststring().rbegin(); }
+  inline const_reverse_iterator crbegin() const { return const_rbegin(); }
 
   /// Returns an iterator at the end of \e self.
   inline reverse_iterator rend() { return __string().rend(); }
@@ -138,6 +139,7 @@ public:
 
   /// Returns a const iterator at the end of \e self.
   inline const_reverse_iterator const_rend() const { return __conststring().rend(); }
+  inline const_reverse_iterator crend() const { return const_rend(); }
 
   inline bool isReverseEnd(const_reverse_iterator it) const
   { return (const_rend() == it); }

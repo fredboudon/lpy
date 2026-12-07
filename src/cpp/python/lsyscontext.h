@@ -491,6 +491,9 @@ using ContextMaintainer = core::ContextMaintainer<LsysContext>;
 
 /*---------------------------------------------------------------------------*/
 
+namespace python {
+using LPY(LsysContext);
+} // namespace python
 LPY_END_NAMESPACE
 
 /*---------------------------------------------------------------------------*/

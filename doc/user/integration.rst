@@ -161,6 +161,15 @@ The C++ derivation returns an ``AxialTreeCpp``.
 The Python tree type is exported as ``AxialTreePython`` and also available
 as ``AxialTree``. An ``AxialTreeCpp`` contains ``ParamModuleCpp`` modules,
 whose arguments can be booleans, integers, floats or strings.
+L-Py preserves these types through the axiom, captures and the
+``produce``, ``nproduce`` and ``makestring`` commands. For example,
+``produce Segment(x)`` forwards a capture with its original type. Use
+``x.as<std::int64_t>()``, ``x.as<std::uint64_t>()``, ``x.as<bool>()``
+or ``x.text()`` when a rule needs the exact value. Numeric captures can
+also convert to ``double`` for arithmetic or functions that take a
+``double``. For templates that deduce their argument types, specify the
+type explicitly when mixing captures with numeric literals, for example
+``std::max<double>(x, 0.0)``.
 
 .. code-block:: shell
 

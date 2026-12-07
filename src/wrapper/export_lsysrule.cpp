@@ -28,6 +28,7 @@
  # ---------------------------------------------------------------------------
  */
 
+#include "export_api.h"
 #include "python/lsysrule.h"
 #include "python/lsyscontext.h"
 using namespace boost::python;
@@ -156,8 +157,7 @@ void export_LsysRule(){
 	//.def("__repr__", &LsysRule::str)
 	.def("__call__", &rule_call)
 	.def("__call__", &rule_call_with_args)
-	.add_property("id",&LsysRule::getId,&LsysRule::setId)
-	.add_property("groupId",&LsysRule::getGroupId,&LsysRule::setGroupId)
+	.def(lpy_wrapper::RuleBindings<LsysRule>())
 	.add_property("lineno",make_getter(&LsysRule::lineno))
 	.add_property("codelength",&LsysRule::getCodeLength)
 	.add_property("static",&LsysRule::isStatic)
@@ -174,13 +174,10 @@ void export_LsysRule(){
 	.def("recompile",(void(LsysRule::*)())&LsysRule::recompile)
 	.def("compile",(void(LsysRule::*)(dict&))&LsysRule::compile)
 	.def("clear", &LsysRule::clear)
-	.def("nbParameters", &LsysRule::nbParameters)
+
 	.def("parameterNames", &Lr_param)
-	.def("nbContexts", &LsysRule::nbContexts)
-	.def("isContextFree", &LsysRule::isContextFree)
-	.def("hasQuery", &LsysRule::hasQuery)
 	.def("functionName", &LsysRule::functionName)
-	.def("name", &LsysRule::name)
+
 	.def("code", &LsysRule::getCode)
 	.def("set", &Lr_set)
 	.def("match", &match)
@@ -191,8 +188,6 @@ void export_LsysRule(){
 	.def("reverse_match", &reverse_match1)
 	.def("process", &LsysRule::process)
 	.def("applyTo", &applyTo)
-	.def("forwardCompatible", &LsysRule::forwardCompatible)
-	.def("backwardCompatible", &LsysRule::backwardCompatible)
 	.def("consider", (void(LsysRule::*)(const std::string&))&LsysRule::consider)
 	.def("consider", (void(LsysRule::*)(const ConsiderFilterPtr))&LsysRule::consider)
 	.def("ignore", &LsysRule::ignore)

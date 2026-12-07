@@ -97,7 +97,7 @@ private:
     template<class Backend>
     void apply(const syntax::FilterNode& node, Backend& backend) {
         const auto modules = backend.resolveFilter(node);
-        filters_.push_back(modules.empty() ? Filter{} : backend.makeFilter(modules, node.method));
+        filters_.push_back(ConsiderFilter::make(modules, node.method));
     }
 
     template<class Backend>

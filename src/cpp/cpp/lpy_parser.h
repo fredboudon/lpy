@@ -13,17 +13,15 @@ struct SourceBlock {
     std::string code;
 };
 
-template<class Arg>
-struct SourceModule {
-    std::string name;
-    std::vector<Arg> arguments;
-};
-
 struct SourcePatternModule;
 using SourcePattern = std::vector<SourcePatternModule>;
 
 struct SourceConstrainedCapture {
     std::size_t condition;
+};
+
+struct SourceFixedValue {
+    std::size_t expression;
 };
 
 struct SourceConstraint {
@@ -36,7 +34,8 @@ struct SourceModuleClass {
     std::string name;
 };
 
-using SourcePatternArgument = std::variant<PatternArgument, SourcePattern, SourceConstrainedCapture, SourceModuleClass>;
+using SourcePatternArgument = std::variant<PatternArgument, SourcePattern, SourceConstrainedCapture, SourceModuleClass,
+                                           SourceFixedValue>;
 
 struct SourcePatternModule {
     std::string name;
@@ -61,7 +60,7 @@ struct SourceDocument {
 };
 
 struct SourceModel {
-    std::vector<SourceModule<double>> axiom;
+    std::optional<SourceBlock> axiom;
     std::vector<const core::syntax::ModuleNode*> moduleLines;
     std::vector<SourceBlock> numericDirectives;
     std::vector<SourceBlock> declarations;
@@ -70,6 +69,7 @@ struct SourceModel {
     std::vector<SourceRule> rules;
     std::vector<SourcePattern> queries;
     std::vector<SourceConstraint> constraints;
+    std::vector<SourceBlock> fixedValues;
 };
 
 SourceDocument readDocument(const std::string& filename);

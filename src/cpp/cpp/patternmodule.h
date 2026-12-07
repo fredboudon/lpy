@@ -26,7 +26,7 @@ using PatternValue = ParameterValue;
 
 class LPY_API PatternArgument {
 public:
-    using Subpattern = PatternString<PatternModule>;
+    using Subpattern = cpp::PatternString;
     using Constraint = std::function<bool(const MatchValue&)>;
 
     static PatternArgument capture(std::string name);

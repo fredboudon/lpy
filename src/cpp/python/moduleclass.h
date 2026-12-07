@@ -52,6 +52,12 @@ ModuleClassPtr parseModuleClass(std::string::const_iterator begin, std::string::
                                 std::size_t& length);
 void interpretModule(const ModuleClass& type, ParamModule& module, PGL::Turtle& turtle);
 } // namespace python
+namespace python {
+using LPY(ModuleClass);
+using LPY(ModuleClassList);
+using LPY(ModuleClassPtr);
+using LPY(ModuleClassTable);
+} // namespace python
 LPY_END_NAMESPACE
 
 #endif

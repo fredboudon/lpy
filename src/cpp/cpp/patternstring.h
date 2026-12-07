@@ -2,13 +2,13 @@
 #pragma once
 
 #include "../core/patternstring.h"
-#include <deque>
+#include "../core/axialtree.h"
 
 LPY_BEGIN_NAMESPACE
 namespace cpp {
 
-template<class PatternModule>
-using PatternString = core::PatternString<std::deque<PatternModule>>;
+class PatternModule;
+using PatternString = core::PatternString<core::AxialTree<PatternModule>>;
 
 } // namespace cpp
 LPY_END_NAMESPACE

@@ -5,15 +5,16 @@
 #include <boost/python/stl_iterator.hpp>
 
 #include "python/axialtree.h"
+#include "../export_lstring.h"
 #undef bp
 
 using namespace lpy_cpp_wrapper;
 
 namespace {
-using LPY(cpp::AxialTree);
+using NativeAxialTree = LPY(cpp::AxialTree);
 using LPY(cpp::PatternArgument);
 using LPY(cpp::PatternVariable);
-using PatternString = PatternArgument::Subpattern;
+using NativePatternString = PatternArgument::Subpattern;
 
 template<class Sequence>
 Sequence* make_sequence(const bp::object& modules)
@@ -30,26 +31,13 @@ Sequence* make_single_module_sequence(const typename Sequence::value_type& modul
 { return new Sequence{module}; }
 
 template<class Sequence>
-struct SequenceBindings : bp::def_visitor<SequenceBindings<Sequence>> {
-    using Element = typename Sequence::value_type;
-
+struct SequenceConstructors : bp::def_visitor<SequenceConstructors<Sequence>> {
     template<class Class>
     void visit(Class& cls) const {
         cls.def("__init__", bp::make_constructor(&make_sequence<Sequence>, bp::default_call_policies(), bp::arg("modules")))
             .def("__init__", bp::make_constructor(&make_single_module_sequence<Sequence>, bp::default_call_policies(), bp::arg("module")))
             .def(bp::init<const Sequence&>((bp::arg("other"))))
-            .def("__len__", &Sequence::size)
-            .def("__iter__", +[](const Sequence& sequence) { return python_list(sequence).attr("__iter__")(); })
-            .def("__getitem__", +[](const Sequence& sequence, Py_ssize_t index) {
-                return Element(sequence[checked_index(index, sequence.size())]);
-            })
-            .def("__setitem__", +[](Sequence& sequence, Py_ssize_t index, const Element& module) {
-                sequence[checked_index(index, sequence.size())] = module;
-            })
-            .def("__delitem__", +[](Sequence& sequence, Py_ssize_t index) {
-                sequence.erase(sequence.begin() + checked_index(index, sequence.size()));
-            })
-            .def("append", +[](Sequence& sequence, const Element& module) { sequence.push_back(module); });
+            .def("__iter__", +[](const Sequence& sequence) { return python_list(sequence).attr("__iter__")(); });
     }
 };
 
@@ -91,10 +79,10 @@ void export_cpp_patterns()
         .def("setUnnamed", &PatternArgument::setUnnamed)
         .def(bp::self == bp::self);
 
-    bp::class_<AxialTree>("AxialTreeCpp")
-        .def(SequenceBindings<AxialTree>())
-        .def("wellBracketed", &AxialTree::wellBracketed)
-        .def("toAxialTree", +[](const AxialTree& source) {
+    bp::class_<NativeAxialTree>("AxialTreeCpp")
+        .def(SequenceConstructors<NativeAxialTree>())
+        .def(lstring_func<NativeAxialTree, false>())
+        .def("toAxialTree", +[](const NativeAxialTree& source) {
             LPY(AxialTree) tree;
             tree.reserve(source.size());
             for (const auto& module : source) {
@@ -103,15 +91,16 @@ void export_cpp_patterns()
                 tree.append(converted);
             }
             return tree;
-        }, "Convert the modules to a Python AxialTree while keeping their shared module classes.");
-    bp::class_<PatternString>("PatternStringCpp")
-        .def(SequenceBindings<PatternString>())
-        .def("__str__", &PatternString::str)
-        .def("__repr__", &PatternString::repr)
-        .def("getVarNames", +[](const PatternString& pattern) { return python_list(pattern.getVarNames()); })
-        .def("getVarNb", &PatternString::getVarNb)
-        .def("setUnnamedVariable", &PatternString::setUnnamedVariable)
-        .def("setUnnamedVariables", &PatternString::setUnnamedVariables)
-        .def("getFirstClassId", +[](const PatternString& pattern) { return python_list(pattern.getFirstClassId()); })
-        .def("getLastClassId", +[](const PatternString& pattern) { return python_list(pattern.getLastClassId()); });
+        }, "Convert the modules to a Python NativeAxialTree while keeping their shared module classes.");
+    bp::class_<NativePatternString>("PatternStringCpp")
+        .def(SequenceConstructors<NativePatternString>())
+        .def(lstring_func<NativePatternString, false>())
+        .def("__str__", &NativePatternString::str)
+        .def("__repr__", &NativePatternString::repr)
+        .def("getVarNames", +[](const NativePatternString& pattern) { return python_list(pattern.getVarNames()); })
+        .def("getVarNb", &NativePatternString::getVarNb)
+        .def("setUnnamedVariable", &NativePatternString::setUnnamedVariable)
+        .def("setUnnamedVariables", &NativePatternString::setUnnamedVariables)
+        .def("getFirstClassId", +[](const NativePatternString& pattern) { return python_list(pattern.getFirstClassId()); })
+        .def("getLastClassId", +[](const NativePatternString& pattern) { return python_list(pattern.getLastClassId()); });
 }

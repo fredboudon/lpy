@@ -22,6 +22,8 @@ struct MatchValue {
 };
 
 using MatchArguments = MatchValue::List;
+using core::ConsiderFilter;
+using core::ConsiderFilterPtr;
 using core::ModuleFilter;
 
 namespace detail {
@@ -29,7 +31,7 @@ namespace detail {
 struct NativeMatching {
     using Module = ParamModule;
     using PatternModule = cpp::PatternModule;
-    using PatternString = cpp::PatternString<PatternModule>;
+    using PatternString = cpp::PatternString;
     using Iterator = AxialTree::const_iterator;
     using IteratorMap = core::AxialIteratorMap<Iterator>;
     using Filter = const ModuleFilter*;
