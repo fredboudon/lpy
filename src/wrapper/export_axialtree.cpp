@@ -281,7 +281,7 @@ struct AxialTreePickle : pickle_suite {
 void export_AxialTree() {
 
   class_<AxialTree>
-	("AxialTree", init<>("AxialTree()"))
+	("AxialTreePython", init<>("AxialTree()"))
 	.def(init<const AxialTree &>("AxialTree(AxialTree)"))
 	.def(init<const ParamModule &>("AxialTree(Module)"))
 	.def(init<std::string>("AxialTree(string)"))
@@ -314,6 +314,7 @@ void export_AxialTree() {
     .def("__iter__", &py_at_iter, with_custodian_and_ward_postcall<0, 1>())
     .def( "node", &py_node )
 	;
+    scope().attr("AxialTree") = scope().attr("AxialTreePython");
     axialtree_from_str();
 
   class_<PyAxialTreeIterator >

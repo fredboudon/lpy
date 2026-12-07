@@ -80,27 +80,17 @@ struct ModuleBindings : bp::def_visitor<ModuleBindings<Module>> {
     }
 };
 
-LPY(cpp::MatchModule)* make_match_module(const LPY(cpp::ParamModule)& source)
-{
-    auto module = std::make_unique<LPY(cpp::MatchModule)>(source.getClass());
-    for (auto value : source.getParameterList()) module->append(value);
-    return module.release();
-}
-
 } // namespace
 
 void export_cpp_modules()
 {
     using LPY(core::Module);
     using LPY(cpp::ParamModule);
-    using LPY(cpp::MatchModule);
     using LPY(cpp::PatternModule);
 
     bp::class_<ParamModule, bp::bases<Module>>("ParamModuleCpp", bp::init<const std::string&>())
         .def(ModuleBindings<ParamModule>());
-    bp::class_<MatchModule, bp::bases<Module>>("MatchModuleCpp", bp::init<const std::string&>())
-        .def(ModuleBindings<MatchModule>())
-        .def("__init__", bp::make_constructor(make_match_module));
+    bp::scope().attr("MatchModuleCpp") = bp::scope().attr("ParamModuleCpp");
     bp::class_<PatternModule, bp::bases<Module>>("PatternModuleCpp", bp::init<const std::string&>())
         .def(ModuleBindings<PatternModule>())
         .def("getVarNames", +[](const PatternModule& pattern) { return python_list(pattern.getVarNames()); })

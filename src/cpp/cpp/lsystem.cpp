@@ -550,7 +550,7 @@ struct StagedMetadata {
 };
 
 struct Production {
-    ModuleString modules;
+    AxialTree modules;
     std::exception_ptr error;
     const ModuleBindings& modulesByName;
     LsysRule::Query* context;
@@ -564,9 +564,9 @@ void emitModule(void* output, const char* name, std::size_t length,
     auto& production = *static_cast<Production*>(output);
     if (production.error) return;
     try {
-        const auto* original = static_cast<const MatchModule*>(captured);
+        const auto* original = static_cast<const ParamModule*>(captured);
         const std::string spelling = length ? std::string(name, length) : std::string{};
-        MatchModule module(original && spelling == original->name() ? original->getClass()
+        ParamModule module(original && spelling == original->name() ? original->getClass()
                                                                     : production.modulesByName.getClass(spelling));
         for (std::size_t index = 0; index < count; ++index) {
             if (original && index < original->size()) {
@@ -634,7 +634,7 @@ void deleteCapturePayload(const void* payload) noexcept
     delete static_cast<const Payload*>(payload);
 }
 
-CaptureView moduleCaptureView(const MatchModule& module) noexcept
+CaptureView moduleCaptureView(const ParamModule& module) noexcept
 {
     CaptureView view;
     view.kind = CaptureKind::Module;
@@ -642,10 +642,10 @@ CaptureView moduleCaptureView(const MatchModule& module) noexcept
     view.text = module.name().data();
     view.textSize = module.name().size();
     view.payload = &module;
-    view.copyPayload = copyCapturePayload<MatchModule>;
-    view.deletePayload = deleteCapturePayload<MatchModule>;
+    view.copyPayload = copyCapturePayload<ParamModule>;
+    view.deletePayload = deleteCapturePayload<ParamModule>;
     view.numberAt = [](const void* payload, std::size_t index) noexcept {
-        return projectedNumber(static_cast<const MatchModule*>(payload)->getAt(index));
+        return projectedNumber(static_cast<const ParamModule*>(payload)->getAt(index));
     };
     return view;
 }
@@ -675,7 +675,7 @@ CaptureView captureView(const MatchValue& argument, CaptureStorage& storage)
             return {CaptureKind::Text, 0, nullptr, 0, text->data(), text->size()};
         if (const auto value = numericValue(*scalar)) return {CaptureKind::Number, *value};
     }
-    if (const auto* module = std::get_if<MatchModule>(&argument.value)) return moduleCaptureView(*module);
+    if (const auto* module = std::get_if<ParamModule>(&argument.value)) return moduleCaptureView(*module);
     if (const auto* iterator = std::get_if<IteratorCapture>(&argument.value)) {
         CaptureView view;
         view.kind = CaptureKind::Iterator;
@@ -802,11 +802,11 @@ public:
         for (const auto& tokens : source.queries) bindings->queries.push_back(buildPattern(tokens));
     }
 
-    std::optional<ModuleString> readAxiom() const
+    std::optional<AxialTree> readAxiom() const
     {
-        ModuleString axiom;
+        AxialTree axiom;
         for (const auto& token : source.axiom) {
-            MatchModule module(bindings->getClass(token.name));
+            ParamModule module(bindings->getClass(token.name));
             for (const auto value : token.arguments) module.append(value);
             axiom.push_back(std::move(module));
         }
@@ -839,7 +839,7 @@ public:
         const auto body = compiled->body(index);
         const auto location = filename + ":" + std::to_string(rule.body.firstLine);
         const auto execute = [compiled = compiled, bindings = bindings, body, location](
-                                 const MatchArguments& arguments, LsysRule::Query* query) -> std::optional<ModuleString> {
+                                 const MatchArguments& arguments, LsysRule::Query* query) -> std::optional<AxialTree> {
             CaptureStorage storage;
             std::vector<CaptureView> captures;
             captures.reserve(arguments.size());

@@ -1,0 +1,79 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+#pragma once
+
+#include "../core/moduleclass.h"
+#include <plantgl/algo/modelling/pglturtle.h>
+#include <variant>
+
+LPY_BEGIN_NAMESPACE
+namespace render {
+
+// Backends translate their values at this boundary. Turtle commands only
+// work with PlantGL and C++ types, including for overload selection.
+class TurtleArguments {
+public:
+    using Object = std::variant<TOOLS(Vector2), TOOLS(Vector3), PGL::GeometryPtr, PGL::AppearancePtr,
+                                PGL::MaterialPtr, PGL::ShapePtr, PGL::ScenePtr, PGL::Curve2DPtr,
+                                PGL::LineicModelPtr, PGL::QuantisedFunctionPtr, bool, uchar_t>;
+
+    explicit TurtleArguments(const core::ModuleClass& type) : type_(type) {}
+    virtual ~TurtleArguments() = default;
+    const core::ModuleClass& type() const { return type_; }
+    const std::string& name() const { return type_.name; }
+    virtual std::size_t size() const = 0;
+    bool empty() const { return size() == 0; }
+
+    virtual real_t real(std::size_t index) const = 0;
+    virtual int integer(std::size_t index) const = 0;
+    virtual bool boolean(std::size_t index) const = 0;
+    virtual std::string string(std::size_t index) const = 0;
+    virtual bool isNone(std::size_t index) const = 0;
+    virtual void setVector(const TOOLS(Vector3)& vector) = 0;
+    virtual void setFrame(const TOOLS(Vector3)& position, const TOOLS(Vector3)& heading,
+                          const TOOLS(Vector3)& up, const TOOLS(Vector3)& left) = 0;
+    virtual void warning(const std::string& message) const = 0;
+    virtual void error(const std::string& message) const = 0;
+
+    template<class T>
+    class Extract {
+    public:
+        Extract(const TurtleArguments& args, std::size_t index) : args_(args), index_(index) {}
+        bool check() const {
+            Object value(std::in_place_type<T>);
+            return args_.readObject(index_, value, true);
+        }
+        T operator()() const {
+            Object value(std::in_place_type<T>);
+            args_.readObject(index_, value, false);
+            return std::get<T>(value);
+        }
+    private:
+        const TurtleArguments& args_;
+        std::size_t index_;
+    };
+
+    template<class T> Extract<T> extract(std::size_t index) const { return {*this, index}; }
+    template<class T> T get(std::size_t index) const { return extract<T>(index)(); }
+
+protected:
+    virtual bool readObject(std::size_t index, Object& value, bool checkOnly) const = 0;
+
+private:
+    const core::ModuleClass& type_;
+};
+
+void initializeModuleClasses();
+void clearModuleClasses();
+void interpretModule(TurtleArguments& arguments, PGL::Turtle& turtle);
+
+template<class String, class Interpret>
+void interpretCommands(String& source, PGL::Turtle& turtle, Interpret interpret)
+{
+    for (auto& module : source) {
+        interpret(module);
+        if (turtle.getId() != PGL::Shape::NOID) turtle.incId();
+    }
+}
+
+} // namespace render
+LPY_END_NAMESPACE

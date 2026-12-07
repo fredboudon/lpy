@@ -54,14 +54,12 @@ inline bp::object python_value(const LPY(cpp::PatternValue)& value)
     return std::visit([](const auto& scalar) { return bp::object(scalar); }, value);
 }
 
-inline double native_value(const bp::object& object, double*) { return bp::extract<double>(object); }
-inline LPY(cpp::PatternValue) native_value(const bp::object& object, LPY(cpp::PatternValue)*)
+inline LPY(cpp::ParameterValue) native_value(const bp::object& object, LPY(cpp::ParameterValue)*)
 { return pattern_value(object); }
 inline LPY(cpp::PatternArgument) native_value(const bp::object& object, LPY(cpp::PatternArgument)*)
 { return bp::extract<LPY(cpp::PatternArgument)>(object); }
 
-inline bp::object value_to_python(double value) { return bp::object(value); }
-inline bp::object value_to_python(const LPY(cpp::PatternValue)& value) { return python_value(value); }
+inline bp::object value_to_python(const LPY(cpp::ParameterValue)& value) { return python_value(value); }
 inline bp::object value_to_python(const LPY(cpp::PatternArgument)& value) { return bp::object(value); }
 
 template<class Range>

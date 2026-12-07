@@ -32,6 +32,7 @@
 #define __lpy_axialtree_h__
 
 #include <vector>
+#include "axialtree_fwd.h"
 #include "module.h"
 #include "patternmodule.h"
 #include "abstractlstring.h"
@@ -45,6 +46,8 @@ LPY_BEGIN_NAMESPACE
 class PatternString;
 
 /*---------------------------------------------------------------------------*/
+
+namespace python {
 
 class LPY_API AxialTree  : public AbstractLString<ParamModule>  {
 public:
@@ -231,6 +234,7 @@ public:
 
 /*---------------------------------------------------------------------------*/
 
+} // namespace python
 LPY_END_NAMESPACE
 
 #endif

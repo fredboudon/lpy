@@ -2,6 +2,7 @@ import pytest
 
 from openalea import lpy
 from openalea.lpy import (
+    AxialTreeCpp,
     IteratorCaptureCpp,
     LsysContext,
     LsysContextCpp,
@@ -13,7 +14,6 @@ from openalea.lpy import (
     ModuleClass,
     ModuleClassTable,
     ModuleFilterCpp,
-    ModuleStringCpp,
     ParamModuleCpp,
     PatternArgumentCpp,
     PatternModuleCpp,
@@ -28,7 +28,8 @@ def test_cpp_modules_share_classes_and_preserve_typed_values():
     for duplicate in ("ModuleCpp", "ModuleClassCpp", "ModuleClassTableCpp"):
         assert not hasattr(lpy, duplicate)
 
-    module = MatchModuleCpp("CppBindingValues", [True, -(2**63), 2**64 - 1, 1.25, "é\0x"])
+    assert MatchModuleCpp is ParamModuleCpp
+    module = ParamModuleCpp("CppBindingValues", [True, -(2**63), 2**64 - 1, 1.25, "é\0x"])
     assert module.args == [True, -(2**63), 2**64 - 1, 1.25, "é\0x"]
     assert [type(value) for value in module.args] == [bool, int, int, float, str]
     assert isinstance(module, Module)
@@ -60,15 +61,31 @@ def test_cpp_modules_share_classes_and_preserve_typed_values():
     assert MatchingEngineCpp.module_match(module, packs) == [[True, -(2**63), 2**64 - 1, 1.25], {"label": "updated"}]
 
     numeric = ParamModuleCpp("CppBindingNumeric", [1.5, 2])
-    assert numeric.args == [1.5, 2.0]
-    assert MatchModuleCpp(numeric).args == [1.5, 2.0]
+    assert numeric.args == [1.5, 2]
+    assert [type(value) for value in numeric.args] == [float, int]
+    assert MatchModuleCpp(numeric).args == [1.5, 2]
+
+
+def test_typed_param_module_round_trips_through_a_native_axial_tree_and_rule():
+    system = LsystemCpp()
+    values = [True, 2**53 + 1, 2**64 - 1, "é\0x"]
+    module = ParamModuleCpp("CppTypedAxiom", values)
+    pattern = PatternModuleCpp(module.mclass, [PatternArgumentCpp.capture("*values")])
+    system.axiom = AxialTreeCpp(module)
+    system.addProductionRule(LsysRuleCpp(pattern, lambda captures: ParamModuleCpp(module.mclass, captures[0])))
+
+    derived = system.derive(1)
+    assert type(derived) is AxialTreeCpp
+    assert type(derived[0]) is ParamModuleCpp
+    assert derived[0].args == values
+    assert [type(value) for value in derived[0].args] == [bool, int, int, str]
 
 
 def test_cpp_patterns_match_in_both_directions_and_keep_capture_positions():
     a = MatchModuleCpp("CppBindingA", [1])
     b = MatchModuleCpp("CppBindingA", [2])
     c = MatchModuleCpp("CppBindingC", [3])
-    source = ModuleStringCpp((a, b, c))
+    source = AxialTreeCpp((a, b, c))
     slot = PatternArgumentCpp.capture("value")
     assert isinstance(slot.getCapture(), PatternVariableCpp)
     assert slot.getCapture().varname() == "value"
@@ -99,7 +116,7 @@ def test_cpp_axial_filter_and_native_capture_objects():
     start = MatchModuleCpp("CppBindingRoot")
     skip = MatchModuleCpp("CppBindingIgnored")
     end = MatchModuleCpp("CppBindingEnd", [8])
-    source = ModuleStringCpp([start, skip, end])
+    source = AxialTreeCpp([start, skip, end])
 
     class IgnoreModule(ModuleFilterCpp):
         def isIgnored(self, module):
@@ -148,7 +165,7 @@ def test_cpp_rule_wraps_captures_contexts_and_a_python_callable():
     left = PatternModuleCpp("CppRuleLeft", [PatternArgumentCpp.capture("left")])
     result = MatchModuleCpp("CppRuleOutput", [7])
     rule = LsysRuleCpp(item, lambda captures: result if sum(captures) == 7 else None, left=left)
-    source = ModuleStringCpp([MatchModuleCpp("CppRuleLeft", [5]), MatchModuleCpp("CppRuleInput", [2])])
+    source = AxialTreeCpp([MatchModuleCpp("CppRuleLeft", [5]), MatchModuleCpp("CppRuleInput", [2])])
     assert rule.parameterNames() == ["left", "value"]
     assert rule.match(source, start=1) == (2, [5, 2])
     assert rule.reverse_match(source) == (0, [5, 2])
@@ -1060,7 +1077,7 @@ B:
 endlsystem
 """)
     system = LsystemCpp(str(model))
-    source = ModuleStringCpp([MatchModuleCpp("SavedModule", [True, "value", 2**64 - 1, 0.5]), MatchModuleCpp("B")])
+    source = AxialTreeCpp([MatchModuleCpp("SavedModule", [True, "value", 2**64 - 1, 0.5]), MatchModuleCpp("B")])
     result = system.derive(source, 1)
     assert len(result) == 1
     assert result[0].mclass.id == source[0].mclass.id
@@ -1187,6 +1204,37 @@ def test_iterator_capture_requires_one_named_variable(tmp_path, loader, suffix):
     model.write_text("Axiom: AB\nproduction:\nA > ?I(first, second):\n    produce C\nendlsystem\n")
     with pytest.raises((ValueError, RuntimeError, SyntaxError), match=r"Expected '\?I\(variable\)'"):
         loader(str(model))
+
+
+def test_python_iterator_capture_survives_its_source_tree():
+    system = lpy.Lsystem()
+    system.setCode("""\
+Axiom: A
+production:
+A > ?I(cursor) B(n):
+    global saved
+    saved = cursor
+    produce C(n)
+""")
+    source = lpy.AxialTreePython("AB(2)D(3)")
+    derived = system.derive(source, 0, 1)
+    assert derived[0].name == "C"
+    source.clear()
+    del source
+    cursor = system.context().get("saved", None)
+    assert [(module.name, module.args) for module in cursor] == [("B", [2]), ("D", [3])]
+
+
+def test_axial_tree_backend_names_and_copy_on_write():
+    assert lpy.AxialTreePython is lpy.AxialTree
+    assert lpy.AxialTreePython.__name__ == "AxialTreePython"
+    assert not hasattr(lpy, "ModuleStringCpp")
+    original = AxialTreeCpp([MatchModuleCpp("["), MatchModuleCpp("F", [2]), MatchModuleCpp("]")])
+    modified = AxialTreeCpp(original)
+    del modified[-1]
+    assert not modified.wellBracketed()
+    assert original.wellBracketed()
+    assert [module.name for module in original] == ["[", "F", "]"]
 
 
 @pytest.mark.parametrize(
@@ -1579,7 +1627,7 @@ endlsystem
     derived = system.iterate()
     assert derived[0].getParameter("length") == 5
     result = system.simulate()
-    assert isinstance(result, ModuleStringCpp)
+    assert isinstance(result, AxialTreeCpp)
     assert [(module.name, module.args) for module in result] == [("F", [5])]
 
     system.read(model)
@@ -1588,3 +1636,23 @@ endlsystem
     assert drawable[0].mclass.id == result[0].mclass.id
     assert drawable[0].args == [3]
     assert len(lpy.Lsystem().sceneInterpretation(drawable)) == 1
+
+
+def test_native_scene_matches_python_turtle_on_branching_model():
+    from pathlib import Path
+
+    from openalea.plantgl.all import BoundingBox
+
+    model = Path(__file__).resolve().parents[1] / "share" / "examples" / "lcpp" / "branching.lcpp"
+    system = LsystemCpp(model)
+    derived = system.derive()
+    native_scene = system.sceneInterpretation(derived)
+    commands = system.interpret(derived).toAxialTree()
+    python_scene = lpy.Lsystem().sceneInterpretation(commands)
+    assert len(native_scene) == len(python_scene) == 63
+
+    for native, python in zip(native_scene, python_scene):
+        native_bounds = BoundingBox(native.geometry)
+        python_bounds = BoundingBox(python.geometry)
+        assert tuple(native_bounds.lowerLeftCorner) == pytest.approx(tuple(python_bounds.lowerLeftCorner))
+        assert tuple(native_bounds.upperRightCorner) == pytest.approx(tuple(python_bounds.upperRightCorner))

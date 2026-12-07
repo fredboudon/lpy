@@ -49,10 +49,16 @@ public:
 	typedef Iterator iterator_type;
 	typedef typename string_type::element_type element_type;
 
+private:
+	// Matcher captures own their suffix because they can outlive the source.
+	std::shared_ptr<const Lstring> captured_;
+
+public:
 	iterator_type current;
 	iterator_type end;
 	PyLstringIterator(iterator_type _beg, iterator_type _end):
-	    current(_beg),end(_end), nbBracket(0), processfirst(false) {}
+	    captured_(std::make_shared<const Lstring>(_beg, _end)),
+	    current(captured_->begin()),end(captured_->end()), nbBracket(0), processfirst(false) {}
 
 	PyLstringIterator(const Lstring& lstring):
 	    current(lstring.begin()),end(lstring.end()), nbBracket(0), processfirst(false) {}

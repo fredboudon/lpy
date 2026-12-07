@@ -47,11 +47,11 @@ public:
         reset_nproduction();
     }
 
-    void nproduce(const ModuleString& production) { production_.append(production); }
+    void nproduce(const AxialTree& production) { production_.append(production); }
     void reset_nproduction() { production_.reset(); }
-    ModuleString get_nproduction() const { return production_.get(); }
-    void set_nproduction(const ModuleString& production) { production_.set(production); }
-    std::optional<ModuleString> finishProduction(std::optional<ModuleString> production) {
+    AxialTree get_nproduction() const { return production_.get(); }
+    void set_nproduction(const AxialTree& production) { production_.set(production); }
+    std::optional<AxialTree> finishProduction(std::optional<AxialTree> production) {
         return production_.finish(std::move(production));
     }
 
@@ -96,14 +96,14 @@ private:
     LoadedAttributes loadedAttributes_;
 
     struct AppendProduction {
-        void operator()(ModuleString& destination, const ModuleString& production) const {
-            destination.insert(destination.end(), production.begin(), production.end());
+        void operator()(AxialTree& destination, const AxialTree& production) const {
+            destination.append(production);
         }
     };
-    core::ProductionBuffer<ModuleString, AppendProduction> production_;
+    core::ProductionBuffer<AxialTree, AppendProduction> production_;
 };
 
-inline void nproduce(const ModuleString& production)
+inline void nproduce(const AxialTree& production)
 {
     auto* context = LsysContext::current();
     if (!context) throw std::logic_error("nproduce requires an active C++ L-system context");

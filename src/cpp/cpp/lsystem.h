@@ -3,6 +3,7 @@
 
 #include "lsysrule.h"
 #include "../core/lsystem.h"
+#include <plantgl/scenegraph/scene/scene.h>
 
 LPY_BEGIN_NAMESPACE
 namespace cpp {
@@ -11,8 +12,8 @@ class Lsystem : public core::Lsystem<LsysRule> {
     using Base = core::Lsystem<LsysRule>;
 
 public:
-    Lsystem() = default;
-    explicit Lsystem(const std::string& filename) { read(filename); }
+    LPY_API Lsystem();
+    explicit Lsystem(const std::string& filename) : Lsystem() { read(filename); }
     LPY_API void read(const std::string& filename);
 
     void addRule(LsysRule rule, eRuleType type = eProduction, std::size_t group = 0) {
@@ -26,7 +27,7 @@ public:
 
     LsysContext& context() { return context_; }
     const LsysContext& context() const { return context_; }
-    void setAxiom(const ModuleString& axiom) {
+    void setAxiom(const AxialTree& axiom) {
         if (context_.axiomDecompositionEnabled()) {
             core::ContextMaintainer<LsysContext> scope(&context_);
             setDecomposedAxiom(axiom, getGroup());
@@ -42,39 +43,39 @@ public:
         context_.clear();
     }
 
-    ModuleString derive() { return derive(getAxiom(), derivationLength()); }
-    ModuleString derive(std::size_t iterations) { return derive(getAxiom(), iterations); }
-    ModuleString derive(const ModuleString& source, std::size_t iterations) {
-        ModuleString result = source;
+    AxialTree derive() { return derive(getAxiom(), derivationLength()); }
+    AxialTree derive(std::size_t iterations) { return derive(getAxiom(), iterations); }
+    AxialTree derive(const AxialTree& source, std::size_t iterations) {
+        AxialTree result = source;
         if (result.empty() || empty()) return result;
         core::ContextMaintainer<LsysContext> scope(&context_);
         context_.enableEarlyReturn(false);
         deriveSteps(result, iterations, context_.return_if_no_matching, false,
-                    [this](ModuleString&, std::size_t index) {
+                    [this](AxialTree&, std::size_t index) {
                         context_.setIterationNb(index + 1);
                         return IterationControl{getDirection(), getGroup()};
                     },
-                    [this](ModuleString&, std::size_t) { return !context_.isEarlyReturnEnabled(); });
+                    [this](AxialTree&, std::size_t) { return !context_.isEarlyReturnEnabled(); });
         context_.enableEarlyReturn(false);
         return result;
     }
 
-    ModuleString decompose(const ModuleString& source) const {
+    AxialTree decompose(const AxialTree& source) const {
         core::ContextMaintainer<LsysContext> scope(&context_);
         return decomposeString(source, getGroup());
     }
-    ModuleString partial_derivation(const ModuleString& source, std::size_t offset, std::size_t length) const {
+    AxialTree partial_derivation(const AxialTree& source, std::size_t offset, std::size_t length) const {
         core::ContextMaintainer<LsysContext> scope(&context_);
         return partialRewrite(source, offset, length, {getDirection(), getGroup()});
     }
-    ModuleString interpret(const ModuleString& source) const {
+    AxialTree interpret(const AxialTree& source) const {
         core::ContextMaintainer<LsysContext> scope(&context_);
         const auto rules = selectRules(eInterpretation, getGroup(), eForward);
         if (rules.empty()) return source;
-        ModuleString working = source;
-        ModuleString output;
+        AxialTree working = source;
+        AxialTree output;
         struct Interpreter {
-            void interpret(MatchModule&) const {}
+            void interpret(ParamModule&) const {}
             void parameters(MatchArguments&) const {}
             void incId(std::size_t) const {}
             bool earlyReturn() const { return false; }
@@ -82,6 +83,7 @@ public:
         traverseInterpretation(working, rules, interpretationMaxDepth(), interpreter, &output, false);
         return output;
     }
+    LPY_API PGL::ScenePtr sceneInterpretation(const AxialTree& source) const;
 
     void setDebugger(std::shared_ptr<Debugger> debugger) { debugger_ = std::move(debugger); }
     std::shared_ptr<Debugger> getDebugger() const { return debugger_; }
@@ -91,10 +93,10 @@ public:
 private:
     class SourceBuilder;
 
-    ModuleString stepProduction(ModuleString& source, const RuleMap& rules, bool, bool& matched,
+    AxialTree stepProduction(AxialTree& source, const RuleMap& rules, bool, bool& matched,
                                 eDirection direction) override {
         if (auto debugger = debugger_) {
-            const auto execute = [&](const LsysRule& rule, ModuleString& output, const Arguments& captures,
+            const auto execute = [&](const LsysRule& rule, AxialTree& output, const Arguments& captures,
                                      Iterator first, Iterator last, std::size_t* length, eDirection dir) {
                 try {
                     return rule.applyTo(output, captures, length, dir) ? RuleAttempt::Applied : RuleAttempt::Declined;

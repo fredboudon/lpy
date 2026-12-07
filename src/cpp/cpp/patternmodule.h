@@ -3,6 +3,7 @@
 
 #include "../core/patternmodule.h"
 #include "patternstring.h"
+#include "module.h"
 #include <cstdint>
 #include <functional>
 #include <variant>
@@ -21,7 +22,7 @@ namespace detail {
 struct PatternAccess;
 }
 
-using PatternValue = std::variant<bool, std::int64_t, std::uint64_t, double, std::string>;
+using PatternValue = ParameterValue;
 
 class LPY_API PatternArgument {
 public:

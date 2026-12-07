@@ -10,7 +10,7 @@
 using namespace lpy_cpp_wrapper;
 
 namespace {
-using LPY(cpp::ModuleString);
+using LPY(cpp::AxialTree);
 using LPY(cpp::PatternArgument);
 using LPY(cpp::PatternVariable);
 using PatternString = PatternArgument::Subpattern;
@@ -91,9 +91,10 @@ void export_cpp_patterns()
         .def("setUnnamed", &PatternArgument::setUnnamed)
         .def(bp::self == bp::self);
 
-    bp::class_<ModuleString>("ModuleStringCpp")
-        .def(SequenceBindings<ModuleString>())
-        .def("toAxialTree", +[](const ModuleString& source) {
+    bp::class_<AxialTree>("AxialTreeCpp")
+        .def(SequenceBindings<AxialTree>())
+        .def("wellBracketed", &AxialTree::wellBracketed)
+        .def("toAxialTree", +[](const AxialTree& source) {
             LPY(AxialTree) tree;
             tree.reserve(source.size());
             for (const auto& module : source) {

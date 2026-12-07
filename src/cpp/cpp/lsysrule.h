@@ -10,7 +10,7 @@ namespace cpp {
 namespace detail {
 
 struct RuleBackend {
-    using String = ModuleString;
+    using String = AxialTree;
     using Pattern = PatternString<PatternModule>;
     using Matching = MatchingEngine;
     using Arguments = MatchArguments;
@@ -20,13 +20,13 @@ struct RuleBackend {
     static void append_captures(Arguments& destination, const Arguments& captures) {
         destination.insert(destination.end(), captures.begin(), captures.end());
     }
-    static void insert_module(String& destination, const MatchModule& module, eDirection direction) {
+    static void insert_module(String& destination, const ParamModule& module, eDirection direction) {
         if (direction == eForward) destination.push_back(module);
         else destination.push_front(module);
     }
     static void insert_production(String& destination, const String& production, eDirection direction) {
-        const auto position = direction == eForward ? destination.end() : destination.begin();
-        destination.insert(position, production.begin(), production.end());
+        if (direction == eForward) destination.append(production);
+        else destination.prepend(production);
     }
 };
 
@@ -37,8 +37,8 @@ class LsysRule : public core::LsysRule<detail::RuleBackend> {
 
 public:
     // An empty string consumes the predecessor. std::nullopt declines the match.
-    using Body = std::function<std::optional<ModuleString>(const MatchArguments&)>;
-    using ContextBody = std::function<std::optional<ModuleString>(const MatchArguments&, Query*)>;
+    using Body = std::function<std::optional<AxialTree>(const MatchArguments&)>;
+    using ContextBody = std::function<std::optional<AxialTree>(const MatchArguments&, Query*)>;
 
     LsysRule(Pattern predecessor, Body body, std::size_t id = 0, std::size_t group = 0, char prefix = 'p')
         : LsysRule(Patterns{std::move(predecessor), {}, {}, {}, {}}, std::move(body), id, group, prefix) {}
@@ -79,7 +79,7 @@ private:
         return [body = std::move(body)](const MatchArguments& arguments, Query*) { return body(arguments); };
     }
 
-    std::optional<ModuleString> execute(const MatchArguments* arguments) const override {
+    std::optional<AxialTree> execute(const MatchArguments* arguments) const override {
         const MatchArguments empty;
         const auto& captures = arguments ? *arguments : empty;
         if (captures.size() != nbParameters()) throw std::invalid_argument("Incorrect number of rule arguments");

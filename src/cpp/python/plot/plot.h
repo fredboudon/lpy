@@ -31,14 +31,12 @@
 #ifndef __plot_string_h__
 #define __plot_string_h__
 
-#include "../../core/lpy_config.h"
+#include "../axialtree_fwd.h"
 #include "../../core/stringmatching.h"
 #include <plantgl/scenegraph/scene/scene.h>
 #include <plantgl/algo/modelling/pglturtle.h>
 
 LPY_BEGIN_NAMESPACE
-
-class AxialTree;
 
 /*---------------------------------------------------------------------------*/
 

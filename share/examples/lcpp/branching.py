@@ -3,7 +3,7 @@
 import argparse
 from pathlib import Path
 
-from openalea.lpy import Lsystem, LsystemCpp
+from openalea.lpy import LsystemCpp
 
 
 def main():
@@ -13,10 +13,9 @@ def main():
 
     system = LsystemCpp(Path(__file__).with_suffix(".lcpp"))
     derived = system.derive()
-    interpreted = system.interpret(derived)
 
-    # Send the interpreted turtle commands to LPy's PlantGL renderer.
-    scene = Lsystem().sceneInterpretation(interpreted.toAxialTree())
+    # Apply the interpretation rules and run the PlantGL turtle.
+    scene = system.sceneInterpretation(derived)
     print(f"{system.derivationLength} derivation steps, {len(scene)} PlantGL shapes")
     if args.no_viewer:
         return 0

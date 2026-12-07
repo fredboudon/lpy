@@ -31,15 +31,13 @@
 #ifndef __LPY_STRINGINTERPRETER_H__
 #define __LPY_STRINGINTERPRETER_H__
 
-#include "../../core/lpy_config.h"
+#include "../axialtree_fwd.h"
 #include "../../core/stringmatching.h"
 #include <vector>
 #include <string>
 #include <plantgl/algo/modelling/turtle.h>
 
 LPY_BEGIN_NAMESPACE
-
-class AxialTree;
 
 /*---------------------------------------------------------------------------*/
 

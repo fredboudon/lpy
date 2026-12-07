@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #pragma once
 
-#include "module.h"
+#include "axialtree.h"
 #include "patternmodule.h"
 #include "../core/matching.h"
 #include <limits>
@@ -10,18 +10,15 @@
 LPY_BEGIN_NAMESPACE
 namespace cpp {
 
-using MatchModule = BasicParamModule<PatternValue>;
-using ModuleString = std::deque<MatchModule>;
-
 struct IteratorCapture {
     std::size_t position;
-    std::shared_ptr<const ModuleString> remaining;
+    std::shared_ptr<const AxialTree> remaining;
 };
 
 struct MatchValue {
     using List = std::vector<MatchValue>;
     using Keywords = std::map<std::string, MatchValue>;
-    std::variant<std::monostate, PatternValue, List, Keywords, MatchModule, IteratorCapture> value;
+    std::variant<std::monostate, PatternValue, List, Keywords, ParamModule, IteratorCapture> value;
 };
 
 using MatchArguments = MatchValue::List;
@@ -30,10 +27,10 @@ using core::ModuleFilter;
 namespace detail {
 
 struct NativeMatching {
-    using Module = MatchModule;
+    using Module = ParamModule;
     using PatternModule = cpp::PatternModule;
     using PatternString = cpp::PatternString<PatternModule>;
-    using Iterator = ModuleString::const_iterator;
+    using Iterator = AxialTree::const_iterator;
     using IteratorMap = core::AxialIteratorMap<Iterator>;
     using Filter = const ModuleFilter*;
     using Arguments = MatchArguments;
@@ -108,7 +105,7 @@ struct NativeMatching {
     }
     static MatchValue iterator_value(Iterator it, Iterator begin, Iterator end) {
         return {IteratorCapture{static_cast<std::size_t>(std::distance(begin, it)),
-                                std::make_shared<ModuleString>(it, end)}};
+                                std::make_shared<AxialTree>(it, end)}};
     }
 
     static void append_arg(Arguments& captures, const MatchValue& value) { captures.push_back(value); }

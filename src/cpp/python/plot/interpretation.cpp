@@ -34,6 +34,7 @@
 #include "interpretation.h"
 #include "../lsyscontext.h"
 #include "../../core/tracker.h"
+#include "../../render/turtle.h"
 #include <sstream>
 
 PGL_USING_NAMESPACE
@@ -123,11 +124,7 @@ void LPY::turtle_do_interpretation(AxialTree& tree, Turtle& turtle){
 }
 
 void LPY::turtle_partial_interpretation(AxialTree& tree, Turtle& turtle){
-  for(AxialTree::iterator _it = tree.begin();
-      _it != tree.end(); ++_it) {
-        _it->interpret(turtle);
-        if(turtle.getId() != Shape::NOID)turtle.incId();
-  }
+  LPY::render::interpretCommands(tree, turtle, [&](ParamModule& module) { module.interpret(turtle); });
 }
 
 void LPY::turtle_interpretation(AxialTree& tree, Turtle& turtle, const StringMatching& matching){

@@ -155,8 +155,12 @@ The :download:`branching example <../../share/examples/lcpp/branching.py>`
 loads :download:`branching.lcpp <../../share/examples/lcpp/branching.lcpp>`
 with ``LsystemCpp``. Keep both files in the same directory. LPy uses a C++17
 compiler to compile the rule bodies when it loads the model. The script runs
-the production rules, applies the interpretation rules and passes the
-resulting turtle commands to PlantGL.
+the production rules, then uses ``LsystemCpp.sceneInterpretation()`` to apply
+the interpretation rules and render the turtle commands directly in PlantGL.
+The C++ derivation returns an ``AxialTreeCpp``.
+The Python tree type is exported as ``AxialTreePython`` and also available
+as ``AxialTree``. An ``AxialTreeCpp`` contains ``ParamModuleCpp`` modules,
+whose arguments can be booleans, integers, floats or strings.
 
 .. code-block:: shell
 
