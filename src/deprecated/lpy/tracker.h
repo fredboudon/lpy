@@ -6,3 +6,9 @@
 #else
 #include "../../lpy/core/tracker.h"
 #endif
+
+#include "legacy_namespace.h"
+
+#ifdef TRACKER_ENABLED
+namespace lpy::python::legacy { using lpy::core::Tracker; }
+#endif

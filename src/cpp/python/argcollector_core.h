@@ -35,7 +35,7 @@
 #include "module.h"
 
 
-LPY_BEGIN_NAMESPACE
+namespace lpy::python {
 
 /*---------------------------------------------------------------------------*/
 
@@ -207,6 +207,6 @@ typedef ArgListCollector<ArgList> ArgsCollector;
 
 /*---------------------------------------------------------------------------*/
 
-LPY_END_NAMESPACE
+} // namespace lpy::python
 
 #endif

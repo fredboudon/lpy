@@ -33,7 +33,9 @@
 #include "lpy_parser.h"
 #include "../core/tracker.h"
 
-LPY_USING_NAMESPACE
+#include <plantgl/tool/util_string.h>
+
+namespace lpy::python {
 
 /*---------------------------------------------------------------------------*/
 
@@ -97,7 +99,6 @@ PatternStringManager::PatternStringManager():
 {
 }
 
-#include <plantgl/tool/util_string.h>
 
 const PatternString& PatternStringManager::get_pattern(size_t pid)
 {
@@ -139,3 +140,4 @@ void PatternStringManager::remove_pattern(size_t pid)
 	}
 }
 
+} // namespace lpy::python

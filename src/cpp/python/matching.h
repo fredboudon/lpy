@@ -35,7 +35,7 @@
 #include "patternstring.h"
 #include <boost/python.hpp>
 
-LPY_BEGIN_NAMESPACE
+namespace lpy::python {
 
 /*---------------------------------------------------------------------------*/
 
@@ -46,7 +46,7 @@ public:
     using IteratorMap = AxialTree::IteratorMap;
     using Filter = ConsiderFilterPtr;
     using Arguments = ArgList;
-    using PatternString = LPY(PatternString);
+    using PatternString = lpy::python::PatternString;
 
     enum eModuleMatchingMethod {
             eMSimple = 0,
@@ -235,9 +235,6 @@ public:
 
 /*---------------------------------------------------------------------------*/
 
-namespace python {
-using LPY(MatchingEngine);
-} // namespace python
-LPY_END_NAMESPACE
+} // namespace lpy::python
 
 #endif

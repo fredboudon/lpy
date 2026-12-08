@@ -34,7 +34,7 @@
 #include "../core/lpy_config.h"
 
 
-LPY_BEGIN_NAMESPACE
+namespace lpy::python {
 
 /*---------------------------------------------------------------------------*/
 
@@ -46,7 +46,7 @@ LPY_API bool Lpy_IsInitialized();
 
 /*---------------------------------------------------------------------------*/
 
-LPY_END_NAMESPACE
+} // namespace lpy::python
 
 #endif
 

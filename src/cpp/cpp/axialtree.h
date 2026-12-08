@@ -4,8 +4,7 @@
 #include "module.h"
 #include "../core/axialtree.h"
 
-LPY_BEGIN_NAMESPACE
-namespace cpp {
+namespace lpy::cpp {
 
 class AxialTree : public core::AxialTree<ParamModule> {
     using Base = core::AxialTree<ParamModule>;
@@ -15,5 +14,4 @@ public:
 
 using ModuleString = AxialTree;
 
-} // namespace cpp
-LPY_END_NAMESPACE
+} // namespace lpy::cpp

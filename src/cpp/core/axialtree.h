@@ -40,8 +40,7 @@
 #include <utility>
 #include <vector>
 
-LPY_BEGIN_NAMESPACE
-namespace core {
+namespace lpy::core {
 
 /*---------------------------------------------------------------------------*/
 
@@ -332,50 +331,50 @@ public:
 
   template<class Filter = const core::ModuleFilter*>
   inline std::vector<const_iterator> roots(const Filter& filter = Filter{}) const
-  {  return LPY::roots(const_begin(), const_end(), filter); }
+  {  return lpy::core::roots(const_begin(), const_end(), filter); }
 
   template<class Filter = const core::ModuleFilter*>
   inline const_iterator parent(const_iterator pos, const Filter& filter = Filter{}) const
-  { return LPY::parent(pos, const_begin(), const_end(), filter);}
+  { return lpy::core::parent(pos, const_begin(), const_end(), filter);}
 
   template<class Filter = const core::ModuleFilter*>
   inline std::vector<const_iterator> children(const_iterator pos, const Filter& filter = Filter{}) const
-  { return LPY::children(pos, const_end(), filter); }
+  { return lpy::core::children(pos, const_end(), filter); }
 
   template<class Filter = const core::ModuleFilter*>
   inline std::vector<const_iterator> lateral_children(const_iterator pos, const Filter& filter = Filter{}) const
-  { return LPY::lateral_children(pos, const_end(), filter); }
+  { return lpy::core::lateral_children(pos, const_end(), filter); }
 
   template<class Filter = const core::ModuleFilter*>
   inline const_iterator direct_child(const_iterator pos, const Filter& filter = Filter{}) const
-  { return LPY::direct_child(pos, const_end(), filter); }
+  { return lpy::core::direct_child(pos, const_end(), filter); }
 
   template<class Filter = const core::ModuleFilter*>
   inline const_iterator complex(const_iterator pos, int scale, const Filter& filter = Filter{}) const
-  {  return LPY::complex(pos, scale, const_begin(), const_end(), filter); }
+  {  return lpy::core::complex(pos, scale, const_begin(), const_end(), filter); }
 
   template<class Filter = const core::ModuleFilter*>
   inline const_iterator complex(const_iterator pos, const Filter& filter = Filter{}) const
-  { return LPY::complex(pos, up_scale(pos->scale()), const_begin(), const_end(), filter); }
+  { return lpy::core::complex(pos, up_scale(pos->scale()), const_begin(), const_end(), filter); }
 
   template<class Filter = const core::ModuleFilter*>
   inline std::vector<const_iterator> components(const_iterator pos, const Filter& filter = Filter{}) const
-  { return LPY::components(pos, const_end(), filter); }
+  { return lpy::core::components(pos, const_end(), filter); }
 
   template<class Filter = const core::ModuleFilter*>
   inline std::vector<const_iterator> components_at_scale(const_iterator pos, int scale, const Filter& filter = Filter{}) const
-  { return LPY::components_at_scale(pos, scale, const_end(), filter); }
+  { return lpy::core::components_at_scale(pos, scale, const_end(), filter); }
 
   //!  Return iterator on endBracket ']' or end of string. If pos is on a '[', startingBeforePos allows to say if search should start from just before the '[' or after.
   inline const_iterator endBracket(const_iterator pos, bool startingBeforePos = false) const
-  { return LPY::endBracket(pos, const_end(), startingBeforePos); }
+  { return lpy::core::endBracket(pos, const_end(), startingBeforePos); }
 
   //!  Return iterator on beginBracket '[' or begin of string. If pos is on a ']', startingAfterPos allows to say if search should start from just after the ']' or after.
   inline const_iterator beginBracket(const_iterator pos, bool startingAfterPos = false) const
-  { return LPY::beginBracket(pos, const_begin(), const_end(), startingAfterPos); }
+  { return lpy::core::beginBracket(pos, const_begin(), const_end(), startingAfterPos); }
 
   inline bool wellBracketed() const
-  { return LPY::wellBracketed(const_begin(), const_end()); }
+  { return lpy::core::wellBracketed(const_begin(), const_end()); }
 
   bool isAPath() const
   {
@@ -455,4 +454,3 @@ protected:
 /*---------------------------------------------------------------------------*/
 
 } // namespace core
-LPY_END_NAMESPACE

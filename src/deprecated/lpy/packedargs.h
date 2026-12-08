@@ -6,3 +6,5 @@
 #else
 #include "../../lpy/python/packedargs.h"
 #endif
+
+#include "legacy_namespace.h"

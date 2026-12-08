@@ -33,6 +33,8 @@
 #include <plantgl/tool/util_hashmap.h>
 #include <stdio.h>
 
+namespace lpy::core {
+
 
 TOOLS_USING_NAMESPACE
 
@@ -48,15 +50,15 @@ Timer& get_timer(const char * name) {
     else return ittimer->second;
 }
 
-void LPY::start_timing(const char * name){
+void start_timing(const char * name){
     get_timer(name).start();
 }
 
-void LPY::stop_timing(const char * name){
+void stop_timing(const char * name){
     get_timer(name).stop();
 }
 
-void LPY::print_timing(const char * name )
+void print_timing(const char * name )
 {
     if (name == 0) {
         for(TimerMap::const_iterator ittimer = timers.begin(); ittimer != timers.end(); ++ittimer)
@@ -68,7 +70,7 @@ void LPY::print_timing(const char * name )
 
 }
 
-void LPY::reset_timing(){
+void reset_timing(){
     timers.clear();
 }
 
@@ -85,22 +87,22 @@ int& get_debugvalue(const char * name) {
 }
 
 
-void LPY::set_debug_value(const char * name, int value)
+void set_debug_value(const char * name, int value)
 {
     get_debugvalue(name) = value;
 }
 
-void LPY::inc_debug_value(const char * name)
+void inc_debug_value(const char * name)
 {
     set_debug_value(name, get_debugvalue(name)+1);
 }
 
-void LPY::dec_debug_value(const char * name)
+void dec_debug_value(const char * name)
 {
     set_debug_value(name, get_debugvalue(name)+1);
 }
 
-void LPY::print_debug_values(const char * name)
+void print_debug_values(const char * name)
 {
 
     if (name == 0) {
@@ -112,7 +114,9 @@ void LPY::print_debug_values(const char * name)
     }
 }
 
-void LPY::reset_debug_values()
+void reset_debug_values()
 {
     debugvalues.clear();
 }
+
+} // namespace lpy::core

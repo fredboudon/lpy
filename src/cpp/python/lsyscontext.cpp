@@ -36,8 +36,9 @@
 #include "../core/tracker.h"
 #include <plantgl/version.h>
 
+namespace lpy::python {
+
 using namespace boost::python;
-LPY_USING_NAMESPACE
 PGL_USING(PglTurtle)
 /*---------------------------------------------------------------------------*/
 
@@ -962,3 +963,5 @@ GlobalContext::clearNamespace() {
   __locals.clear();
 }
 /*---------------------------------------------------------------------------*/
+
+} // namespace lpy::python

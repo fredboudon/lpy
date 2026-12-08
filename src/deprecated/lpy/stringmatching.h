@@ -7,3 +7,9 @@
 #else
 #include "../../lpy/core/stringmatching.h"
 #endif
+
+#include "legacy_namespace.h"
+
+namespace lpy::python::legacy {
+using lpy::core::StringMatching;
+}

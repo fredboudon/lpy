@@ -4,8 +4,7 @@
 #include "moduleclass.h"
 #include <string_view>
 
-LPY_BEGIN_NAMESPACE
-namespace core {
+namespace lpy::core {
 
 inline std::vector<std::size_t> keywordArgumentPositions(const ModuleClass& module, std::size_t positional,
                                                          const std::vector<std::string_view>& names)
@@ -30,4 +29,3 @@ inline std::vector<std::size_t> keywordArgumentPositions(const ModuleClass& modu
 }
 
 } // namespace core
-LPY_END_NAMESPACE

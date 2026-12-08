@@ -33,7 +33,7 @@
 
 #include "lpy_config.h"
 
-LPY_BEGIN_NAMESPACE
+namespace lpy::core {
 
 /*---------------------------------------------------------------------------*/
 
@@ -51,6 +51,16 @@ LPY_API enum eConsiderMethod {
 
 /*---------------------------------------------------------------------------*/
 
-LPY_END_NAMESPACE
+} // namespace lpy::core
+
+namespace lpy::python {
+using core::eDirection, core::eForward, core::eBackward;
+using core::eConsiderMethod, core::eConsider, core::eIgnore;
+}
+
+namespace lpy::cpp {
+using core::eDirection, core::eForward, core::eBackward;
+using core::eConsiderMethod, core::eConsider, core::eIgnore;
+}
 
 #endif

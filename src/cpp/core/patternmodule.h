@@ -6,8 +6,7 @@
 #include <algorithm>
 #include <optional>
 
-LPY_BEGIN_NAMESPACE
-namespace core {
+namespace lpy::core {
 
 class PatternVariable {
 public:
@@ -145,4 +144,3 @@ private:
 };
 
 } // namespace core
-LPY_END_NAMESPACE

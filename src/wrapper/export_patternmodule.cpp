@@ -33,9 +33,10 @@
 #include "export_module.h"
 #include <plantgl/python/export_list.h>
 
+namespace lpy::python::wrapper {
+
 using namespace boost::python;
 #define bp boost::python
-LPY_USING_NAMESPACE
 
 std::string var_getname(LsysVar * m){
   return m->name();
@@ -78,3 +79,5 @@ void export_PatternModule(){
   }
 
 }
+
+} // namespace lpy::python::wrapper

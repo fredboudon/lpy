@@ -5,8 +5,7 @@
 #include "../global.h"
 #include <variant>
 
-LPY_BEGIN_NAMESPACE
-namespace core::syntax {
+namespace lpy::core::syntax {
 
 // Half-open byte offsets into the original source, with a one-based line number.
 struct SourceSpan {
@@ -184,4 +183,3 @@ private:
 };
 
 } // namespace core::syntax
-LPY_END_NAMESPACE

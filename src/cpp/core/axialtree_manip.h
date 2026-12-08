@@ -33,21 +33,20 @@
 
 #include "lpy_config.h"
 #include "consider.h"
+#include "module.h"
 #include <cassert>
 #include <list>
 #include <stack>
 #include <unordered_map>
 #include <vector>
 
-LPY_BEGIN_NAMESPACE
+namespace lpy::core {
 
 /*---------------------------------------------------------------------------*/
 
-namespace core {
 
 template<class Iterator>
 using AxialIteratorMap = std::unordered_map<std::size_t, Iterator>;
-} // namespace core
 
 template<class Iterator>
 std::size_t iter_to_hashable(Iterator iter, Iterator end)
@@ -646,6 +645,6 @@ Iterator next_module_at_level(Iterator pos, int scale, Iterator string_end, bool
 
 /*---------------------------------------------------------------------------*/
 
-LPY_END_NAMESPACE
+} // namespace lpy::core
 
 #endif

@@ -5,8 +5,7 @@
 #include "global.h"
 #include <unordered_map>
 
-LPY_BEGIN_NAMESPACE
-namespace core {
+namespace lpy::core {
 
 struct ModuleFilter {
     virtual ~ModuleFilter() = default;
@@ -76,4 +75,3 @@ private:
 using ModuleClassFilter = ConsiderFilter;
 
 } // namespace core
-LPY_END_NAMESPACE

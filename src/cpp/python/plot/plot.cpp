@@ -35,26 +35,27 @@
 #include "../lsyscontext.h"
 #include <plantgl/gui/viewer/pglapplication.h>
 
+namespace lpy::python {
+
 
 PGL_USING_NAMESPACE
 TOOLS_USING_NAMESPACE
-LPY_USING_NAMESPACE
 
 /*---------------------------------------------------------------------------*/
 
 static PlotFunction __PLOT = &PGLViewerApplication::display;
 
-void LPY::registerPglPlotFunction(PlotFunction func)
+void registerPglPlotFunction(PlotFunction func)
 {
     __PLOT = func;
 }
 
-void LPY::cleanPglPlotFunction()
+void cleanPglPlotFunction()
 {
     __PLOT = &PGLViewerApplication::display;
 }
 
-void LPY::plot(const PGL(ScenePtr)& s)
+void plot(const PGL(ScenePtr)& s)
 {
     __PLOT(s);
 }
@@ -63,17 +64,17 @@ void LPY::plot(const PGL(ScenePtr)& s)
 
 static GetSelectFunction __GETSELECT = &ViewerApplication::getSelection;
 
-void LPY::registerGetSelectionFunction(GetSelectFunction func)
+void registerGetSelectionFunction(GetSelectFunction func)
 {
     __GETSELECT = func;
 }
 
-void LPY::cleanGetSelectionFunction()
+void cleanGetSelectionFunction()
 {
     __GETSELECT = &PGLViewerApplication::getSelection;
 }
 
-std::vector<uint_t> LPY::getSelection()
+std::vector<uint_t> getSelection()
 {
     return __GETSELECT();
 }
@@ -89,17 +90,17 @@ static WaitSelectFunction DEFAULTWAITSELECT =
 
 static WaitSelectFunction __WAITSELECT = DEFAULTWAITSELECT;
 
-void LPY::registerWaitSelectionFunction(WaitSelectFunction func)
+void registerWaitSelectionFunction(WaitSelectFunction func)
 {
     __WAITSELECT = func;
 }
 
-void LPY::cleanWaitSelectionFunction()
+void cleanWaitSelectionFunction()
 {
 	__WAITSELECT = DEFAULTWAITSELECT;
 }
 
-uint_t LPY::waitSelection(const std::string& txt)
+uint_t waitSelection(const std::string& txt)
 {
 #if PGL_VERSION >= 0x020B01
 	if (__WAITSELECT != NULL)
@@ -118,17 +119,17 @@ static void DEFAULTDISPLAYMESSAGE(const std::string& txt) { ViewerApplication::s
 
 static DisplayMessageFunction __DISPLAYMESSAGE = &DEFAULTDISPLAYMESSAGE;
 
-void LPY::registerDisplayMessageFunction(DisplayMessageFunction func)
+void registerDisplayMessageFunction(DisplayMessageFunction func)
 {
     __DISPLAYMESSAGE = func;
 }
 
-void LPY::cleanDisplayMessageFunction()
+void cleanDisplayMessageFunction()
 {
 	__DISPLAYMESSAGE = &DEFAULTDISPLAYMESSAGE;
 }
 
-void LPY::displayMessage(const std::string& txt)
+void displayMessage(const std::string& txt)
 {
 	__DISPLAYMESSAGE(txt);
 }
@@ -140,59 +141,61 @@ static void pglSaveImage(const std::string& fname, const std::string& format)
 
 static SaveImageFunction __SAVEIMAGE = &pglSaveImage;
 
-void LPY::registerSaveImageFunction(SaveImageFunction func)
+void registerSaveImageFunction(SaveImageFunction func)
 {
     __SAVEIMAGE = func;
 }
 
-void LPY::cleanSaveImageFunction()
+void cleanSaveImageFunction()
 {
     __SAVEIMAGE = &pglSaveImage;
 }
 
-void LPY::saveImage(const std::string& fname, const std::string& format)
+void saveImage(const std::string& fname, const std::string& format)
 {
     return __SAVEIMAGE(fname,format);
 }
 
 /*---------------------------------------------------------------------------*/
 
-void LPY::plot(AxialTree& tree){
+void plot(AxialTree& tree){
   plot(tree,LsysContext::currentContext()->turtle);
 }
 
-void LPY::plot(AxialTree& tree, PglTurtle& turtle){
-  // PGLViewerApplication::display(LPY::scene(tree,turtle));
-  __PLOT(LPY::scene(tree,turtle));
+void plot(AxialTree& tree, PglTurtle& turtle){
+  // PGLViewerApplication::display(scene(tree,turtle));
+  __PLOT(scene(tree,turtle));
 }
 
-void LPY::plot(AxialTree& tree,StringMatching& matching){
+void plot(AxialTree& tree,StringMatching& matching){
   plot(tree,matching,LsysContext::currentContext()->turtle);
 }
 
-void LPY::plot(AxialTree& tree,StringMatching& matching, PglTurtle& turtle){
-  // PGLViewerApplication::display(LPY::scene(tree,turtle));
-  __PLOT(LPY::scene(tree,matching,turtle));
+void plot(AxialTree& tree,StringMatching& matching, PglTurtle& turtle){
+  // PGLViewerApplication::display(scene(tree,turtle));
+  __PLOT(scene(tree,matching,turtle));
 }
 
 /*---------------------------------------------------------------------------*/
 
-ScenePtr LPY::scene(AxialTree& tree){
+ScenePtr scene(AxialTree& tree){
   return scene(tree,LsysContext::currentContext()->turtle);
 }
 
-ScenePtr LPY::scene(AxialTree& tree, PglTurtle& turtle){
+ScenePtr scene(AxialTree& tree, PglTurtle& turtle){
   turtle_interpretation(tree,turtle);
   return turtle.getScene();
 }
 
-ScenePtr LPY::scene(AxialTree& tree,StringMatching& matching){
+ScenePtr scene(AxialTree& tree,StringMatching& matching){
   return scene(tree,matching,LsysContext::currentContext()->turtle);
 }
 
-ScenePtr LPY::scene(AxialTree& tree,StringMatching& matching, PglTurtle& turtle){
+ScenePtr scene(AxialTree& tree,StringMatching& matching, PglTurtle& turtle){
   turtle_interpretation(tree,turtle,matching);
   return turtle.getScene();
 }
 
 /*---------------------------------------------------------------------------*/
+
+} // namespace lpy::python

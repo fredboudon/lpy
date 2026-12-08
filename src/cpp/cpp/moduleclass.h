@@ -3,11 +3,9 @@
 
 #include "../core/moduleclass.h"
 
-LPY_BEGIN_NAMESPACE
-namespace cpp {
+namespace lpy::cpp {
 using core::ModuleClass;
 using core::ModuleClassPtr;
 using core::ModuleClassList;
 using core::ModuleClassTable;
-} // namespace cpp
-LPY_END_NAMESPACE
+} // namespace lpy::cpp

@@ -6,3 +6,5 @@
 #else
 #include "../../lpy/python/lpyrun.h"
 #endif
+
+#include "legacy_namespace.h"

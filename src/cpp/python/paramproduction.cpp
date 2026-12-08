@@ -30,8 +30,10 @@
 
 #include "paramproduction.h"
 
+#include <plantgl/tool/util_string.h>
+
+namespace lpy::python {
 using namespace boost::python;
-LPY_USING_NAMESPACE
 #define bp boost::python
 
 ParametricProductionPtr ParametricProduction::create()
@@ -64,7 +66,6 @@ ParamProductionManager::ParamProductionManager():
 {
 }
 
-#include <plantgl/tool/util_string.h>
 
 ParametricProductionPtr ParamProductionManager::get_production(size_t pid)
 {
@@ -108,3 +109,5 @@ void ParamProductionManager::remove_production(ParametricProduction& value)
 		__productions[pid] = NULL;
 	}
 }
+
+} // namespace lpy::python

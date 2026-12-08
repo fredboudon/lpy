@@ -32,8 +32,9 @@
 #include <boost/python.hpp>
 #include <boost/python/stl_iterator.hpp>
 
+namespace lpy::python::wrapper {
+
 namespace bp = boost::python;
-LPY_USING_NAMESPACE
 
 namespace {
 
@@ -96,3 +97,5 @@ void export_Consider()
         .def("ignore", make_named_filter<eIgnore>).staticmethod("ignore")
         .def("ignorePredefined", &ConsiderFilter::ignorePredefined).staticmethod("ignorePredefined");
 }
+
+} // namespace lpy::python::wrapper

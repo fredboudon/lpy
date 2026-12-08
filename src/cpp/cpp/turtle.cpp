@@ -4,11 +4,10 @@
 #include <cmath>
 #include <iostream>
 
-LPY_BEGIN_NAMESPACE
-namespace cpp {
+namespace lpy::cpp {
 namespace {
 
-class NativeTurtleArguments : public render::TurtleArguments {
+class NativeTurtleArguments : public core::render::TurtleArguments {
 public:
     explicit NativeTurtleArguments(ParamModule& module) : TurtleArguments(*module.getClass()), module_(module) {}
 
@@ -95,7 +94,7 @@ struct NativeTurtleInterpreter {
 
     void interpret(ParamModule& module) const {
         NativeTurtleArguments arguments(module);
-        render::interpretModule(arguments, turtle);
+        core::render::interpretModule(arguments, turtle);
     }
     void parameters(MatchArguments&) const {}
     void incId(std::size_t count) const { turtle.incId(count); }
@@ -106,7 +105,7 @@ struct NativeTurtleInterpreter {
 
 Lsystem::Lsystem()
 {
-    render::initializeModuleClasses();
+    core::render::initializeModuleClasses();
 }
 
 PGL::ScenePtr Lsystem::sceneInterpretation(const AxialTree& source) const
@@ -120,7 +119,7 @@ PGL::ScenePtr Lsystem::sceneInterpretation(const AxialTree& source) const
 
     const auto rules = selectRules(eInterpretation, getGroup(), eForward);
     if (rules.empty()) {
-        render::interpretCommands(working, turtle, [&](ParamModule& module) { interpreter.interpret(module); });
+        core::render::interpretCommands(working, turtle, [&](ParamModule& module) { interpreter.interpret(module); });
     } else traverseInterpretation(working, rules, interpretationMaxDepth(), interpreter, nullptr);
 
     turtle.stop();
@@ -128,5 +127,4 @@ PGL::ScenePtr Lsystem::sceneInterpretation(const AxialTree& source) const
     return turtle.getScene();
 }
 
-} // namespace cpp
-LPY_END_NAMESPACE
+} // namespace lpy::cpp

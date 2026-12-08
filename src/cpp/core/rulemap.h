@@ -4,8 +4,7 @@
 #include "moduleclass.h"
 #include "global.h"
 
-LPY_BEGIN_NAMESPACE
-namespace core {
+namespace lpy::core {
 
 template<class Rule>
 class RulePtrMap {
@@ -57,4 +56,3 @@ private:
 };
 
 } // namespace core
-LPY_END_NAMESPACE

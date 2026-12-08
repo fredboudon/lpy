@@ -35,8 +35,9 @@
 #include <plantgl/tool/util_string.h>
 #include <fstream>
 
+namespace lpy::python {
+
 #define bp boost::python
-LPY_USING_NAMESPACE
 TOOLS_USING_NAMESPACE
 
 /*---------------------------------------------------------------------------*/
@@ -139,3 +140,5 @@ void Compilation::py_file_compile(const std::string& code,
 	py_file_remove(clfname);
 }
 /*---------------------------------------------------------------------------*/
+
+} // namespace lpy::python

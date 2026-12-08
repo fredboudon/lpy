@@ -220,10 +220,10 @@ if InLeftContext(A(left), captured) and InRightContext(B(right)):
         options.host = host;
         const auto nodes = syntax::Parser(filtered, filtered).parse(options).nodes;
         const auto& ignored = std::get<syntax::FilterNode>(nodes.at(0));
-        assert(ignored.method == LPY(eIgnore) && ignored.modules.text(filtered) == "Gap +-");
+        assert(ignored.method == LPY(core::eIgnore) && ignored.modules.text(filtered) == "Gap +-");
         assert(std::get<syntax::RuleNode>(nodes.at(2)).filter == 0);
         const auto& considered = std::get<syntax::FilterNode>(nodes.at(3));
-        assert(considered.method == LPY(eConsider) && considered.modules.text(filtered) == "A C");
+        assert(considered.method == LPY(core::eConsider) && considered.modules.text(filtered) == "A C");
         assert(std::get<syntax::RuleNode>(nodes.at(4)).filter == 1);
         assert(std::get<syntax::FilterNode>(nodes.at(5)).modules.text(filtered).empty());
         assert(!std::get<syntax::RuleNode>(nodes.at(6)).filter);

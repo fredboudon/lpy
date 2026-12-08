@@ -30,8 +30,10 @@
 
 #include "core/stringmatching.h"
 #include <boost/python.hpp>
+
+namespace lpy::python::wrapper {
+using core::StringMatching;
 using namespace boost::python;
-LPY_USING_NAMESPACE
 
 
 object values(StringMatching::const_iterator& it){
@@ -68,3 +70,5 @@ void export_StringMatching(){
 	;
 
 }
+
+} // namespace lpy::python::wrapper

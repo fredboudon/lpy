@@ -96,72 +96,19 @@
 
 /* ----------------------------------------------------------------------- */
 
-#ifdef NO_NAMESPACE
+namespace lpy {
+namespace core {}
+namespace python {}
+namespace cpp {}
+}
 
-#ifdef LPY_NAMESPACE
-#undef LPY_NAMESPACE
-#endif
-
-#ifdef LPY_NAMESPACE_NAME
-#undef LPY_NAMESPACE_NAME
-#endif
-
-#else
-
-/// Macro that enable the tools namespace
 #define LPY_NAMESPACE
-
-#endif
-
-#ifdef LPY_NAMESPACE
-
-
-#ifndef LPY_NAMESPACE_NAME
-
-/// Macro that contains the tools namespace name
-#define LPY_NAMESPACE_NAME LPY
-#endif
-
-/// Macro for beginning the tools namespace.
-#define LPY_BEGIN_NAMESPACE namespace LPY_NAMESPACE_NAME {
-
-/// Macro for ending the tools namespace.
-#define LPY_END_NAMESPACE };
-
-/// Macro for using the tools namespace.
-#define LPY_USING_NAMESPACE using namespace LPY_NAMESPACE_NAME;
-
-/// Macro for using an object of the tools namespace.
-#define LPY_USING(obj) using LPY_NAMESPACE_NAME::obj;
-
-/// Macro to use an object from the tools namespace.
-#define LPY(obj) LPY_NAMESPACE_NAME::obj
-
-#else
-
-#ifdef _MSC_VER 
-#  pragma message "namespace LPY not used"
-#else
-#  warning namespace LPY not used
-#endif
-
-/// Macro for beginning the tools namespace.
-#define LPY_BEGIN_NAMESPACE  
-
-/// Macro for ending the tools namespace.
-#define LPY_END_NAMESPACE  
-
-/// Macro for using the tools namespace.
-#define LPY_USING_NAMESPACE  
-
-/// Macro for using an object of the tools namespace.
-#define LPY_USING(obj)
-
-/// Macro to use an object from the tools namespace.
-#define LPY(obj) obj
-
-#endif
-
+#define LPY_NAMESPACE_NAME lpy
+#define LPY_BEGIN_NAMESPACE namespace lpy {
+#define LPY_END_NAMESPACE }
+#define LPY_USING_NAMESPACE using namespace lpy;
+#define LPY_USING(obj) using lpy::obj;
+#define LPY(obj) lpy::obj
 
 // #define LPY_DEBUG
 

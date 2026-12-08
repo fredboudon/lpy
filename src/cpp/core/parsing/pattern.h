@@ -4,8 +4,7 @@
 #include "lstring.h"
 #include "../moduleclass.h"
 
-LPY_BEGIN_NAMESPACE
-namespace core::syntax {
+namespace lpy::core::syntax {
 
 struct PatternTerm;
 
@@ -95,4 +94,3 @@ private:
 };
 
 } // namespace core::syntax
-LPY_END_NAMESPACE

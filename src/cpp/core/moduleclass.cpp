@@ -1,8 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #include "moduleclass.h"
 
-LPY_BEGIN_NAMESPACE
-namespace core {
+namespace lpy::core {
 
 #define LPY_DEFINE_PREDEFINED(Name) ModuleClassPtr ModuleClass::Name;
 PREDEFINED_MODULE_APPLY(LPY_DEFINE_PREDEFINED)
@@ -21,4 +20,3 @@ ModuleClassList& ModuleClass::getPredefinedClasses()
 }
 
 } // namespace core
-LPY_END_NAMESPACE

@@ -38,12 +38,13 @@
 #include <plantgl/gui/base/application.h>
 #include <plantgl/python/exception_core.h>
 
+namespace lpy::python {
 
-LPY_USING_NAMESPACE
+
 
 /*---------------------------------------------------------------------------*/
 
-void LPY(Lpy_Initialize)()
+void Lpy_Initialize()
 {
     if (!Py_IsInitialized()) {
         Py_Initialize();
@@ -56,16 +57,18 @@ void LPY(Lpy_Initialize)()
     }
 }
 
-void LPY(Lpy_Finalize)()
+void Lpy_Finalize()
 {
     Py_Finalize();
 }
 
 
-bool LPY(Lpy_IsInitialized)()
+bool Lpy_IsInitialized()
 {
     return Py_IsInitialized() != 0;
 }
 
 
 /*---------------------------------------------------------------------------*/
+
+} // namespace lpy::python

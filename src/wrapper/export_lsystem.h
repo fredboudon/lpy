@@ -31,6 +31,7 @@
 #ifndef __export_lsystems_h__
 #define __export_lsystems_h__
 
+namespace lpy::python::wrapper {
 void export_Options();
 void export_ModuleClass();
 void export_Module();
@@ -47,5 +48,5 @@ void export_parser();
 void export_StringMatching();
 void export_Debugger();
 void export_Consider();
-
+} // namespace lpy::python::wrapper
 #endif

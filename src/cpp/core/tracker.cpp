@@ -31,7 +31,7 @@
 #include "tracker.h"
 #include <iostream>
 
-LPY_BEGIN_NAMESPACE
+namespace lpy::core {
 
 /*---------------------------------------------------------------------------*/
 
@@ -51,6 +51,6 @@ void Tracker::printReport(){
 
 #endif
 
-LPY_END_NAMESPACE
+} // namespace lpy::core
 
 /*---------------------------------------------------------------------------*/

@@ -32,15 +32,10 @@
 
 #include "../core/consider.h"
 
-LPY_BEGIN_NAMESPACE
-using core::ConsiderFilter;
-using core::ConsiderFilterPtr;
-
-namespace python {
+namespace lpy::python {
 using core::ConsiderFilter;
 using core::ConsiderFilterPtr;
 using core::ModuleFilter;
 
 LPY_API core::ModuleClassList resolveFilterModules(const std::string& modules);
-} // namespace python
-LPY_END_NAMESPACE
+} // namespace lpy::python

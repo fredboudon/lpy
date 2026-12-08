@@ -4,8 +4,7 @@
 #include "matching.h"
 #include "../core/lsyscontext.h"
 
-LPY_BEGIN_NAMESPACE
-namespace cpp {
+namespace lpy::cpp {
 
 class LsysContext : public core::LsysContextWithProduction<AxialTree> {
 public:
@@ -58,5 +57,4 @@ inline void nproduce(const AxialTree& production)
     context->nproduce(production);
 }
 
-} // namespace cpp
-LPY_END_NAMESPACE
+} // namespace lpy::cpp

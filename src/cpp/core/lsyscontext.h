@@ -6,8 +6,7 @@
 #include <atomic>
 #include <optional>
 
-LPY_BEGIN_NAMESPACE
-namespace core {
+namespace lpy::core {
 
 class LPY_API LsysContext {
 public:
@@ -159,4 +158,3 @@ protected:
 };
 
 } // namespace core
-LPY_END_NAMESPACE

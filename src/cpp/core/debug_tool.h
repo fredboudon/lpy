@@ -36,7 +36,7 @@
 
 
 
-LPY_BEGIN_NAMESPACE
+namespace lpy::core {
 
 void LPY_API start_timing(const char * name);
 void LPY_API stop_timing(const char * name);
@@ -58,9 +58,9 @@ protected:
 };
 
 #ifdef LPY_DEBUG
-    #define PROFILINGTIMER(n) ProfilingTimer timer_##n(#n)
-    #define STARTTIMING(n) start_timing(#n)
-    #define STOPTIMING(n) stop_timing(#n)
+    #define PROFILINGTIMER(n) ::lpy::core::ProfilingTimer timer_##n(#n)
+    #define STARTTIMING(n) ::lpy::core::start_timing(#n)
+    #define STOPTIMING(n) ::lpy::core::stop_timing(#n)
 #else
     #define PROFILINGTIMER(n)
     #define STARTTIMING(n) 
@@ -74,6 +74,6 @@ void LPY_API dec_debug_value(const char * name);
 void LPY_API print_debug_values(const char * name = 0);
 void LPY_API reset_debug_values();
 
-LPY_END_NAMESPACE
+} // namespace lpy::core
 
 #endif

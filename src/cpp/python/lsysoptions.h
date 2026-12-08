@@ -36,7 +36,7 @@
 #include <memory>
 #include <vector>
 
-LPY_BEGIN_NAMESPACE
+namespace lpy::python {
 
 /*---------------------------------------------------------------------------*/
 
@@ -222,7 +222,7 @@ protected:
 	OptionList __options;
 };
 
-LPY_END_NAMESPACE
+} // namespace lpy::python
 
 /*---------------------------------------------------------------------------*/
 

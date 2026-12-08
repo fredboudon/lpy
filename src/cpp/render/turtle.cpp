@@ -33,17 +33,13 @@
 #include <unordered_map>
 #include <plantgl/scenegraph/pgl_version.h>
 
-LPY_BEGIN_NAMESPACE
-using core::ModuleClass;
-using core::ModuleClassPtr;
-using core::ModuleClassTable;
+namespace lpy::core::render {
 TOOLS_USING_NAMESPACE
 PGL_USING_NAMESPACE
 
 
 /*---------------------------------------------------------------------------*/
 
-namespace render {
 namespace {
 
 struct TurtleModule {
@@ -1284,5 +1280,4 @@ void interpretModule(TurtleArguments& arguments, PGL::Turtle& turtle)
     if (found != turtleModules.end()) found->second->interpret(arguments, turtle);
 }
 
-} // namespace render
-LPY_END_NAMESPACE
+} // namespace lpy::core::render

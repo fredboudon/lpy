@@ -38,14 +38,15 @@
 #endif
 #include <plantgl/python/extract_list.h>
 
+namespace lpy::python::wrapper {
+
 using namespace boost::python;
-LPY_USING_NAMESPACE
 PGL_USING_NAMESPACE
 
 /* ----------------------------------------------------------------------- */
 
 object generateScene(AxialTree& a,PglTurtle& t){
-    ScenePtr sc = LPY::scene(a,t);
+    ScenePtr sc = lpy::python::scene(a,t);
     return object(sc);
 }
 
@@ -108,11 +109,13 @@ void pyCleanPlotter(){
 
 void export_plot()
 {
-  def("plot",(void(*)(AxialTree&,PglTurtle&))&LPY::plot);
-  def("plot",(void(*)(AxialTree&))&LPY::plot);
+  def("plot",(void(*)(AxialTree&,PglTurtle&))&lpy::python::plot);
+  def("plot",(void(*)(AxialTree&))&lpy::python::plot);
   def("generateScene",&generateScene);
   def("generateScene",&generateScene1);
   def("registerPlotter",&pyRegisterPlotter);
   def("cleanPlotter",&pyCleanPlotter);
 
 }
+
+} // namespace lpy::python::wrapper

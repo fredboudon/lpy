@@ -36,7 +36,7 @@
 #include <plantgl/python/exception.h>
 
 
-LPY_BEGIN_NAMESPACE
+namespace lpy::python {
 
 /*---------------------------------------------------------------------------*/
 
@@ -66,7 +66,7 @@ LPY_API void LsysWarning(const std::string& error,const std::string& filename, i
 
 /*---------------------------------------------------------------------------*/
 
-LPY_END_NAMESPACE
+} // namespace lpy::python
 
 #endif
 

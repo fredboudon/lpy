@@ -9,7 +9,7 @@
 #include <set>
 #include <sstream>
 
-LPY_BEGIN_NAMESPACE
+namespace lpy {
 namespace cpp::detail {
 namespace {
 
@@ -486,4 +486,4 @@ core::syntax::SourceDocument cpp::LpyParsing::readDocument(const std::string& fi
     return parseDocument(core::syntax::readSourceFile(filename), allowVariadicParameters);
 }
 
-LPY_END_NAMESPACE
+} // namespace lpy

@@ -40,13 +40,14 @@
 #include <plantgl/tool/util_string.h>
 #include <plantgl/scenegraph/pgl_version.h>
 
+namespace lpy::python::wrapper {
+
 #if PGL_VERSION < 0x020700
 #error You should upgrade your version of PlantGL
 #endif
 
 using namespace boost::python;
 #define bp boost::python
-LPY_USING_NAMESPACE
 
 std::string getname(Module * m){
   return m->name();
@@ -164,3 +165,5 @@ void export_Module(){
 
   }
 }
+
+} // namespace lpy::python::wrapper

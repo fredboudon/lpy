@@ -9,8 +9,7 @@
 #include <utility>
 #include <vector>
 
-LPY_BEGIN_NAMESPACE
-namespace core {
+namespace lpy::core {
 
 inline constexpr bool is_lower_scale(int scale1, int scale2) { return scale1 < scale2; }
 inline constexpr bool is_eq_scale(int scale1, int scale2)    { return scale1 == scale2; }
@@ -162,13 +161,4 @@ private:
     std::shared_ptr<ParameterList> arguments_ = std::make_shared<ParameterList>();
 };
 
-} // namespace core
-
-using core::is_lower_scale;
-using core::is_eq_scale;
-using core::is_neq_scale;
-using core::is_upper_scale;
-using core::up_scale;
-using core::down_scale;
-
-LPY_END_NAMESPACE
+} // namespace lpy::core

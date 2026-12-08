@@ -2,7 +2,9 @@
 #include "export_cpp.h"
 #include "matching_conversions.h"
 
-using namespace lpy_cpp_wrapper;
+namespace lpy::cpp::wrapper {
+
+using namespace lpy::cpp::wrapper;
 
 namespace {
 using LPY(cpp::IteratorCapture);
@@ -99,3 +101,5 @@ void export_cpp_matching()
         .def("setInheritanceModuleMatchingActivated", &MatchingEngine::setInheritanceModuleMatchingActivated)
         .staticmethod("setInheritanceModuleMatchingActivated");
 }
+
+} // namespace lpy::cpp::wrapper

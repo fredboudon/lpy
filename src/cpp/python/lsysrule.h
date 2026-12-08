@@ -45,12 +45,13 @@
 
 class PglMutex;
 
-LPY_BEGIN_NAMESPACE
+namespace lpy::core::syntax { struct RuleNode; struct RulePatternSpans; struct CodeBody; enum class RuleBody; }
 
-namespace core::syntax { struct RuleNode; struct RulePatternSpans; struct CodeBody; enum class RuleBody; }
+namespace lpy::python {
 
 
-namespace python {
+
+
 
 struct RuleBackend {
     using String = AxialTree;
@@ -72,7 +73,6 @@ struct RuleBackend {
     }
 };
 
-} // namespace python
 
 class LPY_API LsysRule : public core::LsysRule<python::RuleBackend> {
     using Base = core::LsysRule<python::RuleBackend>;
@@ -195,9 +195,6 @@ using RulePtrMap = core::RulePtrMap<LsysRule>;
 
 /*---------------------------------------------------------------------------*/
 
-namespace python {
-using LPY(LsysRule);
-} // namespace python
-LPY_END_NAMESPACE
+} // namespace lpy::python
 
 #endif

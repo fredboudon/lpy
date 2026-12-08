@@ -7,3 +7,5 @@
 #else
 #include "../../lpy/core/matching.h"
 #endif
+
+#include "legacy_namespace.h"

@@ -4,8 +4,7 @@
 #include "../lpy_config.h"
 #include <string_view>
 
-LPY_BEGIN_NAMESPACE
-namespace core::syntax {
+namespace lpy::core::syntax {
 
 constexpr bool isLetter(char ch) { return (ch >= 'A' && ch <= 'Z') || (ch >= 'a' && ch <= 'z'); }
 constexpr bool isDigit(char ch) { return ch >= '0' && ch <= '9'; }
@@ -59,4 +58,3 @@ constexpr bool isDecimalLiteral(std::string_view text)
 }
 
 } // namespace core::syntax
-LPY_END_NAMESPACE

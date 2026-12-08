@@ -2,8 +2,7 @@
 #include "pattern.h"
 #include "lexical.h"
 
-LPY_BEGIN_NAMESPACE
-namespace core::syntax {
+namespace lpy::core::syntax {
 
 PatternArgumentNode parsePatternArgument(std::string_view layout, SourceSpan span, PatternArgumentOptions options)
 {
@@ -134,4 +133,3 @@ std::vector<PatternArgumentNode> PatternParser::arguments(const LstringArguments
 }
 
 } // namespace core::syntax
-LPY_END_NAMESPACE

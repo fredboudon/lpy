@@ -4,7 +4,9 @@
 #include "matching_conversions.h"
 #include "cpp/lsyscontext.h"
 
-using namespace lpy_cpp_wrapper;
+namespace lpy::cpp::wrapper {
+
+using namespace lpy::cpp::wrapper;
 
 namespace {
 using LPY(cpp::LsysContext);
@@ -14,7 +16,7 @@ using LPY(cpp::LsysContext);
 void export_cpp_lsyscontext()
 {
     auto context = bp::class_<LsysContext, boost::noncopyable>("LsysContextCpp");
-    context.def(lpy_wrapper::ContextBindings<LsysContext>())
+    context.def(lpy::python::wrapper::ContextBindings<LsysContext>())
         .def("clear", &LsysContext::clear)
         .def("undeclare", &LsysContext::undeclare)
         .def("nproduce", +[](LsysContext& context, const bp::object& production) {
@@ -28,3 +30,5 @@ void export_cpp_lsyscontext()
     bp::def("nproduceCpp", +[](const bp::object& production) { LPY(cpp::nproduce)(module_string(production)); },
             "Append modules to the active C++ rule's production.");
 }
+
+} // namespace lpy::cpp::wrapper

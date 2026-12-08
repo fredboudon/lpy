@@ -34,7 +34,7 @@
 #include "lpy_config.h"
 #include <stddef.h>
 
-LPY_BEGIN_NAMESPACE
+namespace lpy::core {
 
 /*---------------------------------------------------------------------------*/
 
@@ -68,8 +68,8 @@ public:
 	static void printReport();
 };
 
-#define IncTracker(classname) ++Tracker::classname;
-#define DecTracker(classname) --Tracker::classname;
+#define IncTracker(classname) ++::lpy::core::Tracker::classname;
+#define DecTracker(classname) --::lpy::core::Tracker::classname;
 
 #else
 
@@ -79,7 +79,7 @@ public:
 #endif
 
 
-LPY_END_NAMESPACE
+} // namespace lpy::core
 
 /*---------------------------------------------------------------------------*/
 

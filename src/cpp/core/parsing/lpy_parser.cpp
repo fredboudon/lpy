@@ -4,8 +4,7 @@
 #include <array>
 #include "lexical.h"
 
-LPY_BEGIN_NAMESPACE
-namespace core::syntax {
+namespace lpy::core::syntax {
 namespace {
 constexpr std::array<std::string_view, 16> keywords{
     "", "Axiom", "derivation length", "maximum depth", "production", "decomposition", "interpretation", "homomorphism",
@@ -278,4 +277,3 @@ RuleHeader splitRule(std::string_view source)
 }
 
 } // namespace core::syntax
-LPY_END_NAMESPACE

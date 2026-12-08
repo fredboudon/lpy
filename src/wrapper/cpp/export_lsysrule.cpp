@@ -4,7 +4,9 @@
 #include "matching_conversions.h"
 #include "cpp/lsysrule.h"
 
-using namespace lpy_cpp_wrapper;
+namespace lpy::cpp::wrapper {
+
+using namespace lpy::cpp::wrapper;
 
 namespace {
 using LPY(cpp::LsysRule);
@@ -101,7 +103,7 @@ bp::object apply(const LsysRule& rule, const bp::object& captures)
 }
 
 // Own the inspected strings until the rule and any attached filter finish using their iterators.
-template<LPY(eDirection) Direction>
+template<LPY(core::eDirection) Direction>
 bp::object match(const LsysRule& rule, const bp::object& source, Py_ssize_t index, const bp::object& destination)
 {
     const auto input = module_string(source);
@@ -124,7 +126,7 @@ void export_cpp_lsysrule()
              bp::arg("id") = 0, bp::arg("group") = 0, bp::arg("prefix") = 'p')),
              "Build a native rule. body(captures) returns modules, or None to decline the rule.")
         .def(bp::init<const LsysRule&>())
-        .def(lpy_wrapper::RuleBindings<LsysRule>())
+        .def(lpy::python::wrapper::RuleBindings<LsysRule>())
         .def("__str__", &LsysRule::name)
         .def("consider", consider, bp::arg("filter"))
         .def("parameterNames", +[](const LsysRule& rule) { return python_list(rule.formalParameters()); })
@@ -133,16 +135,18 @@ void export_cpp_lsysrule()
         .def("rightContext", &LsysRule::rightContext, bp::return_value_policy<bp::copy_const_reference>())
         .def("newLeftContext", &LsysRule::newLeftContext, bp::return_value_policy<bp::copy_const_reference>())
         .def("newRightContext", &LsysRule::newRightContext, bp::return_value_policy<bp::copy_const_reference>())
-        .def("match", match<LPY(eForward)>, (bp::arg("source"), bp::arg("start") = 0, bp::arg("destination") = bp::object()),
+        .def("match", match<LPY(core::eForward)>, (bp::arg("source"), bp::arg("start") = 0, bp::arg("destination") = bp::object()),
              "Return (next index, captures), or None if the rule does not match.")
-        .def("reverse_match", match<LPY(eBackward)>, (bp::arg("source"), bp::arg("start") = -1,
+        .def("reverse_match", match<LPY(core::eBackward)>, (bp::arg("source"), bp::arg("start") = -1,
                                                     bp::arg("destination") = bp::object()))
         .def("apply", apply, (bp::arg("captures") = bp::object()))
         .def("__call__", apply, (bp::arg("captures") = bp::object()))
-        .def("applyTo", +[](const LsysRule& rule, AxialTree& destination, const bp::object& captures, LPY(eDirection) direction) {
+        .def("applyTo", +[](const LsysRule& rule, AxialTree& destination, const bp::object& captures, LPY(core::eDirection) direction) {
             return rule.applyTo(destination, from_captures(captures), nullptr, direction);
-        }, (bp::arg("destination"), bp::arg("captures"), bp::arg("direction") = LPY(eForward)))
-        .def("process", +[](const LsysRule& rule, const bp::object& source, LPY(eDirection) direction) {
+        }, (bp::arg("destination"), bp::arg("captures"), bp::arg("direction") = LPY(core::eForward)))
+        .def("process", +[](const LsysRule& rule, const bp::object& source, LPY(core::eDirection) direction) {
             return rule.process(module_string(source), direction);
-        }, (bp::arg("source"), bp::arg("direction") = LPY(eForward)));
+        }, (bp::arg("source"), bp::arg("direction") = LPY(core::eForward)));
 }
+
+} // namespace lpy::cpp::wrapper

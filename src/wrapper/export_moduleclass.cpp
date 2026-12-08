@@ -38,9 +38,10 @@
 #include "python/moduleclass.h"
 #include "python/lpy_parser.h"
 
+namespace lpy::python::wrapper {
+
 using namespace boost::python;
 #define bp boost::python
-LPY_USING_NAMESPACE
 
 
 
@@ -179,3 +180,5 @@ void export_ModuleClass(){
         }
     }
 }
+
+} // namespace lpy::python::wrapper

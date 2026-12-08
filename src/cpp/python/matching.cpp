@@ -34,13 +34,13 @@
 #include "axialtree_iter.h"
 #include "nodemodule.h"
 
-LPY_BEGIN_NAMESPACE
+namespace lpy::python {
 namespace {
 
 struct PythonMatching : ArgsCollector {
     using Module = ParamModule;
-    using PatternModule = LPY(PatternModule);
-    using PatternString = LPY(PatternString);
+    using PatternModule = lpy::python::PatternModule;
+    using PatternString = lpy::python::PatternString;
     using Iterator = AxialTree::const_iterator;
     using IteratorMap = AxialTree::IteratorMap;
     using Filter = ConsiderFilterPtr;
@@ -353,4 +353,4 @@ bool MatchingImplementation::mltree_right_match(
     return Engine::right_match(matching_start, string_beg, string_end, pattern_begin, pattern_end, last_matched, matching_end, filter, params, itermap, Engine::eMLevelAxialTree);
 }
 
-LPY_END_NAMESPACE
+} // namespace lpy::python

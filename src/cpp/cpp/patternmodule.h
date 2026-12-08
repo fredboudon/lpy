@@ -8,8 +8,7 @@
 #include <functional>
 #include <variant>
 
-LPY_BEGIN_NAMESPACE
-namespace cpp {
+namespace lpy::cpp {
 
 using core::PatternVariable;
 
@@ -74,5 +73,4 @@ public:
     using Base::Base;
 };
 
-} // namespace cpp
-LPY_END_NAMESPACE
+} // namespace lpy::cpp

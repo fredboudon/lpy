@@ -4,8 +4,7 @@
 #include "syntax_tree.h"
 #include <functional>
 
-LPY_BEGIN_NAMESPACE
-namespace core::syntax {
+namespace lpy::core::syntax {
 
 enum class UnpackKind { Positional, Keywords };
 
@@ -76,4 +75,3 @@ LPY_API LstringNode parseLstring(std::string_view source, std::string_view layou
                                 const LstringComment& comment = {});
 
 } // namespace core::syntax
-LPY_END_NAMESPACE

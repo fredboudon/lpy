@@ -5,7 +5,9 @@
 #include "cpp/matching.h"
 #include <boost/python/stl_iterator.hpp>
 
-using namespace lpy_cpp_wrapper;
+namespace lpy::cpp::wrapper {
+
+using namespace lpy::cpp::wrapper;
 
 namespace {
 
@@ -65,7 +67,7 @@ struct ModuleBindings : bp::def_visitor<ModuleBindings<Module>> {
             .def("prepend", +[](Module& module, const bp::object& value) { module.prepend(convert(value)); })
             .add_property("args", arguments)
             .def("getParameterNames", parameter_names)
-            .def(lpy_wrapper::ParameterMetadataBindings<Module>())
+            .def(lpy::python::wrapper::ParameterMetadataBindings<Module>())
             .def("getParameter", +[](const Module& module, const std::string& name) {
                 return value_to_python(module.getParameter(name));
             })
@@ -98,3 +100,5 @@ void export_cpp_modules()
         .def("getFirstClassId", +[](const PatternModule& pattern) { return python_list(pattern.getFirstClassId()); })
         .def("getLastClassId", +[](const PatternModule& pattern) { return python_list(pattern.getLastClassId()); });
 }
+
+} // namespace lpy::cpp::wrapper

@@ -37,8 +37,7 @@
 
 using namespace boost::python;
 
-LPY_BEGIN_NAMESPACE
-namespace python {
+namespace lpy::python {
 
 /*---------------------------------------------------------------------------*/
 
@@ -356,5 +355,4 @@ AxialTree::leftfind(const PatternString& a,
 }
 
 
-} // namespace python
-LPY_END_NAMESPACE
+} // namespace lpy::python

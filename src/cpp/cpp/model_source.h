@@ -5,7 +5,7 @@
 #include "../core/lsysrule.h"
 #include "../core/parsing/pattern.h"
 
-LPY_BEGIN_NAMESPACE
+namespace lpy {
 namespace cpp::detail {
 
 struct SourceBlock {
@@ -70,4 +70,4 @@ struct SourceModel {
 SourceModel lowerModel(std::string_view source, std::string_view layout, const core::syntax::SyntaxTree& tree);
 
 } // namespace cpp::detail
-LPY_END_NAMESPACE
+} // namespace lpy

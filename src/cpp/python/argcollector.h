@@ -37,7 +37,7 @@
 #define bp boost::python
 #endif
 
-LPY_BEGIN_NAMESPACE
+namespace lpy::python {
 
 /*---------------------------------------------------------------------------*/
 // #define USE_PYTHON_LIST_COLLECTOR
@@ -139,6 +139,6 @@ typedef ArgRefList ArgList;
 
 /*---------------------------------------------------------------------------*/
 
-LPY_END_NAMESPACE
+} // namespace lpy::python
 
 #endif

@@ -4,8 +4,7 @@
 #include <string>
 #include "../core/parsing/syntax_tree.h"
 
-LPY_BEGIN_NAMESPACE
-namespace cpp {
+namespace lpy::cpp {
 
 class LPY_API LpyParsing {
 public:
@@ -13,6 +12,4 @@ public:
     static core::syntax::SourceDocument readDocument(const std::string& filename, bool allowVariadicParameters = false);
 };
 
-} // namespace cpp
-
-LPY_END_NAMESPACE
+} // namespace lpy::cpp

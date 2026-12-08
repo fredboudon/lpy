@@ -18,8 +18,7 @@
 #include <type_traits>
 #include <unordered_map>
 
-LPY_BEGIN_NAMESPACE
-namespace cpp {
+namespace lpy::cpp {
 namespace {
 
 using detail::SourceBlock;
@@ -85,6 +84,7 @@ void writeSource(std::ostream& output, const SourceModel& model)
 #define LPY_EXPORT extern "C" __attribute__((visibility("default")))
 #endif
 
+namespace lpy::cpp {
 namespace {
 template<class Result, class Value>
 Result lpy_directive_integer(Value value) {
@@ -388,9 +388,12 @@ struct Producer {
     }
 };
 }
+}
+using namespace lpy::cpp;
 )cpp";
     for (const auto& block : model.declarations) writeBlock(output, block);
-    output << "LPY_EXPORT int lpy_axiom(void* output, Emit emit, BindKeywords bindKeywords) noexcept {\n"
+    output << "namespace lpy::cpp {\n"
+           << "LPY_EXPORT int lpy_axiom(void* output, Emit emit, BindKeywords bindKeywords) noexcept {\n"
            << "    QueryScope activeQuery(output, nullptr, bindKeywords);\n"
            << "    Producer produce{output, emit};\n"
            << "    try {\n        const auto axiom =\n";
@@ -449,6 +452,7 @@ struct Producer {
         }
         output << ");\n        return lpy_produce.applied;\n    } catch (...) { return -1; }\n}\n";
     }
+    output << "}\n";
 }
 
 using CompiledBody = int (*)(const CaptureView*, void*, Emit, Query, BindKeywords) noexcept;
@@ -991,5 +995,4 @@ void Lsystem::loadDocument(const core::syntax::SourceDocument& document, const s
     backend.publish();
 }
 
-} // namespace cpp
-LPY_END_NAMESPACE
+} // namespace lpy::cpp

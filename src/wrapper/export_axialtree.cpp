@@ -36,8 +36,9 @@
 #include "export_lstring.h"
 #include <plantgl/python/export_list.h>
 #include <boost/python/with_custodian_and_ward.hpp>
+
+namespace lpy::python::wrapper {
 using namespace boost::python;
-LPY_USING_NAMESPACE
 #define bp boost::python
 
 
@@ -328,3 +329,5 @@ void export_AxialTree() {
 	;
 
 }
+
+} // namespace lpy::python::wrapper

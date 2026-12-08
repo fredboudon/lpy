@@ -40,11 +40,22 @@
 #include "../core/debug_tool.h"
 
 #include <boost/bind/bind.hpp>
+#include <QtGlobal>
+#if QT_VERSION >= 0x050000
+    #include <QtConcurrent/QtConcurrentRun>
+    #include <QtConcurrent/QtConcurrentMap>
+#else
+    #include <QtCore/QtConcurrentRun>
+    #include <QtCore/QtConcurrentMap>
+#endif
+
+
+#include <plantgl/math/util_math.h>
+namespace lpy::python {
 
 using namespace boost::python;
 TOOLS_USING_NAMESPACE
 PGL_USING_NAMESPACE
-LPY_USING_NAMESPACE
 
 /*---------------------------------------------------------------------------*/
 
@@ -479,15 +490,6 @@ AxialTree Lsystem::__step(AxialTree& source, const RulePtrMap& rules, bool query
     return std::move(result.output);
 }
 
-#include <QtGlobal>
-#if QT_VERSION >= 0x050000
-    #include <QtConcurrent/QtConcurrentRun>
-    #include <QtConcurrent/QtConcurrentMap>
-#else
-    #include <QtCore/QtConcurrentRun>
-    #include <QtCore/QtConcurrentMap>
-#endif
-
 namespace {
 using PythonDerivation = LPY(core::Lsystem)<LsysRule>;
 
@@ -535,7 +537,7 @@ AxialTree Lsystem::__stepWithMatching(AxialTree& source, const RulePtrMap& rules
 {
     ContextMaintainer context(&__context);
     if (source.empty()) return source;
-    if (query) LPY::turtle_interpretation(source, __context.turtle);
+    if (query) lpy::python::turtle_interpretation(source, __context.turtle);
     matching.clear();
     const auto apply = [&](const LsysRule& rule, AxialTree& destination, const ArgList& arguments,
                            AxialTree::const_iterator position, AxialTree::const_iterator next, eDirection direction) {
@@ -650,8 +652,8 @@ struct TurtleStepInterpreter {
 				}
 				else {
 					timer.touch();
-					LPY::plot(turtle.getScene());
-					LPY::displayMessage("");
+					lpy::python::plot(turtle.getScene());
+					displayMessage("");
 				}
 			}
 			else { turtle.reset(); }
@@ -661,9 +663,9 @@ struct TurtleStepInterpreter {
 			 module.interpret(turtle);
 			 timer.touch();
 			 if (module.getClass() && module.getClass()->isPredefined()){
-				LPY::plot(turtle.partialView());
+				lpy::python::plot(turtle.partialView());
 			 }
-			 LPY::displayMessage(module.str());
+			 displayMessage(module.str());
 			 timer.setTimeStep(context.get_animation_timestep());
 		}
 
@@ -914,7 +916,7 @@ AxialTree Lsystem::__interpretWithTurtle(AxialTree& source, PGL::Turtle& turtle,
     auto initial = __context.startInterpretation(pyturtle, source);
     for (auto& module : initial) module.interpret(turtle);
     turtle.setId(0);
-    LPY::turtle_do_interpretation(source, turtle);
+    turtle_do_interpretation(source, turtle);
     turtle.setNoId();
     auto final = __context.endInterpretation(pyturtle, source);
     if (collect) {
@@ -935,7 +937,7 @@ Lsystem::__plot( AxialTree& workstring, bool checkLastComputedScene){
 		__turtle_interpretation(workstring,__context.turtle,__context.pyturtle());
 		result = __context.turtle.getScene();
 	}
-    LPY::plot(result);
+    lpy::python::plot(result);
 	__context.postDraw();
 }
 
@@ -969,7 +971,6 @@ Lsystem::animate(const AxialTree& workstring,double dt,size_t beg,size_t nb_iter
     RELEASE_RESSOURCE
 }
 
-#include <plantgl/math/util_math.h>
 
 std::string conv_number(size_t num, size_t fill){
   std::stringstream ss;
@@ -991,14 +992,14 @@ Lsystem::record(const std::string& prefix,
 	__context.setAnimationEnabled(true);
     __plot(tree);
 	int fill = (int)ceil(log10((float)beg+nb_iter+1));
-	LPY::saveImage(prefix+conv_number(beg,fill)+"."+suffix,suffix);
+	saveImage(prefix+conv_number(beg,fill)+"."+suffix,suffix);
     if (nb_iter > 0){
 	  for (size_t i = beg+1; i <= beg+nb_iter; i++){
 		tree = __derive(i-1,1,tree,true);
 		if(__context.isFrameDisplayed()) {
 			__plot(tree,true);
 		}
-		LPY::saveImage(prefix+conv_number(i,fill)+"."+suffix,suffix);
+		saveImage(prefix+conv_number(i,fill)+"."+suffix,suffix);
         if(isEarlyReturnEnabled()) break;
 	  }
 	}
@@ -1056,3 +1057,5 @@ Lsystem::forceRelease(){
 Lsystem::Debugger::~Debugger()  { }
 
 /*---------------------------------------------------------------------------*/
+
+} // namespace lpy::python

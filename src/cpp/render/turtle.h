@@ -5,8 +5,7 @@
 #include <plantgl/algo/modelling/pglturtle.h>
 #include <variant>
 
-LPY_BEGIN_NAMESPACE
-namespace render {
+namespace lpy::core::render {
 
 // Backends translate their values at this boundary. Turtle commands only
 // work with PlantGL and C++ types, including for overload selection.
@@ -75,5 +74,4 @@ void interpretCommands(String& source, PGL::Turtle& turtle, Interpret interpret)
     }
 }
 
-} // namespace render
-LPY_END_NAMESPACE
+} // namespace lpy::core::render

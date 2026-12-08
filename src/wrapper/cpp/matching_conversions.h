@@ -5,7 +5,7 @@
 #include "cpp/matching.h"
 #include <boost/python/stl_iterator.hpp>
 
-namespace lpy_cpp_wrapper {
+namespace lpy::cpp::wrapper {
 
 struct MatchValueConverter {
     bp::object operator()(std::monostate) const { return bp::object(); }
@@ -46,4 +46,4 @@ inline LPY(cpp::AxialTree)::const_iterator starting_at(const LPY(cpp::AxialTree)
     return source.begin() + checked_index(index, source.size(), true);
 }
 
-} // namespace lpy_cpp_wrapper
+} // namespace lpy::cpp::wrapper

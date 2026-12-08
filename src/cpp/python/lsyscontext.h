@@ -42,7 +42,7 @@
 #include <QtCore/QMap>
 #include <QtCore/QThreadStorage>
 
-LPY_BEGIN_NAMESPACE
+namespace lpy::python {
 
 #ifdef MULTICORE_ENABLED
 #define PRODUCTION_PER_THREAD
@@ -473,10 +473,7 @@ using ContextMaintainer = core::ContextMaintainer<LsysContext>;
 
 /*---------------------------------------------------------------------------*/
 
-namespace python {
-using LPY(LsysContext);
-} // namespace python
-LPY_END_NAMESPACE
+} // namespace lpy::python
 
 /*---------------------------------------------------------------------------*/
 

@@ -1,8 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #include "patternmodule.h"
 
-LPY_BEGIN_NAMESPACE
-namespace cpp {
+namespace lpy::cpp {
 
 PatternArgument PatternArgument::capture(std::string name)
 {
@@ -103,5 +102,4 @@ std::optional<std::size_t> detail::PatternAccess::capturedClassId(const PatternA
     return std::nullopt;
 }
 
-} // namespace cpp
-LPY_END_NAMESPACE
+} // namespace lpy::cpp

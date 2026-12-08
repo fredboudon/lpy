@@ -42,7 +42,8 @@
 #include <plantgl/gui/base/application.h>
 
 using namespace boost::python;
-LPY_USING_NAMESPACE
+namespace lpy::python::wrapper {
+
 
 void cleanLpy() 
 {
@@ -53,7 +54,7 @@ void cleanLpy()
     // printf("Clean LPy ... \n");
 #ifdef TRACKER_ENABLED
     std::cerr << "****** pre-cleaning *******" << std::endl;
-    Tracker::printReport();
+    core::Tracker::printReport();
 #endif
     python::clearModuleClasses();
     ViewerApplication::exit ();
@@ -61,16 +62,21 @@ void cleanLpy()
     LsysContext::cleanContexts();
 #ifdef TRACKER_ENABLED
     std::cerr << "****** post-cleaning ******" << std::endl;
-    Tracker::printReport();
+    core::Tracker::printReport();
 #endif
     // printf("Clean LPy ... done\n");
 }
 
 
+} // namespace lpy::python::wrapper
+
 BOOST_PYTHON_MODULE(__lpy_kernel__)
 {
+    using namespace lpy::python;
+    using namespace lpy::python::wrapper;
+    using namespace lpy::cpp::wrapper;
     Lpy_Initialize();
-    python::initializeModuleClasses();
+    initializeModuleClasses();
     
 	export_Options();
 	export_ModuleClass();

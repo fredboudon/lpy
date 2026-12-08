@@ -37,7 +37,7 @@
 
 /*---------------------------------------------------------------------------*/
 
-LPY_BEGIN_NAMESPACE
+namespace lpy::python {
 
 class ParametricProduction;
 typedef RCPtr<ParametricProduction> ParametricProductionPtr;
@@ -187,6 +187,6 @@ protected:
 
 /*---------------------------------------------------------------------------*/
 
-LPY_END_NAMESPACE
+} // namespace lpy::python
 
 #endif

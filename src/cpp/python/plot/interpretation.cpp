@@ -37,9 +37,10 @@
 #include "../../render/turtle.h"
 #include <sstream>
 
+namespace lpy::python {
+
 PGL_USING_NAMESPACE
 TOOLS_USING_NAMESPACE
-LPY_USING_NAMESPACE
 
 
 /*
@@ -64,7 +65,7 @@ std::string StringInterpreter::help(const std::string& command){
 
 /*---------------------------------------------------------------------------*/
 
-std::string LPY::helpTurtle(const std::string& command){
+std::string helpTurtle(const std::string& command){
   ModuleClassPtr m = ModuleClassTable::get().find(command);
   if (m) return m->getDocumentation();
   else return "";
@@ -75,7 +76,7 @@ std::string LPY::helpTurtle(const std::string& command){
 inline bool cmp_modclass(const ModuleClassPtr& a, const ModuleClassPtr& b)
 {  return a->getCategory() < b->getCategory(); }
 
-std::string LPY::helpTurtle() { 
+std::string helpTurtle() {
     std::stringstream stream;
 	ModuleClassList pf = ModuleClass::getPredefinedClasses();
 	stable_sort(pf.begin(),pf.end(),cmp_modclass);
@@ -107,13 +108,13 @@ std::string LPY::helpTurtle() {
 
 /*---------------------------------------------------------------------------*/
 
-void LPY::turtle_interpretation(AxialTree& tree, Turtle& turtle){
+void turtle_interpretation(AxialTree& tree, Turtle& turtle){
   turtle.start();
   turtle.setId(0);
-  LPY::turtle_do_interpretation(tree, turtle);
+  turtle_do_interpretation(tree, turtle);
 }
 
-void LPY::turtle_do_interpretation(AxialTree& tree, Turtle& turtle){
+void turtle_do_interpretation(AxialTree& tree, Turtle& turtle){
   turtle_partial_interpretation(tree,turtle);
   
   turtle.stop();
@@ -123,11 +124,11 @@ void LPY::turtle_do_interpretation(AxialTree& tree, Turtle& turtle){
   }
 }
 
-void LPY::turtle_partial_interpretation(AxialTree& tree, Turtle& turtle){
-  LPY::render::interpretCommands(tree, turtle, [&](ParamModule& module) { module.interpret(turtle); });
+void turtle_partial_interpretation(AxialTree& tree, Turtle& turtle){
+  core::render::interpretCommands(tree, turtle, [&](ParamModule& module) { module.interpret(turtle); });
 }
 
-void LPY::turtle_interpretation(AxialTree& tree, Turtle& turtle, const StringMatching& matching){
+void turtle_interpretation(AxialTree& tree, Turtle& turtle, const StringMatching& matching){
   turtle.start();
   StringMatching::const_iterator _iditer = matching.begin();
   turtle.setId(*_iditer);
@@ -144,4 +145,4 @@ void LPY::turtle_interpretation(AxialTree& tree, Turtle& turtle, const StringMat
 
 /*---------------------------------------------------------------------------*/
 
-
+} // namespace lpy::python

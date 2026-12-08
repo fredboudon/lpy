@@ -5,8 +5,7 @@
 #include <optional>
 #include <utility>
 
-LPY_BEGIN_NAMESPACE
-namespace core {
+namespace lpy::core {
 
 template<class Matching>
 class ContextQuery {
@@ -65,4 +64,3 @@ private:
 };
 
 } // namespace core
-LPY_END_NAMESPACE

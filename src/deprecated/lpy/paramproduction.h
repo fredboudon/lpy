@@ -6,3 +6,5 @@
 #else
 #include "../../lpy/python/paramproduction.h"
 #endif
+
+#include "legacy_namespace.h"

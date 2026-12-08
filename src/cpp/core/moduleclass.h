@@ -14,8 +14,7 @@
 #include <utility>
 #include <vector>
 
-LPY_BEGIN_NAMESPACE
-namespace core {
+namespace lpy::core {
 
 using ParameterNameDict = std::unordered_map<std::string, std::size_t>;
 
@@ -561,4 +560,3 @@ inline bool ModuleClassTable::declare(ModuleClass* type)
 inline std::size_t ModuleClass::getMaxId() { return ModuleClassTable::get().maxId(); }
 
 } // namespace core
-LPY_END_NAMESPACE

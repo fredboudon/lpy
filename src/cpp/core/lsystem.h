@@ -6,8 +6,7 @@
 #include "axialtree_manip.h"
 #include "debugger.h"
 
-LPY_BEGIN_NAMESPACE
-namespace core {
+namespace lpy::core {
 
 struct LsystemRuleTypes {
     enum eRuleType { eProduction, eDecomposition, eInterpretation };
@@ -404,4 +403,3 @@ private:
 };
 
 } // namespace core
-LPY_END_NAMESPACE

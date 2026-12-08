@@ -40,7 +40,7 @@
 #include "moduleclass.h"
 #include "argcollector.h"
 
-LPY_BEGIN_NAMESPACE
+namespace lpy::python {
 
 /*---------------------------------------------------------------------------*/
 using core::ConsiderFilter;
@@ -299,11 +299,7 @@ protected:
 /*---------------------------------------------------------------------------*/
 
 
-namespace python {
-using LPY(Module);
-using LPY(ParamModule);
-} // namespace python
-LPY_END_NAMESPACE
+} // namespace lpy::python
 
 /*---------------------------------------------------------------------------*/
 #endif

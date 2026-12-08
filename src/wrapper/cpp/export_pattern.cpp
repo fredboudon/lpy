@@ -6,9 +6,11 @@
 
 #include "python/axialtree.h"
 #include "../export_lstring.h"
+
+namespace lpy::cpp::wrapper {
 #undef bp
 
-using namespace lpy_cpp_wrapper;
+using namespace lpy::cpp::wrapper;
 
 namespace {
 using NativeAxialTree = LPY(cpp::AxialTree);
@@ -81,12 +83,12 @@ void export_cpp_patterns()
 
     bp::class_<NativeAxialTree>("AxialTreeCpp")
         .def(SequenceConstructors<NativeAxialTree>())
-        .def(lstring_func<NativeAxialTree, false>())
+        .def(lpy::python::wrapper::lstring_func<NativeAxialTree, false>())
         .def("toAxialTree", +[](const NativeAxialTree& source) {
-            LPY(AxialTree) tree;
+            lpy::python::AxialTree tree;
             tree.reserve(source.size());
             for (const auto& module : source) {
-                LPY(ParamModule) converted(module.getClass(), bp::tuple());
+                lpy::python::ParamModule converted(module.getClass(), bp::tuple());
                 for (const auto& value : module.getParameterList()) converted.append(python_value(value));
                 tree.append(converted);
             }
@@ -94,7 +96,7 @@ void export_cpp_patterns()
         }, "Convert the modules to a Python NativeAxialTree while keeping their shared module classes.");
     bp::class_<NativePatternString>("PatternStringCpp")
         .def(SequenceConstructors<NativePatternString>())
-        .def(lstring_func<NativePatternString, false>())
+        .def(lpy::python::wrapper::lstring_func<NativePatternString, false>())
         .def("__str__", &NativePatternString::str)
         .def("__repr__", &NativePatternString::repr)
         .def("getVarNames", +[](const NativePatternString& pattern) { return python_list(pattern.getVarNames()); })
@@ -104,3 +106,5 @@ void export_cpp_patterns()
         .def("getFirstClassId", +[](const NativePatternString& pattern) { return python_list(pattern.getFirstClassId()); })
         .def("getLastClassId", +[](const NativePatternString& pattern) { return python_list(pattern.getLastClassId()); });
 }
+
+} // namespace lpy::cpp::wrapper

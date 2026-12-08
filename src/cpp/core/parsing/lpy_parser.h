@@ -10,8 +10,7 @@
 #include <string_view>
 #include <vector>
 
-LPY_BEGIN_NAMESPACE
-namespace core::syntax {
+namespace lpy::core::syntax {
 
 enum class Directive {
     None, Axiom, DerivationLength, MaximumDepth, Production, Decomposition, Interpretation, Homomorphism,
@@ -128,4 +127,3 @@ enum class ContextSide { Left, Right };
 LPY_API std::string_view contextQueryKeyword(ContextSide side);
 
 } // namespace core::syntax
-LPY_END_NAMESPACE

@@ -4,7 +4,7 @@
 #include "cpp/patternmodule.h"
 #include <boost/python.hpp>
 
-namespace lpy_cpp_wrapper {
+namespace lpy::cpp::wrapper {
 namespace bp = boost::python;
 
 inline void python_error(PyObject* type, const char* message)
@@ -70,4 +70,4 @@ bp::list python_list(const Range& range)
     return result;
 }
 
-} // namespace lpy_cpp_wrapper
+} // namespace lpy::cpp::wrapper

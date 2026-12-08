@@ -36,7 +36,7 @@
 #include <plantgl/python/exception.h>
 
 
-LPY_BEGIN_NAMESPACE
+namespace lpy::python {
 
 
 /*---------------------------------------------------------------------------*/
@@ -111,6 +111,6 @@ typedef PyLstringIterator<AxialTree> PyAxialTreeIterator;
 
 /*---------------------------------------------------------------------------*/
 
-LPY_END_NAMESPACE
+} // namespace lpy::python
 
 #endif

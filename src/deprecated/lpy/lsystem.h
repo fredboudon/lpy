@@ -6,3 +6,5 @@
 #else
 #include "../../lpy/python/lsystem.h"
 #endif
+
+#include "legacy_namespace.h"

@@ -5,8 +5,7 @@
 #include "../core/lsysrule.h"
 #include <functional>
 
-LPY_BEGIN_NAMESPACE
-namespace cpp {
+namespace lpy::cpp {
 namespace detail {
 
 struct RuleBackend {
@@ -103,5 +102,4 @@ private:
     std::shared_ptr<const ModuleFilter> ownedFilter_;
 };
 
-} // namespace cpp
-LPY_END_NAMESPACE
+} // namespace lpy::cpp

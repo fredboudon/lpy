@@ -32,8 +32,7 @@
 
 #include "axialtree_manip.h"
 
-LPY_BEGIN_NAMESPACE
-namespace core::matching {
+namespace lpy::core::matching {
 
 template<class Iterator,class RPIterator, class IteratorMap>
 struct GetFather {
@@ -150,4 +149,3 @@ public:
 /*---------------------------------------------------------------------------*/
 
 } // namespace core::matching
-LPY_END_NAMESPACE

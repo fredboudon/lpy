@@ -5,7 +5,7 @@
 #include "../core/lsystem.h"
 #include <plantgl/scenegraph/scene/scene.h>
 
-LPY_BEGIN_NAMESPACE
+namespace lpy {
 namespace core::syntax { struct SourceDocument; }
 
 namespace cpp {
@@ -123,4 +123,4 @@ private:
 };
 
 } // namespace cpp
-LPY_END_NAMESPACE
+} // namespace lpy

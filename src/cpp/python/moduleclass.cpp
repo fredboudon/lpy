@@ -32,8 +32,7 @@
 #include "moduleclass.h"
 #include "lsyscontext.h"
 
-LPY_BEGIN_NAMESPACE
-namespace python {
+namespace lpy::python {
 
 ModuleClassPtr parseModuleClass(std::string::const_iterator begin, std::string::const_iterator end,
                                 std::size_t& length)
@@ -48,5 +47,4 @@ ModuleClassPtr parseModuleClass(std::string::const_iterator begin, std::string::
     return type;
 }
 
-} // namespace python
-LPY_END_NAMESPACE
+} // namespace lpy::python

@@ -7,7 +7,7 @@
 #include <boost/python/stl_iterator.hpp>
 #include <type_traits>
 
-namespace lpy_wrapper {
+namespace lpy::python::wrapper {
 
 template<class System>
 struct SystemBindings : boost::python::def_visitor<SystemBindings<System>> {
@@ -18,7 +18,7 @@ struct SystemBindings : boost::python::def_visitor<SystemBindings<System>> {
             .add_property("decompositionMaxDepth", &System::decompositionMaxDepth, &System::setDecompositionMaxDepth)
             .add_property("interpretationMaxDepth", &System::interpretationMaxDepth, &System::setInterpretationMaxDepth)
             .add_property("direction", +[](System& system) { return context(system).getDirection(); },
-                          +[](System& system, LPY(eDirection) direction) { context(system).setDirection(direction); })
+                          +[](System& system, LPY(core::eDirection) direction) { context(system).setDirection(direction); })
             .add_property("group", +[](System& system) { return context(system).getGroup(); },
                           +[](System& system, std::size_t group) { context(system).useGroup(group); })
             .def("getShortFilename", &System::getShortFilename)
@@ -132,4 +132,4 @@ struct ParameterMetadataBindings : boost::python::def_visitor<ParameterMetadataB
     }
 };
 
-} // namespace lpy_wrapper
+} // namespace lpy::python::wrapper

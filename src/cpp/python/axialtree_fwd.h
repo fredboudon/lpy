@@ -3,9 +3,6 @@
 
 #include "../core/global.h"
 
-LPY_BEGIN_NAMESPACE
-namespace python {
+namespace lpy::python {
 class AxialTree;
-}
-using python::AxialTree;
-LPY_END_NAMESPACE
+} // namespace lpy::python

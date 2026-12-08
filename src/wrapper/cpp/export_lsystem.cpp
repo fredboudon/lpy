@@ -4,7 +4,9 @@
 #include "matching_conversions.h"
 #include "cpp/lsystem.h"
 
-using namespace lpy_cpp_wrapper;
+namespace lpy::cpp::wrapper {
+
+using namespace lpy::cpp::wrapper;
 
 namespace {
 using LPY(cpp::Lsystem);
@@ -62,7 +64,7 @@ void export_cpp_lsystem()
              bp::arg("filename"))
         .def("setCode", &Lsystem::setCode, bp::arg("code"), "Load and compile an L-system from source code.")
         .add_property("axiom", axiom, set_axiom)
-        .def(lpy_wrapper::SystemBindings<Lsystem>())
+        .def(lpy::python::wrapper::SystemBindings<Lsystem>())
         .def("context", static_cast<LsysContext& (Lsystem::*)()>(&Lsystem::context), bp::return_internal_reference<>())
         .def("addRule", &Lsystem::addRule, (bp::arg("rule"), bp::arg("type") = Lsystem::eProduction, bp::arg("group") = 0))
         .def("addProductionRule", &Lsystem::addProductionRule, (bp::arg("rule"), bp::arg("group") = 0))
@@ -93,3 +95,5 @@ void export_cpp_lsystem()
         }, (bp::arg("source"), bp::arg("offset"), bp::arg("length")));
     system.attr("iterate") = system.attr("derive");
 }
+
+} // namespace lpy::cpp::wrapper

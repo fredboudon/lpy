@@ -33,11 +33,10 @@
 #include "module.h"
 #include "../render/turtle.h"
 
-LPY_BEGIN_NAMESPACE
-namespace python {
+namespace lpy::python {
 namespace {
 
-class PythonTurtleArguments : public render::TurtleArguments {
+class PythonTurtleArguments : public core::render::TurtleArguments {
 public:
     explicit PythonTurtleArguments(ParamModule& module) : TurtleArguments(*module.getClass()), module_(module) {}
 
@@ -74,17 +73,16 @@ private:
 
 void initializeModuleClasses()
 {
-    render::initializeModuleClasses();
+    core::render::initializeModuleClasses();
     ModuleClassTable::get().setWarningHandler(static_cast<void (*)(const std::string&)>(&LsysWarning));
 }
 
-void clearModuleClasses() { render::clearModuleClasses(); }
+void clearModuleClasses() { core::render::clearModuleClasses(); }
 
 void interpretModule(const ModuleClass&, ParamModule& module, PGL::Turtle& turtle)
 {
     PythonTurtleArguments arguments(module);
-    render::interpretModule(arguments, turtle);
+    core::render::interpretModule(arguments, turtle);
 }
 
-} // namespace python
-LPY_END_NAMESPACE
+} // namespace lpy::python

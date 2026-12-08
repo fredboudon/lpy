@@ -36,7 +36,8 @@ using namespace boost::python;
 # include <boost/python/suite/indexing/vector_indexing_suite.hpp>
 #include <plantgl/python/export_list.h>
 
-LPY_USING_NAMESPACE
+namespace lpy::python::wrapper {
+
 
 AxialTree::const_iterator getPos(const AxialTree& tree, int pos){
   if(pos < 0)pos += tree.size();
@@ -157,7 +158,7 @@ void export_LsysRule(){
 	//.def("__repr__", &LsysRule::str)
 	.def("__call__", &rule_call)
 	.def("__call__", &rule_call_with_args)
-	.def(lpy_wrapper::RuleBindings<LsysRule>())
+	.def(lpy::python::wrapper::RuleBindings<LsysRule>())
 	.add_property("lineno",make_getter(&LsysRule::lineno))
 	.add_property("codelength",&LsysRule::getCodeLength)
 	.add_property("static",&LsysRule::isStatic)
@@ -194,3 +195,4 @@ void export_LsysRule(){
 	.add_property("considerFilter",&LsysRule::getConsiderFilter,(void(LsysRule::*)(const ConsiderFilterPtr))&LsysRule::consider)	;
 }
 
+} // namespace lpy::python::wrapper

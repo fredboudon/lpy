@@ -3,8 +3,7 @@
 #include <exception>
 #include <mutex>
 
-LPY_BEGIN_NAMESPACE
-namespace core {
+namespace lpy::core {
 namespace {
 struct ContextStack {
     LsysContext* current = nullptr;
@@ -319,4 +318,3 @@ void LsysContext::clearDeclarations()
 }
 
 } // namespace core
-LPY_END_NAMESPACE

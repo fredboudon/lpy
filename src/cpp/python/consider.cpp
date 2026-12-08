@@ -31,8 +31,7 @@
 #include "consider.h"
 #include "axialtree.h"
 
-LPY_BEGIN_NAMESPACE
-namespace python {
+namespace lpy::python {
 
 core::ModuleClassList resolveFilterModules(const std::string& modules)
 {
@@ -45,5 +44,4 @@ core::ModuleClassList resolveFilterModules(const std::string& modules)
     return classes;
 }
 
-} // namespace python
-LPY_END_NAMESPACE
+} // namespace lpy::python

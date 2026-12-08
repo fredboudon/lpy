@@ -35,7 +35,7 @@
 #include "modulevtable.h"
 #include <plantgl/algo/modelling/turtle.h>
 
-LPY_BEGIN_NAMESPACE
+namespace lpy::python {
 class ParamModule;
 
 // Shared classes keep their historical names in the LPy API.
@@ -45,19 +45,11 @@ using core::ModuleClassPtr;
 using core::ModuleClassTable;
 using core::ParameterNameDict;
 
-namespace python {
 void initializeModuleClasses();
 void clearModuleClasses();
 ModuleClassPtr parseModuleClass(std::string::const_iterator begin, std::string::const_iterator end,
                                 std::size_t& length);
 void interpretModule(const ModuleClass& type, ParamModule& module, PGL::Turtle& turtle);
-} // namespace python
-namespace python {
-using LPY(ModuleClass);
-using LPY(ModuleClassList);
-using LPY(ModuleClassPtr);
-using LPY(ModuleClassTable);
-} // namespace python
-LPY_END_NAMESPACE
+} // namespace lpy::python
 
 #endif

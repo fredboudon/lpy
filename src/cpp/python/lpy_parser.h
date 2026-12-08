@@ -37,7 +37,7 @@
 #include <vector>
 #include <plantgl/tool/util_types.h>
 
-LPY_BEGIN_NAMESPACE
+namespace lpy::python {
 
 class PatternString;
 class PatternModule;
@@ -160,8 +160,7 @@ public:
 
 /*---------------------------------------------------------------------------*/
 
-namespace python { using LpyParsing = LPY(LpyParsing); }
 
-LPY_END_NAMESPACE
+} // namespace lpy::python
 
 #endif

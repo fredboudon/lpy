@@ -6,8 +6,7 @@
 #include <string>
 #include <vector>
 
-LPY_BEGIN_NAMESPACE
-namespace core {
+namespace lpy::core {
 
 template<class Storage>
 class PatternString : public Storage {
@@ -70,4 +69,3 @@ public:
 };
 
 } // namespace core
-LPY_END_NAMESPACE

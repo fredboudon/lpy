@@ -7,8 +7,7 @@
 #include <limits>
 #include <map>
 
-LPY_BEGIN_NAMESPACE
-namespace cpp {
+namespace lpy::cpp {
 
 struct IteratorCapture {
     std::size_t position;
@@ -149,5 +148,4 @@ struct NativeMatching {
 
 using MatchingEngine = core::MatchingEngine<detail::NativeMatching>;
 
-} // namespace cpp
-LPY_END_NAMESPACE
+} // namespace lpy::cpp

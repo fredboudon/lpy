@@ -35,7 +35,8 @@
 #include "lpy_parser.h"
 #include "matching.h"
 
-LPY_USING_NAMESPACE
+namespace lpy::python {
+
 using namespace boost::python;
 
 /*---------------------------------------------------------------------------*/
@@ -89,19 +90,19 @@ void LsysVar::setCondition(const std::string& textualcondition, int lineno)
 	__conditionType = FunctionalCondition;
 }
 
-const PatternString* LPY::python::PatternAccess::subpattern(const LsysVar& variable)
+const PatternString* PatternAccess::subpattern(const LsysVar& variable)
 {
     extract<const PatternString&> pattern(variable.getPyValue());
     return pattern.check() ? &pattern() : nullptr;
 }
 
-PatternString* LPY::python::PatternAccess::subpattern(LsysVar& variable)
+PatternString* PatternAccess::subpattern(LsysVar& variable)
 {
     extract<PatternString&> pattern(variable.getPyValue());
     return pattern.check() ? &pattern() : nullptr;
 }
 
-std::optional<std::size_t> LPY::python::PatternAccess::capturedClassId(const LsysVar& variable)
+std::optional<std::size_t> PatternAccess::capturedClassId(const LsysVar& variable)
 {
     extract<const PatternModule&> pattern(variable.getPyValue());
     if (pattern.check()) return pattern().getClassId();
@@ -153,3 +154,5 @@ std::vector<size_t> PatternModule::getLastClassId() const
 
 std::vector<size_t> PatternModule::getBorderClassId(eDirection direction) const
 { return PatternBase::getBorderClassId(direction); }
+
+} // namespace lpy::python

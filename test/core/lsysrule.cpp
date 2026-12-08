@@ -45,7 +45,7 @@ void match_and_apply_contexts()
     assert(rule.getId() == 7 && rule.getGroupId() == 3 && rule.nbContexts() == 2);
     assert((rule.formalParameters() == std::vector<std::string>{"left", "value", "right"}));
     const ModuleString source{numbered("RuleLeft", 1), numbered("RuleSource", 2), numbered("RuleRight", 3)};
-    for (const auto direction : {LPY(eForward), LPY(eBackward)}) {
+    for (const auto direction : {LPY(core::eForward), LPY(core::eBackward)}) {
         const auto result = rule.process(source, direction);
         assert(result.size() == 3 && result[1].name() == "RuleOutput" && number(result[1].getAt(0)) == 123);
     }
@@ -74,7 +74,7 @@ void match_derived_contexts()
     assert(!backwardRule.forwardCompatible() && backwardRule.backwardCompatible());
     for (const auto mode : {MatchingEngine::eString, MatchingEngine::eAxialTree, MatchingEngine::eMScaleAxialTree}) {
         MatchingEngine::setStringMatchingMethod(mode);
-        produced = backwardRule.process({second, first}, LPY(eBackward));
+        produced = backwardRule.process({second, first}, LPY(core::eBackward));
         assert(produced.size() == 2 && number(produced.front().getAt(0)) == 21);
     }
     MatchingEngine::setStringMatchingMethod(MatchingEngine::eDefaultStringMatching);
@@ -87,7 +87,7 @@ void distinguish_decline_from_empty_production()
         return ModuleString{};
     });
     const ModuleString source{numbered("RuleSource", 0), numbered("RuleSource", 1)};
-    for (const auto direction : {LPY(eForward), LPY(eBackward)}) {
+    for (const auto direction : {LPY(core::eForward), LPY(core::eBackward)}) {
         const auto result = rule.process(source, direction);
         assert(result.size() == 1 && result.front() == source.front());
     }

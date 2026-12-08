@@ -2,8 +2,7 @@
 #include "lstring.h"
 #include "lexical.h"
 
-LPY_BEGIN_NAMESPACE
-namespace core::syntax {
+namespace lpy::core::syntax {
 namespace {
 
 constexpr std::string_view whitespace = " \t\r\n";
@@ -180,4 +179,3 @@ LstringNode parseLstring(std::string_view source, std::string_view layout, Sourc
 }
 
 } // namespace core::syntax
-LPY_END_NAMESPACE

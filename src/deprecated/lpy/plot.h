@@ -6,3 +6,5 @@
 #else
 #include "../../lpy/python/plot/plot.h"
 #endif
+
+#include "legacy_namespace.h"

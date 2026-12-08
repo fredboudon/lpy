@@ -34,9 +34,9 @@
 #include "consider.h"
 #include "error.h"
 
-LPY_BEGIN_NAMESPACE
+namespace lpy::python {
 
 template<class Module>
 using AbstractLString = core::AxialTree<Module, PythonExc_IndexError>;
 
-LPY_END_NAMESPACE
+} // namespace lpy::python

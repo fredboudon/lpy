@@ -37,7 +37,9 @@
 #include <string>
 #include <plantgl/algo/modelling/turtle.h>
 
-LPY_BEGIN_NAMESPACE
+namespace lpy::python {
+
+using core::StringMatching;
 
 /*---------------------------------------------------------------------------*/
 
@@ -51,6 +53,6 @@ void LPY_API turtle_interpretation(AxialTree& tree, PGL::Turtle& turtle, const S
 
 /*---------------------------------------------------------------------------*/
 
-LPY_END_NAMESPACE
+} // namespace lpy::python
 
 #endif

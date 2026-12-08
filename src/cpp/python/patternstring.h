@@ -36,7 +36,7 @@
 #include "patternmodule.h"
 #include <queue>
 
-LPY_BEGIN_NAMESPACE
+namespace lpy::python {
 
 /*---------------------------------------------------------------------------*/
 
@@ -98,9 +98,6 @@ protected:
 
 /*---------------------------------------------------------------------------*/
 
-namespace python {
-using LPY(PatternString);
-} // namespace python
-LPY_END_NAMESPACE
+} // namespace lpy::python
 
 #endif

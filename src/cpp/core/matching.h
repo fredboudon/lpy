@@ -6,8 +6,7 @@
 #include <iterator>
 #include <stdexcept>
 
-LPY_BEGIN_NAMESPACE
-namespace core {
+namespace lpy::core {
 
 struct MatchingModes {
     enum eModuleMatchingMethod {
@@ -641,4 +640,3 @@ private:
 };
 
 } // namespace core
-LPY_END_NAMESPACE

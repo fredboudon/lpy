@@ -33,7 +33,7 @@
 
 #include "axialtree.h"
 
-LPY_BEGIN_NAMESPACE
+namespace lpy::python {
 
 /*---------------------------------------------------------------------------*/
 
@@ -43,28 +43,28 @@ public:
   virtual ~NodeModule();
 
   inline NodeModule parent() const
-  { return make_node(LPY::parent(__pos,__beg,__end, __filter));}
+  { return make_node(core::parent(__pos,__beg,__end, __filter));}
 
   inline std::vector<NodeModule> children() const
-  { return make_nodes(LPY::children(__pos,__end, __filter)); }
+  { return make_nodes(core::children(__pos,__end, __filter)); }
 
   inline std::vector<NodeModule> lateral_children() const
-  { return make_nodes(LPY::lateral_children(__pos,__end, __filter)); }
+  { return make_nodes(core::lateral_children(__pos,__end, __filter)); }
 
   inline NodeModule direct_child() const
-  { return make_node(LPY::direct_child(__pos,__end, __filter)); }
+  { return make_node(core::direct_child(__pos,__end, __filter)); }
 
   inline NodeModule complex(int scale) const
-  {  return make_node(LPY::complex(__pos,scale,__beg,__end, __filter)); }
+  {  return make_node(core::complex(__pos,scale,__beg,__end, __filter)); }
 
   inline NodeModule complex() const
   { return complex(scale()+1); }
 
   inline std::vector<NodeModule> components() const
-  {  return make_nodes(LPY::components(__pos,__end, __filter)); }
+  {  return make_nodes(core::components(__pos,__end, __filter)); }
 
   inline std::vector<NodeModule> components_at_scale(int scale) const
-  {  return make_nodes(LPY::components_at_scale(__pos, scale, __end, __filter)); }
+  {  return make_nodes(core::components_at_scale(__pos, scale, __end, __filter)); }
 
   inline bool isRoot() const
   { return __pos == __beg; }
@@ -115,7 +115,7 @@ private:
 /*---------------------------------------------------------------------------*/
 
 
-LPY_END_NAMESPACE
+} // namespace lpy::python
 
 /*---------------------------------------------------------------------------*/
 #endif

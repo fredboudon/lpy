@@ -38,18 +38,20 @@
 #include <sstream>
 #include <plantgl/tool/util_mutex.h>
 
+#include "execution.h"
+
+namespace lpy::python {
 using namespace boost::python;
-LPY_USING_NAMESPACE
 #define bp boost::python
 
 /*---------------------------------------------------------------------------*/
 
-void LPY::python::RuleBackend::append_captures(Arguments& destination, const Arguments& captures)
+void RuleBackend::append_captures(Arguments& destination, const Arguments& captures)
 {
     ArgsCollector::append_args(destination, captures);
 }
 
-void LPY(python::RuleBackend)::append_captures(Arguments& destination, Arguments&& captures)
+void RuleBackend::append_captures(Arguments& destination, Arguments&& captures)
 {
     ArgsCollector::append_args(destination, std::move(captures));
 }
@@ -214,7 +216,6 @@ std::optional<AxialTree> LsysRule::__postcall_function(boost::python::object res
     return LsysContext::currentContext()->finishProduction(std::move(explicitProduction));
 }
 
-#include "execution.h"
 
 boost::python::object LsysRule::__call_function( size_t nbargs, const ArgList& args ) const
 {
@@ -374,3 +375,5 @@ LsysRule::ignore(const std::string& modules)
 }
 
 /*---------------------------------------------------------------------------*/
+
+} // namespace lpy::python

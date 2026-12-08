@@ -41,12 +41,13 @@
 #include <plantgl/math/util_vector.h>
 #include <plantgl/python/pyseq_iterator.h>
 
+namespace lpy::python {
+
 using namespace boost::python;
-LPY_USING_NAMESPACE
 
 /*---------------------------------------------------------------------------*/
 
-boost::python::object LPY::getFunctionRepr() { return GlobalContext::getFunctionRepr(); }
+boost::python::object getFunctionRepr() { return GlobalContext::getFunctionRepr(); }
 
 /*---------------------------------------------------------------------------*/
 
@@ -359,3 +360,4 @@ bool ParamModule::match(const PatternModule& pattern) const
 bool ParamModule::match(const PatternModule& pattern, ArgList& l) const 
 { return MatchingEngine::module_match(*this,pattern,l); }
 
+} // namespace lpy::python

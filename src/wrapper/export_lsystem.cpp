@@ -35,7 +35,8 @@ using namespace boost::python;
 #define bp boost::python
 
 #include <string>
-LPY_USING_NAMESPACE
+
+namespace lpy::python::wrapper {
 
 
 void check_group(int& group, size_t nbGroup) {
@@ -119,7 +120,7 @@ void export_Lsystem(){
 	  ("Lsystem", init<optional<std::string,boost::python::dict> >("Lsystem([filename])", args("filename","globals")))
 	.enable_pickling()
 	.add_property("axiom",&lsys_axiom,(void(Lsystem::*)(const AxialTree&))&Lsystem::setAxiom)
-	.def(lpy_wrapper::SystemBindings<Lsystem>())
+	.def(lpy::python::wrapper::SystemBindings<Lsystem>())
 	.def("__str__", &Lsystem::str)
 	//.def("__repr__", &Lsystem::str)
 	.def("context", (LsysContext*(Lsystem::*)())&Lsystem::context,return_internal_reference<>(),"Return execution context of the L-system. See also execContext.")
@@ -195,3 +196,5 @@ void export_Lsystem(){
 	;
 
 }
+
+} // namespace lpy::python::wrapper

@@ -5,8 +5,7 @@
 #include <fstream>
 #include <sstream>
 
-LPY_BEGIN_NAMESPACE
-namespace core::syntax {
+namespace lpy::core::syntax {
 
 std::string readSourceFile(const std::string& filename)
 {
@@ -505,4 +504,3 @@ SyntaxTree Parser::parse(ParseOptions options) const
 }
 
 } // namespace core::syntax
-LPY_END_NAMESPACE

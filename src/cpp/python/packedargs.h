@@ -34,7 +34,7 @@
 #include "error.h"
 #include <boost/python.hpp>
 
-LPY_BEGIN_NAMESPACE
+namespace lpy::python {
 
 /*---------------------------------------------------------------------------*/
 
@@ -46,6 +46,6 @@ public:
 
 /*---------------------------------------------------------------------------*/
 
-LPY_END_NAMESPACE
+} // namespace lpy::python
 
 #endif

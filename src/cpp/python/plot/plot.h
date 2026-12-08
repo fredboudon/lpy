@@ -36,7 +36,9 @@
 #include <plantgl/scenegraph/scene/scene.h>
 #include <plantgl/algo/modelling/pglturtle.h>
 
-LPY_BEGIN_NAMESPACE
+namespace lpy::python {
+
+using core::StringMatching;
 
 /*---------------------------------------------------------------------------*/
 
@@ -77,7 +79,7 @@ PGL(ScenePtr) LPY_API scene(AxialTree& tree, StringMatching& matching, PGL::PglT
 
 /*---------------------------------------------------------------------------*/
 
-LPY_END_NAMESPACE
+} // namespace lpy::python
 
 #endif
 

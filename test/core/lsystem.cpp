@@ -48,7 +48,7 @@ void derive_and_decompose()
     system.addDecompositionRule(rename("SysC", "SysD"));
     system.setDecompositionMaxDepth(2);
     system.setDerivationLength(2);
-    for (const auto direction : {LPY(eForward), LPY(eBackward)}) {
+    for (const auto direction : {LPY(core::eForward), LPY(core::eBackward)}) {
         system.setDirection(direction);
         assert((system.derive(1) == ModuleString{numbered("SysD", 3), numbered("SysD", 5)}));
         assert((system.derive() == ModuleString{numbered("SysE", 3), numbered("SysE", 5)}));
@@ -88,7 +88,7 @@ void derive_with_new_contexts()
     const auto predecessor = numbered("SysP", 2);
     const auto forward = system.derive({anchor, predecessor}, 1);
     assert(forward.size() == 2 && forward.back().name() == "SysLeft" && value(forward.back()) == 12);
-    system.setDirection(LPY(eBackward));
+    system.setDirection(LPY(core::eBackward));
     const auto backward = system.derive({predecessor, anchor}, 1);
     assert(backward.size() == 2 && backward.front().name() == "SysRight" && value(backward.front()) == 21);
 }
@@ -103,10 +103,10 @@ void enforce_partial_bounds_and_forward_cut()
     assert((system.partial_derivation(source, 0, 1) == ModuleString{MatchModule("SysA")}));
     assert((system.partial_derivation(source, 0, 2) == ModuleString{MatchModule("SysPair")}));
     assert(system.partial_derivation(source, 99, 2).empty());
-    system.setDirection(LPY(eBackward));
+    system.setDirection(LPY(core::eBackward));
     assert((system.partial_derivation(source, 1, 1) == ModuleString{MatchModule("SysB")}));
 
-    system.setDirection(LPY(eForward));
+    system.setDirection(LPY(core::eForward));
     const ModuleString branch{MatchModule("SysA"), MatchModule("["), MatchModule("%"), MatchModule("SysB"),
                               MatchModule("]"), MatchModule("SysC")};
     assert((system.derive(branch, 1) == ModuleString{MatchModule("SysA"), MatchModule("["),
@@ -159,7 +159,7 @@ void debug_using_stable_positions()
     debugger->alwaysStop = false;
     debugger->insertLstringBreakPointAt(1);
     system.setDebugger(debugger);
-    for (const auto direction : {LPY(eForward), LPY(eBackward)}) {
+    for (const auto direction : {LPY(core::eForward), LPY(core::eBackward)}) {
         system.setDirection(direction);
         assert((system.derive(1) == ModuleString{numbered("DbgB", 1), numbered("DbgB", 2)}));
     }

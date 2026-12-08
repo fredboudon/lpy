@@ -37,7 +37,7 @@
 #ifndef __lstring_matcher_h__
 #define __lstring_matcher_h__
 
-LPY_BEGIN_NAMESPACE
+namespace lpy::python {
 
 /*---------------------------------------------------------------------------*/
 
@@ -82,6 +82,6 @@ struct LstringMatcherMaintainer {
 };
 /*---------------------------------------------------------------------------*/
 
-LPY_END_NAMESPACE
+} // namespace lpy::python
 
 #endif

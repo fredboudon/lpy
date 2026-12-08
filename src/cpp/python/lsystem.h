@@ -37,7 +37,9 @@
 #include "../core/stringmatching.h"
 #include <QtCore/QMutex>
 
-LPY_BEGIN_NAMESPACE
+namespace lpy::python {
+
+using core::StringMatching;
 
 #define MULTI_THREADED_LSYSTEM
 
@@ -320,9 +322,6 @@ private:
 
 /*---------------------------------------------------------------------------*/
 
-namespace python {
-using LPY(Lsystem);
-} // namespace python
-LPY_END_NAMESPACE
+} // namespace lpy::python
 
 #endif

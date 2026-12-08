@@ -30,8 +30,9 @@
 #include <boost/python.hpp>
 
 #include "python/lsysoptions.h"
+
+namespace lpy::python::wrapper {
 using namespace boost::python;
-LPY_USING_NAMESPACE
 
 template <class T>
 const typename T::element_type * get_item(T * obj, int index) 
@@ -85,3 +86,5 @@ void export_Options(){
 	;
 
 }
+
+} // namespace lpy::python::wrapper

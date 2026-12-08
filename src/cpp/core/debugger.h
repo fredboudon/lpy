@@ -8,8 +8,7 @@
 #include <stdexcept>
 #include <vector>
 
-LPY_BEGIN_NAMESPACE
-namespace core {
+namespace lpy::core {
 
 template<class Rule>
 class Debugger {
@@ -97,4 +96,3 @@ private:
 };
 
 } // namespace core
-LPY_END_NAMESPACE

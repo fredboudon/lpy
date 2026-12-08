@@ -39,7 +39,7 @@
 #include "../core/global.h"
 
 
-LPY_BEGIN_NAMESPACE
+namespace lpy::python {
 
 /*---------------------------------------------------------------------------*/
 
@@ -47,7 +47,6 @@ class PatternString;
 
 /*---------------------------------------------------------------------------*/
 
-namespace python {
 
 class LPY_API AxialTree  : public AbstractLString<ParamModule>  {
 public:
@@ -234,7 +233,6 @@ public:
 
 /*---------------------------------------------------------------------------*/
 
-} // namespace python
-LPY_END_NAMESPACE
+} // namespace lpy::python
 
 #endif

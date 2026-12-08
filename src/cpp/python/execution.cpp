@@ -30,7 +30,8 @@
 
 #include "execution.h"
 
-LPY_USING_NAMESPACE
+namespace lpy::python {
+
 
 /*---------------------------------------------------------------------------*/
 
@@ -53,3 +54,5 @@ void PyExecution::release() {
 }
 
 /*---------------------------------------------------------------------------*/
+
+} // namespace lpy::python

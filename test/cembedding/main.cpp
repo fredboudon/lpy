@@ -3,8 +3,11 @@
 #include <cstdlib>
 #include <exception>
 #include <iostream>
+#include <type_traits>
 
 LPY_USING_NAMESPACE
+
+static_assert(std::is_same_v<LPY::Lsystem, lpy::python::Lsystem>);
 
 int main(int argc, char* argv[])
 {

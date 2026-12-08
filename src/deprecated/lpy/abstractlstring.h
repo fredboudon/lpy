@@ -7,3 +7,5 @@
 #else
 #include "../../lpy/python/abstractlstring.h"
 #endif
+
+#include "legacy_namespace.h"

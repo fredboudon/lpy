@@ -34,7 +34,7 @@
 #include "module.h"
 #include "../core/patternmodule.h"
 
-LPY_BEGIN_NAMESPACE
+namespace lpy::python {
 
 /*---------------------------------------------------------------------------*/
 
@@ -71,13 +71,11 @@ class LPY_API LsysVar : public core::PatternVariable {
 
 class PatternString;
 
-namespace python {
 struct PatternAccess {
     static const PatternString* subpattern(const LsysVar& variable);
     static PatternString* subpattern(LsysVar& variable);
     static std::optional<std::size_t> capturedClassId(const LsysVar& variable);
 };
-} // namespace python
 
 class LPY_API PatternModule : public core::PatternModule<AbstractParamModule<LsysVar>, python::PatternAccess> {
   using PatternBase = core::PatternModule<AbstractParamModule<LsysVar>, python::PatternAccess>;
@@ -107,10 +105,7 @@ protected:
 /*---------------------------------------------------------------------------*/
 
 
-namespace python {
-using LPY(PatternModule);
-} // namespace python
-LPY_END_NAMESPACE
+} // namespace lpy::python
 
 /*---------------------------------------------------------------------------*/
 #endif

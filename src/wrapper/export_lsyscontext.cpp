@@ -36,9 +36,10 @@
 #include <plantgl/python/export_list.h>
 #include <boost/python/raw_function.hpp>
 
+namespace lpy::python::wrapper {
+
 using namespace boost::python;
 #define bp boost::python
-LPY_USING_NAMESPACE
 PGL_USING_NAMESPACE
 
 void py_backward() { LsysContext::currentContext()->backward(); }
@@ -165,7 +166,7 @@ void export_LsysContext(){
 	.def("get",            &LsysContext::getObject)
 	.def("__setitem__",    &LsysContext::setObject)
 	.def("__delitem__",    &LsysContext::delObject)
-	.def(lpy_wrapper::ContextBindings<LsysContext>())
+	.def(lpy::python::wrapper::ContextBindings<LsysContext>())
 	.def("defaultContext", &LsysContext::defaultContext,return_value_policy<reference_existing_object>())
 	.staticmethod("defaultContext")
 	.def("default", &LsysContext::defaultContext,return_value_policy<reference_existing_object>())
@@ -222,3 +223,5 @@ void export_LsysContext(){
 	def("__setPythonExec",&Compilation::setPythonExec);
 
 }
+
+} // namespace lpy::python::wrapper

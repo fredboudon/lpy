@@ -9,8 +9,7 @@
 #include <iterator>
 #include <optional>
 
-LPY_BEGIN_NAMESPACE
-namespace core {
+namespace lpy::core {
 
 template<class Pattern>
 struct RulePatterns {
@@ -321,4 +320,3 @@ private:
 };
 
 } // namespace core
-LPY_END_NAMESPACE

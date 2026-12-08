@@ -31,11 +31,12 @@
 
 #include "nodemodule.h"
 
-LPY_USING_NAMESPACE
+namespace lpy::python {
+
 
 /*---------------------------------------------------------------------------*/
 
-LPY(NodeModule::NodeModule)(AxialTree::const_iterator pos, 
+NodeModule::NodeModule(AxialTree::const_iterator pos,
 			 AxialTree::const_iterator beg, 
 			 AxialTree::const_iterator end,
              const ConsiderFilterPtr filter):
@@ -56,10 +57,12 @@ NodeModule::~NodeModule() { }
 /*
 NodeModule::NodeModule() : ParamModule() { }
 
-NodeModule::NodeModule(AxialTree::const_iterator beg, 
+NodeModule::NodeModule(AxialTree::const_iterator beg,
              AxialTree::const_iterator end):
     ParamModule(*beg), __pos(beg), __beg(beg),__end(end), __filter()
 {
 }
 */
 /*---------------------------------------------------------------------------*/
+
+} // namespace lpy::python

@@ -5,7 +5,7 @@
 
 /*---------------------------------------------------------------------------*/
 
-LPY_BEGIN_NAMESPACE
+namespace lpy::python {
 
 /*---------------------------------------------------------------------------*/
 
@@ -59,4 +59,4 @@ void ModuleVTable::desactivate()
         owner->setContextAttributes({});
 }
 
-LPY_END_NAMESPACE
+} // namespace lpy::python

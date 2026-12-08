@@ -35,10 +35,11 @@ BOOST_INITIALIZE_WRAPPER_FIX_DECLARE(PyLpyDebugger)
 
 #include <plantgl/python/export_refcountptr.h>
 #include "python/lsystem.h"
+
+namespace lpy::python::wrapper {
 using namespace boost::python;
 #define bp boost::python
 
-LPY_USING_NAMESPACE
 
 class PyLpyDebugger : public Lsystem::Debugger, public bp::wrapper<Lsystem::Debugger>
 {
@@ -178,3 +179,5 @@ void export_Debugger(){
 	;
 
 }
+
+} // namespace lpy::python::wrapper

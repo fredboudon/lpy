@@ -32,7 +32,8 @@
 #include "tracker.h"
 #include <iostream>
 
-LPY_USING_NAMESPACE
+namespace lpy::core {
+
 
 /*---------------------------------------------------------------------------*/
 
@@ -187,3 +188,5 @@ StringMatching StringMatching::operator+(const StringMatching& newmatching)
 }
 
 /*---------------------------------------------------------------------------*/
+
+} // namespace lpy::core

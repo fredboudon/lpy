@@ -32,7 +32,8 @@
 #include <plantgl/python/boost_python.h>
 #include <plantgl/python/export_list.h>
 
-LPY_USING_NAMESPACE
+namespace lpy::python::wrapper {
+
 
 
 template<class LString>
@@ -298,5 +299,4 @@ class lstring_func : public boost::python::def_visitor<lstring_func<LString, Bor
     }
 };
 
-
-
+} // namespace lpy::python::wrapper

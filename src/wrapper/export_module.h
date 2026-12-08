@@ -31,6 +31,8 @@
 #include "export_api.h"
 #include <plantgl/python/boost_python.h>
 
+namespace lpy::python::wrapper {
+
 
 template <class T>
 boost::python::list py_getslice(T * module, boost::python::slice sl) {
@@ -73,7 +75,7 @@ class module_func : public boost::python::def_visitor<module_func<ParamModule> >
 		 .def(boost::python::self != boost::python::self)
 		 .add_property("args",&ParamModule::getPyArgs,&ParamModule::setPyArgs)
 		 .def("getParameterNames",&ParamModule::getParameterNames)
-		 .def(lpy_wrapper::ParameterMetadataBindings<ParamModule>())
+		 .def(lpy::python::wrapper::ParameterMetadataBindings<ParamModule>())
 		 .def("getParameter",&ParamModule::getParameter)
 		 .def("setParameter",&ParamModule::setParameter)
          .def("getNamedParameters",&ParamModule::getNamedParameters,(boost::python::arg("receiver"),boost::python::arg("fromIndex")=0))
@@ -81,3 +83,4 @@ class module_func : public boost::python::def_visitor<module_func<ParamModule> >
     }
 };
 
+} // namespace lpy::python::wrapper

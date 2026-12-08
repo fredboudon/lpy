@@ -28,8 +28,8 @@ int main()
     copy.prepend(1.0);
     copy.getAt(1) = 3.0;
     assert(copy.sameName(original) && copy != original);
-    assert(original.size() == 1 && original.getParameterList().front() == 2.0);
-    assert(copy.size() == 2 && copy.getParameterList().front() == 1.0);
+    assert(original.size() == 1 && std::get<double>(original.getParameterList().front()) == 2.0);
+    assert(copy.size() == 2 && std::get<double>(copy.getParameterList().front()) == 1.0);
     copy.delAt(0);
     copy.setAt(0, 2.0);
     assert(copy == original);
@@ -63,10 +63,10 @@ int main()
     assert(original.getParameterPosition("length") == 1);
     assert(original.getParameterPosition("unknown") == LPY(core::ModuleClass)::NOPOS);
     original.setParameter("weight", 5.0);
-    assert(original.getParameter("weight") == 5.0);
+    assert(std::get<double>(original.getParameter("weight")) == 5.0);
     std::size_t visited = 0;
-    original.forEachNamedParameter([&](const std::string& name, double value) {
-        assert(name == "weight" && value == 5.0);
+    original.forEachNamedParameter([&](const std::string& name, const ParamModule::ParameterType& value) {
+        assert(name == "weight" && std::get<double>(value) == 5.0);
         ++visited;
     }, 1);
     assert(visited == 1);

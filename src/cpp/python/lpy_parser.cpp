@@ -39,10 +39,12 @@
 #include <QtCore/QFileInfo>
 #include <limits>
 
+#include <fstream>
+
+namespace lpy::python {
 using namespace boost::python;
 TOOLS_USING_NAMESPACE
 PGL_USING_NAMESPACE
-LPY_USING_NAMESPACE
 namespace syntax = LPY(core::syntax);
 
 /*---------------------------------------------------------------------------*/
@@ -560,7 +562,6 @@ size_t LsysContext::initialiseFrom(const std::string& _lcode)
   return __initialiseFrom(lcode);
 }
 
-#include <fstream>
 
 class Lsystem::SourceBuilder {
 public:
@@ -1273,3 +1274,5 @@ bool LpyParsing::isAConstant(std::string::const_iterator beg, std::string::const
 {
     return beg != end && syntax::isDecimalLiteral(syntax::trim(std::string_view(&*beg, end - beg)));
 }
+
+} // namespace lpy::python

@@ -31,9 +31,10 @@
 #include "python/nodemodule.h"
 #include <plantgl/python/export_list.h>
 
+namespace lpy::python::wrapper {
+
 using namespace boost::python;
 #define bp boost::python
-LPY_USING_NAMESPACE
 
 
 bp::object translate_node(const NodeModule& res) {
@@ -73,3 +74,5 @@ void export_NodeModule(){
 	;
 
 }
+
+} // namespace lpy::python::wrapper

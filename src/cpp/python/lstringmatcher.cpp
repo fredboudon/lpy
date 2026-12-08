@@ -31,7 +31,8 @@
 #include "lstringmatcher.h"
 #include "matching.h"
 
-LPY_USING_NAMESPACE
+namespace lpy::python {
+
 
 /*---------------------------------------------------------------------------*/
 
@@ -108,3 +109,5 @@ LstringMatcherMaintainer::~LstringMatcherMaintainer()
 }
 
 /*---------------------------------------------------------------------------*/
+
+} // namespace lpy::python

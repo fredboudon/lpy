@@ -8,8 +8,7 @@
 #include <utility>
 #include <vector>
 
-LPY_BEGIN_NAMESPACE
-namespace core {
+namespace lpy::core {
 
 // The backend lowers host expressions and rule bodies. The builder owns the
 // assembly order and resolves the AST's indices into the loaded L-system.
@@ -128,4 +127,3 @@ private:
 };
 
 } // namespace core
-LPY_END_NAMESPACE

@@ -32,7 +32,8 @@
 #include "error.h"
 #include "../core/tracker.h"
 
-LPY_USING_NAMESPACE
+namespace lpy::python {
+
 
 /*---------------------------------------------------------------------------*/
 
@@ -178,3 +179,5 @@ bool LsysOptions::setSelection(const std::string& optionname, size_t valueid)
 
 
 /*---------------------------------------------------------------------------*/
+
+} // namespace lpy::python
