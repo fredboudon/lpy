@@ -116,6 +116,10 @@ struct NativeMatching {
     static void append_args(Arguments& captures, const Arguments& values) {
         captures.insert(captures.end(), values.begin(), values.end());
     }
+    static void append_args(Arguments& captures, Arguments&& values) {
+        if (captures.empty()) captures = std::move(values);
+        else append_args(captures, values);
+    }
     static void prepend_args(Arguments& captures, const Arguments& values) {
         captures.insert(captures.begin(), values.begin(), values.end());
     }

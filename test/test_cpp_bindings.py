@@ -1782,6 +1782,30 @@ def test_native_scene_matches_python_turtle_on_branching_model():
         assert tuple(native_bounds.upperRightCorner) == pytest.approx(tuple(python_bounds.upperRightCorner))
 
 
+def test_native_rule_successors_cache_constants_and_keep_dynamic_captures():
+    system = LsystemCpp()
+    system.setCode(
+        """int next_value() {
+    static int calls = 0;
+    return ++calls;
+}
+module ArrowLiteral, ArrowDynamic, ArrowExplicit, ArrowRemove
+Axiom: ArrowLiteral(9) ArrowDynamic(1,2,3,4,5) ArrowExplicit ArrowRemove
+derivation length: 1
+production:
+ArrowLiteral(x) --> ArrowLiteral(0)
+ArrowDynamic(a,b,c,d,e) --> ArrowDynamic(e,d,c,b,a)
+ArrowExplicit -static-> ArrowExplicit(next_value())
+ArrowRemove -->
+"""
+    )
+    assert system.productionRule(0).parameterNames() == []
+    assert system.productionRule(1).parameterNames() == ["a", "b", "c", "d", "e"]
+    expected = [("ArrowLiteral", [0]), ("ArrowDynamic", [5, 4, 3, 2, 1]), ("ArrowExplicit", [1])]
+    for _ in range(2):
+        assert [(module.name, module.args) for module in system.derive()] == expected
+
+
 def test_lcpp_scalar_types_survive_axiom_captures_and_production_commands(tmp_path):
     model = tmp_path / "typed-values.lcpp"
     model.write_text(r"""

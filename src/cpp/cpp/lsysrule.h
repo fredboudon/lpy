@@ -18,7 +18,10 @@ struct RuleBackend {
     using Filter = Matching::Filter;
 
     static void append_captures(Arguments& destination, const Arguments& captures) {
-        destination.insert(destination.end(), captures.begin(), captures.end());
+        NativeMatching::append_args(destination, captures);
+    }
+    static void append_captures(Arguments& destination, Arguments&& captures) {
+        NativeMatching::append_args(destination, std::move(captures));
     }
     static void insert_module(String& destination, const ParamModule& module, eDirection direction) {
         if (direction == eForward) destination.push_back(module);
@@ -74,6 +77,13 @@ public:
     std::string name() const { return formatHeader(); }
 
 private:
+    friend class Lsystem;
+
+    void setStaticProduction(AxialTree production) {
+        markStatic();
+        staticProduction_ = std::move(production);
+    }
+
     static ContextBody withContext(Body body) {
         if (!body) return {};
         return [body = std::move(body)](const MatchArguments& arguments, Query*) { return body(arguments); };

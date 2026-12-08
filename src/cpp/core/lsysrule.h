@@ -106,7 +106,7 @@ public:
             Backend::append_captures(captures, contextArgs);
         }
 
-        Backend::append_captures(captures, predecessorArgs);
+        Backend::append_captures(captures, std::move(predecessorArgs));
         if (direction == eBackward && !newRightContext().empty()) {
             derivedContext = std::make_shared<String>(destination);
             Backend::insert_module(*derivedContext, *lastMatched, eForward);
@@ -161,14 +161,16 @@ public:
 
     bool applyTo(String& destination, const Arguments& arguments, std::size_t* length = nullptr,
                  eDirection direction = eForward) const {
-        bool applied = false;
-        const auto production = apply(arguments, &applied);
-        if (!applied) return false;
-        if (!production.empty() && (production.begin()->isStar() || production.begin()->isNone())) {
-            if (length) *length = 0;
-        } else {
-            if (length) *length = production.size();
-            Backend::insert_production(destination, production, direction);
+        const auto dynamic = static_ ? std::optional<String>{} : execute(&arguments);
+        if (!static_ && !dynamic) return false;
+        const auto& production = static_ ? staticProduction_ : *dynamic;
+        const auto count = production.size();
+        if (count && !production.begin()->isStar() && !production.begin()->isNone()) {
+            if (length) *length = count;
+            if (count == 1) Backend::insert_module(destination, *production.begin(), direction);
+            else Backend::insert_production(destination, production, direction);
+        } else if (length) {
+            *length = 0;
         }
         return true;
     }

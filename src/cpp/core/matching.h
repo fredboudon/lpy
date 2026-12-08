@@ -110,7 +110,7 @@ public:
             if (!capture_value(last, Backend::keyword_values(module, from, wildcard && packsOnly), constraints, matched))
                 return false;
         }
-        Backend::append_args(captures, matched);
+        Backend::append_args(captures, std::move(matched));
         return true;
     }
 
@@ -316,7 +316,6 @@ private:
             Iterator pit = it;
             Arguments lp;
             for (PIterator it2 = pattern_begin; it2 != pattern_end; ++it2){
-                Arguments lmp;
                 if (it2->isGetIterator()) {
                     if (!capture_iterator(*it2, it, string_beg, string_end, lp)) return false;
                     continue;
@@ -328,14 +327,11 @@ private:
                 }
                 if (it == string_end) return false;
                 if(it2->isGetModule()){ if(!process_get_module(it2,it,string_beg,string_end,lp, filter)) return false; }
-                else {
-                    if( !module_match(*it,*it2,lmp)) return false;
-                    else Backend::append_args(lp,lmp);
-                }
+                else if (!module_match(*it, *it2, lp)) return false;
                 pit = it;
                 it = Next::next(it,it2,string_end,filter,iteratormap);
             }
-            params = lp;
+            params = std::move(lp);
             matching_end = it;
             last_matched = pit;
             return true;

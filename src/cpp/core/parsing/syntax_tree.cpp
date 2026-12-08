@@ -114,9 +114,9 @@ bool isUnqualified(std::string_view layout, std::size_t position)
 }
 
 std::optional<ProductionNode> productionNode(std::string_view layout, std::size_t start, std::size_t line,
-                                             HostSyntax host, CodeScope scope)
+                                             HostSyntax host, CodeScope scope, bool explicitSuccessor = false)
 {
-    const bool semicolon = host == HostSyntax::Braced;
+    const bool semicolon = host == HostSyntax::Braced && !explicitSuccessor;
     const bool staticArrow = layout.substr(start, 9) == "-static->";
     const bool successor = !semicolon && scope == CodeScope::Rule &&
                            (layout.substr(start, 3) == "-->" || staticArrow);
@@ -324,14 +324,21 @@ RuleNode Parser::rule(std::size_t start, std::size_t line, HostSyntax host) cons
     const SourceSpan head{start, start + header.end, line};
     auto bodyStart = start + (header.kind == RuleBody::Successor ? header.end : header.body);
     auto bodyLine = line + std::count(layout_.begin() + start, layout_.begin() + bodyStart, '\n');
-    if (host == HostSyntax::Braced && firstLineEnd < end) {
+    if (host == HostSyntax::Braced && header.kind == RuleBody::Code && firstLineEnd < end) {
         bodyStart = firstLineEnd + 1;
         bodyLine = line + 1;
+    }
+    const SourceSpan bodySpan{bodyStart, end, bodyLine};
+    CodeBody body;
+    if (host == HostSyntax::Braced && header.kind == RuleBody::Successor) {
+        body = {bodySpan, {*productionNode(layout_.substr(0, end), bodyStart, bodyLine, host, CodeScope::Rule, true)}};
+    } else {
+        body = code(bodySpan, host, CodeScope::Rule);
     }
     return {{start, end, line}, head, rulePatterns(head),
             {start + header.body, end, line}, header.kind, header.isStatic,
             extent.newlines, std::move(extent.unindentedBlankLines),
-            code({bodyStart, end, bodyLine}, host, CodeScope::Rule), {}, {}};
+            std::move(body), {}, {}};
 }
 
 SyntaxTree Parser::parse(ParseOptions options) const

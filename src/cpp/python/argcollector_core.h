@@ -95,6 +95,10 @@ template <>
 struct ArgListCollector<StdArgListType> {
 public:
 	typedef StdArgListType element_type;
+	static inline void append_args(element_type& value, element_type&& elements){
+		if (value.empty()) value = std::move(elements);
+		else append_args(value, elements);
+	}
 	static inline void append_args(element_type& value, const element_type& elements){
 		value.insert(value.end(),elements.begin(),elements.end());
 	}

@@ -61,6 +61,7 @@ struct RuleBackend {
     using IteratorMap = AxialTree::IteratorMap;
 
     static LPY_API void append_captures(Arguments& destination, const Arguments& captures);
+    static LPY_API void append_captures(Arguments& destination, Arguments&& captures);
     static void insert_module(String& destination, const ParamModule& module, eDirection direction) {
         if (direction == eForward) destination.append(module);
         else destination.prepend(module);

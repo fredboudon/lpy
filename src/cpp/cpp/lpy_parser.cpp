@@ -337,11 +337,30 @@ std::string lowerCppBody(Text source, Text layout, const syntax::CodeBody& body,
 SourceRule readRule(Text source, Text layout, const syntax::RuleNode& node,
                     std::size_t& line, SourceModel& model)
 {
-    if (node.header.end == node.body.begin || node.bodyKind != syntax::RuleBody::Code || node.isStatic)
-        throw std::runtime_error("expected a rule header ending in ':'");
-    const auto end = syntax::lineEnd(layout, node.body.begin);
-    if (end >= node.body.end || !trim(layout.substr(node.body.begin, end - node.body.begin)).empty())
-        throw std::runtime_error("expected an indented C++ rule body after ':'");
+    const bool successor = node.bodyKind == syntax::RuleBody::Successor;
+    bool staticProduction = node.isStatic;
+    if (successor) {
+        const auto& production = std::get<syntax::ProductionNode>(node.code.nodes.front());
+        const auto trailing = layout.substr(production.source.end, node.body.end - production.source.end);
+        if (trailing.find_first_not_of(" \t\r\n") != Text::npos)
+            throw std::runtime_error("unexpected code after C++ rule successor");
+        const auto modules = parseCppLstring(source, layout, production.operand, model, true);
+        staticProduction = staticProduction || std::all_of(modules.modules.begin(), modules.modules.end(),
+            [&](const syntax::LstringModule& module) {
+                return !module.insertion && !module.arguments.hasEmptyArgument && module.arguments.unpacking.empty() &&
+                    std::all_of(module.arguments.values.begin(), module.arguments.values.end(), [&](auto argument) {
+                        const auto value = trim(argument.text(source));
+                        return syntax::isDecimalLiteral(value) || value == "true" || value == "false";
+                    });
+            });
+    } else {
+        if (node.header.end == node.body.begin || node.isStatic)
+            throw std::runtime_error("expected a rule header ending in ':' or a successor");
+        const auto end = syntax::lineEnd(layout, node.body.begin);
+        if (end >= node.body.end || !trim(layout.substr(node.body.begin, end - node.body.begin)).empty() ||
+            layout.substr(end + 1, node.body.end - end - 1).find_first_not_of(" \t\r\n") == Text::npos)
+            throw std::runtime_error("expected an indented C++ rule body after ':'");
+    }
 
     const auto read = [&](std::optional<syntax::SourceSpan> span) {
         return span ? readPattern(source, layout, *span, model) : SourcePattern{};
@@ -352,11 +371,9 @@ SourceRule readRule(Text source, Text layout, const syntax::RuleNode& node,
     std::vector<SourceCapture> captures;
     std::set<std::string> names;
     for (const auto* pattern : patterns.inSourceOrder()) collectCaptures(*pattern, captures, names, model);
-    const auto body = layout.substr(end + 1, node.body.end - end - 1);
-    if (body.find_first_not_of(" \t\r\n") == Text::npos)
-        throw std::runtime_error("expected an indented C++ rule body after ':'");
     auto code = lowerCppBody(source, layout, node.code, line, model);
-    return {std::move(patterns), std::move(captures), {node.code.source.line, std::move(code)}};
+    if (staticProduction) captures.clear();
+    return {std::move(patterns), std::move(captures), {node.code.source.line, std::move(code)}, staticProduction};
 }
 
 // Collect the fragments the native compiler needs, using the AST's source order

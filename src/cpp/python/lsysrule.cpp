@@ -49,6 +49,11 @@ void LPY::python::RuleBackend::append_captures(Arguments& destination, const Arg
     ArgsCollector::append_args(destination, captures);
 }
 
+void LPY(python::RuleBackend)::append_captures(Arguments& destination, Arguments&& captures)
+{
+    ArgsCollector::append_args(destination, std::move(captures));
+}
+
 LsysRule::LsysRule(const LsysRule& other)
     : Base(other), lineno(other.lineno), __definition(other.__definition), __function(other.__function),
       __codelength(other.__codelength), mutex(std::make_shared<PglMutex>())

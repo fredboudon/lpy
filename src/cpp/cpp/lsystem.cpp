@@ -10,6 +10,8 @@
 #include <QProcess>
 #include <QTemporaryDir>
 
+#include <boost/container/small_vector.hpp>
+
 #include <exception>
 #include <filesystem>
 #include <fstream>
@@ -62,6 +64,7 @@ void writeSource(std::ostream& output, const SourceModel& model)
 {
     // Only scalar views and opaque handles cross the shared-library boundary.
     output << R"cpp(
+#include <array>
 #include <cstddef>
 #include <cstdint>
 #include <initializer_list>
@@ -372,11 +375,16 @@ struct Producer {
     }
 
     void append(std::string_view name, const LpyScalar* arguments, std::size_t count, const void* captured = nullptr) {
-        std::vector<ScalarView> views;
-        views.reserve(count);
-        for (std::size_t i = 0; i < count; ++i) views.push_back(arguments[i].view());
+        std::array<ScalarView, 4> inlineViews;
+        std::vector<ScalarView> overflow;
+        auto* views = inlineViews.data();
+        if (count > inlineViews.size()) {
+            overflow.resize(count);
+            views = overflow.data();
+        }
+        for (std::size_t i = 0; i < count; ++i) views[i] = arguments[i].view();
         applied = true;
-        emit(output, name.data(), name.size(), views.data(), views.size(), captured);
+        emit(output, name.data(), name.size(), views, count, captured);
     }
 };
 }
@@ -835,7 +843,7 @@ public:
         const auto execute = [compiled = compiled, bindings = bindings, body, location](
                                  const MatchArguments& arguments, LsysRule::Query* query) -> std::optional<AxialTree> {
             CaptureStorage storage;
-            std::vector<CaptureView> captures;
+            boost::container::small_vector<CaptureView, 4> captures;
             captures.reserve(arguments.size());
             for (const auto& argument : arguments) captures.push_back(captureView(argument, storage));
             Production output{{}, {}, *bindings, query};
@@ -845,7 +853,9 @@ public:
             if (!applied) return std::nullopt;
             return std::move(output.modules);
         };
-        return LsysRule(std::move(nativePatterns), execute, id, group, prefix);
+        LsysRule native(std::move(nativePatterns), execute, id, group, prefix);
+        if (rule.staticProduction) native.setStaticProduction(execute({}, nullptr).value());
+        return native;
     }
 
     void ruleAdded(const core::syntax::RuleNode&, LsysRule&) {}

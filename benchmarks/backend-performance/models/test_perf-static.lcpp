@@ -1,0 +1,10 @@
+Axiom: A
+derivation length: 100
+production:
+A:
+    for (int i = 0; i < 1000; ++i) {
+        nproduce BC(0)C(0)C(0)C(0)C(0)C(0)C(0)C(0)C(0)C(0)C(0)C(0)C(0)C(0)C(0)C(0)C(0)C(0)C(0)C(0)
+    }
+C(x) --> C(0)
+D(y):
+    produce D(0)

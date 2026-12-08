@@ -1,5 +1,7 @@
 # Comparaison directe des backends Python et C++
 
+Les [mesures après profilage de test_perf](PROFILAGE.md) reprennent ce comparatif après optimisation.
+
 Les mesures portent sur la révision `965a160` compilée en Release sur Apple M4 Pro, avec Python 3.12.11 et Apple Clang 21. Les deux backends sont appelés depuis Python par leurs bindings publics. LPy utilise le moteur de dérivation C++ partagé dans les deux cas. La variante `C++ -O2` ajoute cette option à la compilation du code généré par le modèle, via la variable `CXX`.
 
 ## Dérivation

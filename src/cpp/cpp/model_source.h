@@ -51,6 +51,7 @@ struct SourceRule {
     core::RulePatterns<SourcePattern> patterns;
     std::vector<SourceCapture> captures;
     SourceBlock body;
+    bool staticProduction = false;
 };
 
 struct SourceModel {
