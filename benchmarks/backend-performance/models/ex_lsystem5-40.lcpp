@@ -1,0 +1,29 @@
+#include <cmath>
+#include <string>
+
+Axiom: A
+consider: K
+derivation length: 3
+production:
+A:
+    for (int i = 0; i < 40; ++i) {
+        nproduce K(1,i)
+    }
+K(x,i)K(y,j) << K(z,m):
+    if (z == 1) {
+        produce K(x.as<std::int64_t>() + y.as<std::int64_t>(),m)
+    }
+interpretation:
+K(x,i):
+    const double log_value = std::log(static_cast<double>(x));
+    const LpyScalar logx = log_value < 1.0 ? LpyScalar(1) : LpyScalar(log_value);
+    switch (static_cast<int>(i) % 4) {
+    case 0:
+        produce [F(logx)f(1)@L(std::to_string(x.as<std::int64_t>()))]&(90)F(logx)^(90)
+    case 1:
+        produce [F(logx)f(1)@L(std::to_string(x.as<std::int64_t>()))]+(90)F(logx)-(90)
+    case 2:
+        produce [F(logx)f(1)@L(std::to_string(x.as<std::int64_t>()))]^(90)F(logx)&(90)
+    case 3:
+        produce [F(logx)f(1)@L(std::to_string(x.as<std::int64_t>()))]-(90)F(logx)+(90)
+    }
