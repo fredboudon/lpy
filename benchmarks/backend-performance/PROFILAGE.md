@@ -2,6 +2,8 @@
 
 Le comparatif initial est dans [COMPARATIF.md](COMPARATIF.md). Les mesures ci-dessous reprennent le même build Release, le même Apple M4 Pro et les mêmes modèles. Les temps de dérivation sont mesurés après chargement.
 
+Le [profilage du port dynamique](PROFILAGE-DYNAMIQUE.md) reprend les mesures après réduction des allocations à l’émission.
+
 ## Diagnostic
 
 Deux captures de cinq secondes, à un intervalle de 1 ms avec `sample`, ont été prises pendant des dérivations répétées de `test_perf`. Le modèle C++ était compilé avec `-O2`. Sur les 3 781 échantillons de dérivation C++, 1 712 passent par l’application du corps de règle et 838 par la fonction générée qui produit `C(0)`. Les piles montrent des allocations dans les captures, la conversion des paramètres et le stockage du résultat temporaire.
