@@ -118,7 +118,7 @@ template<class String>
 class ProductionBuffer {
 public:
     void append(const String& production) { pending_.append(production); }
-    void reset() { pending_.clear(); }
+    void reset() { if (!pending_.empty()) pending_.clear(); }
     const String& get() const { return pending_; }
     void set(const String& production) { pending_ = production; }
 
@@ -146,6 +146,10 @@ public:
         return buffer ? buffer->get() : String{};
     }
     void set_nproduction(const String& production) { productionBuffer(true)->set(production); }
+    bool hasPendingProduction() const {
+        const auto* buffer = productionBuffer(false);
+        return buffer && !buffer->get().empty();
+    }
     std::optional<String> finishProduction(std::optional<String> production) {
         auto* buffer = productionBuffer(false);
         return buffer ? buffer->finish(std::move(production)) : std::move(production);

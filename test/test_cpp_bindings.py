@@ -1806,6 +1806,35 @@ ArrowRemove -->
         assert [(module.name, module.args) for module in system.derive()] == expected
 
 
+def test_native_apply_to_commits_only_completed_dynamic_productions():
+    system = LsystemCpp()
+    system.setCode(
+        """module Input, Output, Tail
+Axiom: Input(1)
+production:
+Input(x):
+    if (x == 0) return;
+    if (x == 1) {
+        produce Output(x)
+    }
+    nproduce Output(x)
+    if (x == 2) throw 2;
+    produce Tail
+"""
+    )
+    rule = system.productionRule(0)
+    target = AxialTreeCpp()
+    assert not rule.applyTo(target, [0])
+    assert rule.applyTo(target, [1])
+    with pytest.raises(RuntimeError, match=r"exception in C\+\+ rule body"):
+        rule.applyTo(target, [2])
+    assert [(module.name, module.args) for module in target] == [("Output", [1])]
+    assert rule.applyTo(target, [3], eBackward)
+    assert [(module.name, module.args) for module in target] == [
+        ("Output", [3]), ("Tail", []), ("Output", [1]),
+    ]
+
+
 def test_lcpp_scalar_types_survive_axiom_captures_and_production_commands(tmp_path):
     model = tmp_path / "typed-values.lcpp"
     model.write_text(r"""

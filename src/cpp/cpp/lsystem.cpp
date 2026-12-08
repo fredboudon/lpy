@@ -375,6 +375,12 @@ struct Producer {
     }
 
     void append(std::string_view name, const LpyScalar* arguments, std::size_t count, const void* captured = nullptr) {
+        applied = true;
+        if (count <= 1) {
+            const auto view = count ? arguments->view() : ScalarView{};
+            emit(output, name.data(), name.size(), &view, count, captured);
+            return;
+        }
         std::array<ScalarView, 4> inlineViews;
         std::vector<ScalarView> overflow;
         auto* views = inlineViews.data();
@@ -383,7 +389,6 @@ struct Producer {
             views = overflow.data();
         }
         for (std::size_t i = 0; i < count; ++i) views[i] = arguments[i].view();
-        applied = true;
         emit(output, name.data(), name.size(), views, count, captured);
     }
 };
@@ -592,7 +597,7 @@ struct StagedMetadata {
 };
 
 struct Production {
-    AxialTree modules;
+    LsysRule::Production modules;
     std::exception_ptr error;
     const ModuleBindings& modulesByName;
     LsysRule::Query* context;
@@ -816,7 +821,7 @@ public:
         if (output.error) std::rethrow_exception(output.error);
         if (status != 0) throw std::runtime_error("line " + std::to_string(source.axiom->firstLine) +
                                                   ": exception in C++ axiom");
-        return std::move(output.modules);
+        return std::move(output.modules).takeString();
     }
 
     std::optional<std::size_t> evaluateNumeric(const core::syntax::NumericDirectiveNode& node)
@@ -845,7 +850,7 @@ public:
         const auto body = compiled->body(index);
         const auto location = filename + ":" + std::to_string(rule.body.firstLine);
         const auto execute = [compiled = compiled, bindings = bindings, body, location](
-                                 const MatchArguments& arguments, LsysRule::Query* query) -> std::optional<AxialTree> {
+                                 const MatchArguments& arguments, LsysRule::Query* query) -> std::optional<LsysRule::Production> {
             CaptureStorage storage;
             boost::container::small_vector<CaptureView, 4> captures;
             captures.reserve(arguments.size());
@@ -858,7 +863,7 @@ public:
             return std::move(output.modules);
         };
         LsysRule native(std::move(nativePatterns), execute, id, group, prefix);
-        if (rule.staticProduction) native.setStaticProduction(execute({}, nullptr).value());
+        if (rule.staticProduction) native.setStaticProduction(execute({}, nullptr).value().takeString());
         return native;
     }
 

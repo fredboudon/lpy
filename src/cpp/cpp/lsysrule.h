@@ -52,6 +52,12 @@ public:
         : LsysRule(Patterns{std::move(predecessor), {}, {}, {}, {}}, std::move(body), id, group, prefix) {}
 
     LsysRule(Patterns patterns, ContextBody body, std::size_t id = 0, std::size_t group = 0, char prefix = 'p')
+        : LsysRule(std::move(patterns), withProduction(std::move(body)), id, group, prefix) {}
+
+private:
+    using ProductionBody = std::function<std::optional<Production>(const MatchArguments&, Query*)>;
+
+    LsysRule(Patterns patterns, ProductionBody body, std::size_t id, std::size_t group, char prefix)
         : Base(id, group, prefix), body_(std::move(body)) {
         if (!body_) throw std::invalid_argument("A rule needs a body");
         if (patterns.predecessor.empty()) throw std::invalid_argument("A rule needs a predecessor");
@@ -64,6 +70,7 @@ public:
             throw std::invalid_argument("Duplicate rule parameter '" + formalParameters_[duplicate] + "'");
     }
 
+public:
     void consider(Filter filter) {
         if (filter != ownedFilter_.get()) ownedFilter_.reset();
         filter_ = filter;
@@ -88,17 +95,28 @@ private:
         return [body = std::move(body)](const MatchArguments& arguments, Query*) { return body(arguments); };
     }
 
-    std::optional<AxialTree> execute(const MatchArguments* arguments) const override {
+    static ProductionBody withProduction(ContextBody body) {
+        if (!body) return {};
+        return [body = std::move(body)](const MatchArguments& arguments, Query* query) -> std::optional<Production> {
+            if (auto result = body(arguments, query)) return Production(std::move(*result));
+            return std::nullopt;
+        };
+    }
+
+    std::optional<Production> execute(const MatchArguments* arguments) const override {
         const MatchArguments empty;
         const auto& captures = arguments ? *arguments : empty;
         if (captures.size() != nbParameters()) throw std::invalid_argument("Incorrect number of rule arguments");
         auto* context = LsysContext::current();
-        if (!context) return body_(captures, currentQuery());
-        context->reset_nproduction();
-        return context->finishProduction(body_(captures, currentQuery()));
+        if (context) context->reset_nproduction();
+        auto production = body_(captures, currentQuery());
+        if (!context || !context->hasPendingProduction()) return production;
+        std::optional<AxialTree> modules;
+        if (production) modules = std::move(*production).takeString();
+        return Production(context->finishProduction(std::move(modules)).value());
     }
 
-    ContextBody body_;
+    ProductionBody body_;
     std::shared_ptr<const ModuleFilter> ownedFilter_;
 };
 

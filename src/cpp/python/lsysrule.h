@@ -169,7 +169,7 @@ protected:
     mutable std::shared_ptr<const AxialTree> derivedContext_;
 
     void prepareMatch(const MatchLocations& locations) const override;
-    std::optional<AxialTree> execute(const ArgList* arguments) const override;
+    std::optional<Production> execute(const ArgList* arguments) const override;
 
 private:
     void setParsed(const std::string& source, const core::syntax::RulePatternSpans& patterns,

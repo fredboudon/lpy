@@ -180,11 +180,11 @@ void LsysRule::initStaticProduction()
 {
     if (!isStatic()) return;
     if (nbParameters() == 0) {
-        staticProduction_ = execute(nullptr).value_or(AxialTree{});
+        staticProduction_ = execute(nullptr).value_or(Production{}).takeString();
     } else {
         ArgList arguments;
         for (size_t index = 0; index < nbParameters(); ++index) ArgsCollector::append_arg(arguments, object());
-        staticProduction_ = execute(&arguments).value_or(AxialTree{});
+        staticProduction_ = execute(&arguments).value_or(Production{}).takeString();
     }
 }
 
@@ -248,7 +248,7 @@ AxialTree LsysRule::apply(const ArgList& arguments, bool* applied) const
 AxialTree LsysRule::apply(bool* applied) const
 { return Base::apply(applied); }
 
-std::optional<AxialTree> LsysRule::execute(const ArgList* arguments) const
+std::optional<LsysRule::Production> LsysRule::execute(const ArgList* arguments) const
 {
 #ifdef MULTICORE_ENABLED
     PyExecutionLocker pyexec;
@@ -266,7 +266,8 @@ std::optional<AxialTree> LsysRule::execute(const ArgList* arguments) const
         __precall_function();
         result = __function();
     }
-    return __postcall_function(result);
+    if (auto production = __postcall_function(result)) return Production(std::move(*production));
+    return std::nullopt;
 }
 
 void LsysRule::parseParameters()

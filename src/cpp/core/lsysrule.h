@@ -8,8 +8,44 @@
 #include <array>
 #include <iterator>
 #include <optional>
+#include <variant>
 
 namespace lpy::core {
+
+template<class String>
+class RuleProduction {
+public:
+    using Module = typename String::ModuleType;
+
+    RuleProduction() = default;
+    explicit RuleProduction(String modules) : modules_(std::move(modules)) {}
+
+    void push_back(Module&& module) {
+        if (std::holds_alternative<std::monostate>(modules_)) {
+            modules_.template emplace<Module>(std::move(module));
+        } else {
+            if (const auto* first = std::get_if<Module>(&modules_)) {
+                String sequence;
+                sequence.push_back(*first);
+                modules_.template emplace<String>(std::move(sequence));
+            }
+            std::get<String>(modules_).push_back(std::move(module));
+        }
+    }
+
+    const Module* single() const { return std::get_if<Module>(&modules_); }
+    const String* sequence() const { return std::get_if<String>(&modules_); }
+
+    String takeString() && {
+        if (auto* modules = std::get_if<String>(&modules_)) return std::move(*modules);
+        String result;
+        if (auto* module = std::get_if<Module>(&modules_)) result.push_back(std::move(*module));
+        return result;
+    }
+
+private:
+    std::variant<std::monostate, Module, String> modules_;
+};
 
 template<class Pattern>
 struct RulePatterns {
@@ -29,6 +65,7 @@ class LsysRule {
 public:
     using BackendType = Backend;
     using String = typename Backend::String;
+    using Production = RuleProduction<String>;
     using Iterator = typename String::const_iterator;
     using Pattern = typename Backend::Pattern;
     using Patterns = RulePatterns<Pattern>;
@@ -160,9 +197,27 @@ public:
 
     bool applyTo(String& destination, const Arguments& arguments, std::size_t* length = nullptr,
                  eDirection direction = eForward) const {
-        const auto dynamic = static_ ? std::optional<String>{} : execute(&arguments);
-        if (!static_ && !dynamic) return false;
-        const auto& production = static_ ? staticProduction_ : *dynamic;
+        if (static_) {
+            insertProduction(destination, staticProduction_, length, direction);
+            return true;
+        }
+        const auto production = execute(&arguments);
+        if (!production) return false;
+        if (const auto* module = production->single()) {
+            const bool emit = !module->isNull();
+            if (length) *length = emit ? 1 : 0;
+            if (emit) Backend::insert_module(destination, *module, direction);
+        } else if (const auto* modules = production->sequence()) {
+            insertProduction(destination, *modules, length, direction);
+        } else if (length) {
+            *length = 0;
+        }
+        return true;
+    }
+
+private:
+    static void insertProduction(String& destination, const String& production, std::size_t* length,
+                                 eDirection direction) {
         const auto count = production.size();
         if (count && !production.begin()->isStar() && !production.begin()->isNone()) {
             if (length) *length = count;
@@ -171,9 +226,9 @@ public:
         } else if (length) {
             *length = 0;
         }
-        return true;
     }
 
+public:
     String process(const String& source, eDirection direction = eForward) const {
         String destination;
         if (source.empty()) return destination;
@@ -216,7 +271,7 @@ protected:
     }
 
     virtual void prepareMatch(const MatchLocations&) const {}
-    virtual std::optional<String> execute(const Arguments* arguments) const = 0;
+    virtual std::optional<Production> execute(const Arguments* arguments) const = 0;
 
 private:
     struct MatchScope;
@@ -315,7 +370,7 @@ private:
         }
         auto production = execute(arguments);
         if (applied) *applied = production.has_value();
-        return production ? std::move(*production) : String{};
+        return production ? std::move(*production).takeString() : String{};
     }
 };
 
