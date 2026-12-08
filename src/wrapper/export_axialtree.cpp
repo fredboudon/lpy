@@ -269,7 +269,7 @@ struct AxialTreePickle : pickle_suite {
         for (Py_ssize_t i = 0; i < count; ++i) {
             const tuple entry = extract<tuple>(modules[i]);
             const std::string name = extract<std::string>(entry[0]);
-            ParamModule module(ModuleClassTable::get().getClass(name), tuple());
+            ParamModule module(core::ModuleClassTable::get().getClass(name), tuple());
             module.setPyArgs(extract<list>(entry[1]));
             restored.append(module);
         }

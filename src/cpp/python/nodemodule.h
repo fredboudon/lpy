@@ -78,12 +78,12 @@ public:
   static NodeModule generate(AxialTree::const_iterator pos, 
              AxialTree::const_iterator beg, 
              AxialTree::const_iterator end,
-             const ConsiderFilterPtr filter = ConsiderFilterPtr());
+             const core::ConsiderFilterPtr filter = core::ConsiderFilterPtr());
 
   NodeModule(AxialTree::const_iterator pos, 
              AxialTree::const_iterator beg, 
              AxialTree::const_iterator end,
-             const ConsiderFilterPtr filter = ConsiderFilterPtr());
+             const core::ConsiderFilterPtr filter = core::ConsiderFilterPtr());
 
 protected:
 
@@ -105,7 +105,7 @@ protected:
   AxialTree::const_iterator __pos;
   AxialTree::const_iterator __beg; 
   AxialTree::const_iterator __end;
-  ConsiderFilterPtr         __filter;
+  core::ConsiderFilterPtr         __filter;
 
 private:
   NodeModule();

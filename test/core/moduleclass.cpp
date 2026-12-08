@@ -7,10 +7,8 @@
 int main()
 {
     using LPY(core::ModuleKind);
-    using LPY(cpp::ModuleClassTable);
+    using LPY(core::ModuleClassTable);
     using LPY(cpp::ParamModule);
-    static_assert(std::is_same_v<ModuleClassTable, LPY(core::ModuleClassTable)>);
-    static_assert(std::is_same_v<LPY(cpp::ModuleClass), LPY(core::ModuleClass)>);
     static_assert(!std::is_default_constructible_v<ModuleClassTable>);
 
     auto& table = ModuleClassTable::get();
@@ -51,7 +49,6 @@ int main()
     }
     assert(rejected && !base->hasBaseClasses() && child->issubclass(base));
 
-    assert(&table == &LPY(core::ModuleClassTable)::get());
     const auto registered = table.declare("Shared");
     table.alias("SharedAlias", "Shared");
     assert(ParamModule("Shared").getClass() == registered);

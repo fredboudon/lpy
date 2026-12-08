@@ -66,28 +66,28 @@ std::string StringInterpreter::help(const std::string& command){
 /*---------------------------------------------------------------------------*/
 
 std::string helpTurtle(const std::string& command){
-  ModuleClassPtr m = ModuleClassTable::get().find(command);
+  core::ModuleClassPtr m = core::ModuleClassTable::get().find(command);
   if (m) return m->getDocumentation();
   else return "";
 }
 
 /*---------------------------------------------------------------------------*/
 
-inline bool cmp_modclass(const ModuleClassPtr& a, const ModuleClassPtr& b)
+inline bool cmp_modclass(const core::ModuleClassPtr& a, const core::ModuleClassPtr& b)
 {  return a->getCategory() < b->getCategory(); }
 
 std::string helpTurtle() {
     std::stringstream stream;
-	ModuleClassList pf = ModuleClass::getPredefinedClasses();
+	core::ModuleClassList pf = core::ModuleClass::getPredefinedClasses();
 	stable_sort(pf.begin(),pf.end(),cmp_modclass);
-	ModuleClass::eCategory pcat = ModuleClass::eNone;
-	for(ModuleClassList::const_iterator it = pf.begin(); it != pf.end(); ++it) 
+	core::ModuleClass::eCategory pcat = core::ModuleClass::eNone;
+	for(core::ModuleClassList::const_iterator it = pf.begin(); it != pf.end(); ++it)
 	{
-	  const ModuleClassPtr& m = *it;
+	  const core::ModuleClassPtr& m = *it;
 	  // if (m == ModuleClass::None) continue;
-	  ModuleClass::eCategory ccat = m->getCategory();
+	  core::ModuleClass::eCategory ccat = m->getCategory();
 	  if(ccat != pcat){
-		  stream << ModuleClass::getCategoryName(ccat) << std::endl;
+		  stream << core::ModuleClass::getCategoryName(ccat) << std::endl;
 		  pcat = ccat;
 	  }
 	  stream << m->name;
@@ -128,9 +128,9 @@ void turtle_partial_interpretation(AxialTree& tree, Turtle& turtle){
   core::render::interpretCommands(tree, turtle, [&](ParamModule& module) { module.interpret(turtle); });
 }
 
-void turtle_interpretation(AxialTree& tree, Turtle& turtle, const StringMatching& matching){
+void turtle_interpretation(AxialTree& tree, Turtle& turtle, const core::StringMatching& matching){
   turtle.start();
-  StringMatching::const_iterator _iditer = matching.begin();
+  core::StringMatching::const_iterator _iditer = matching.begin();
   turtle.setId(*_iditer);
   for(AxialTree::iterator _it = tree.begin();_it != tree.end(); ++_it,++_iditer){
         _it->interpret(turtle);

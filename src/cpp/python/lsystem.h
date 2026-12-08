@@ -39,7 +39,6 @@
 
 namespace lpy::python {
 
-using core::StringMatching;
 
 #define MULTI_THREADED_LSYSTEM
 
@@ -83,20 +82,20 @@ public:
   void addRule( const LsysRule& rule, int type, size_t group );
 
   inline void addRule( const std::string& rule, int type, size_t group)
-  { addRule(rule, type, group,  ConsiderFilterPtr()); }
-  void addRule( const std::string& rule, int type, size_t group, const ConsiderFilterPtr filter);
+  { addRule(rule, type, group,  core::ConsiderFilterPtr()); }
+  void addRule( const std::string& rule, int type, size_t group, const core::ConsiderFilterPtr filter);
 
   inline void addProductionRule( const std::string& rule, size_t group)
-  { addProductionRule( rule, group, ConsiderFilterPtr() ); }
-  void addProductionRule( const std::string& rule, size_t group, const ConsiderFilterPtr filter);
+  { addProductionRule( rule, group, core::ConsiderFilterPtr() ); }
+  void addProductionRule( const std::string& rule, size_t group, const core::ConsiderFilterPtr filter);
 
   inline void addDecompositionRule( const std::string& rule, size_t group )
-  {  addDecompositionRule( rule, group, ConsiderFilterPtr() ); }
-  void addDecompositionRule( const std::string& rule, size_t group, const ConsiderFilterPtr filter);
+  {  addDecompositionRule( rule, group, core::ConsiderFilterPtr() ); }
+  void addDecompositionRule( const std::string& rule, size_t group, const core::ConsiderFilterPtr filter);
 
   inline void addInterpretationRule( const std::string& rule, size_t group )
-  { addInterpretationRule( rule, group, ConsiderFilterPtr() ); }
-  void addInterpretationRule( const std::string& rule, size_t group, const ConsiderFilterPtr filter);
+  { addInterpretationRule( rule, group, core::ConsiderFilterPtr() ); }
+  void addInterpretationRule( const std::string& rule, size_t group, const core::ConsiderFilterPtr filter);
 
   /** Axiom setter with resource locking. */
   void setAxiom(const AxialTree& axiom);
@@ -225,10 +224,10 @@ public:
 protected:
 
   LsysRule& __addRule(const std::string& source, int type, size_t group, int lineno = -1,
-                       const ConsiderFilterPtr filter = {}, const core::syntax::RuleNode* node = nullptr);
-  LsysRule& __addProductionRule( const std::string& rule, size_t group,  int lineno = -1, const ConsiderFilterPtr filter = ConsiderFilterPtr() );
-  LsysRule& __addDecompositionRule( const std::string& rule, size_t group,  int lineno = -1, const ConsiderFilterPtr filter = ConsiderFilterPtr() );
-  LsysRule& __addInterpretationRule( const std::string& rule, size_t group,  int lineno = -1, const ConsiderFilterPtr filter = ConsiderFilterPtr() );
+                       const core::ConsiderFilterPtr filter = {}, const core::syntax::RuleNode* node = nullptr);
+  LsysRule& __addProductionRule( const std::string& rule, size_t group,  int lineno = -1, const core::ConsiderFilterPtr filter = core::ConsiderFilterPtr() );
+  LsysRule& __addDecompositionRule( const std::string& rule, size_t group,  int lineno = -1, const core::ConsiderFilterPtr filter = core::ConsiderFilterPtr() );
+  LsysRule& __addInterpretationRule( const std::string& rule, size_t group,  int lineno = -1, const core::ConsiderFilterPtr filter = core::ConsiderFilterPtr() );
 
  void __clear();
  void __importPyFunctions();
@@ -262,7 +261,7 @@ protected:
  AxialTree __stepWithMatching(AxialTree& workingstring,
 				              const RulePtrMap& ruleset,
 				              bool query,
-                              StringMatching& matching);
+                              core::StringMatching& matching);
  AxialTree __recursiveSteps(AxialTree& workingstring,
 				            const RulePtrMap& ruleset,
                             size_t maxdepth, bool& matching);

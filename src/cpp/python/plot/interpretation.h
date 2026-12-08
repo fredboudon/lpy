@@ -31,7 +31,6 @@
 #ifndef __LPY_STRINGINTERPRETER_H__
 #define __LPY_STRINGINTERPRETER_H__
 
-#include "../axialtree_fwd.h"
 #include "../../core/stringmatching.h"
 #include <vector>
 #include <string>
@@ -39,7 +38,7 @@
 
 namespace lpy::python {
 
-using core::StringMatching;
+class AxialTree;
 
 /*---------------------------------------------------------------------------*/
 
@@ -49,7 +48,7 @@ std::string LPY_API helpTurtle() ;
 void LPY_API turtle_interpretation(AxialTree& tree, PGL::Turtle& turtle);
 void LPY_API turtle_do_interpretation(AxialTree& tree, PGL::Turtle& turtle);
 void LPY_API turtle_partial_interpretation(AxialTree& tree, PGL::Turtle& turtle);
-void LPY_API turtle_interpretation(AxialTree& tree, PGL::Turtle& turtle, const StringMatching& matching);
+void LPY_API turtle_interpretation(AxialTree& tree, PGL::Turtle& turtle, const core::StringMatching& matching);
 
 /*---------------------------------------------------------------------------*/
 

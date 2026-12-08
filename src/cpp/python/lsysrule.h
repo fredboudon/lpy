@@ -39,7 +39,7 @@
 #include "argcollector.h"
 #include "paramproduction.h"
 #include "lstringmatcher.h"
-#include "consider.h"
+#include "../core/consider.h"
 
 /*---------------------------------------------------------------------------*/
 
@@ -58,7 +58,7 @@ struct RuleBackend {
     using Pattern = PatternString;
     using Matching = MatchingEngine;
     using Arguments = ArgList;
-    using Filter = ConsiderFilterPtr;
+    using Filter = core::ConsiderFilterPtr;
     using IteratorMap = AxialTree::IteratorMap;
 
     static LPY_API void append_captures(Arguments& destination, const Arguments& captures);
@@ -87,7 +87,7 @@ public:
 	void set( const std::string& code );
     void setFromSyntax(const core::syntax::RuleNode& node, const std::string& source);
 
-	void consider(const ConsiderFilterPtr consider);
+	void consider(const core::ConsiderFilterPtr consider);
 	void consider(const std::string& modules);
 	void ignore(const std::string& modules);
 	AxialTree apply(bool * isApplied = NULL) const;

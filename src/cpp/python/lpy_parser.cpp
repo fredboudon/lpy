@@ -29,6 +29,7 @@
  */
 
 #include "lsystem.h"
+#include "modulevtable.h"
 #include "matching.h"
 #include "lpy_parser.h"
 #include "../core/lsystembuilder.h"
@@ -239,6 +240,30 @@ static std::size_t pythonArgumentToken(std::string_view source, std::size_t pos)
     return pos;
 }
 
+core::ModuleClassPtr parseModuleClass(std::string::const_iterator begin, std::string::const_iterator end,
+                                std::size_t& length)
+{
+    auto& table = core::ModuleClassTable::get();
+    if (auto type = table.findPrefix(begin, end, length)) return type;
+    if (table.mandatory_declaration || begin == end) return {};
+
+    auto type = table.declare(std::string(1, *begin));
+    LsysContext::currentContext()->declare(type);
+    length = 1;
+    return type;
+}
+
+core::ModuleClassList resolveFilterModules(const std::string& modules)
+{
+    core::ModuleClassList classes;
+    if (!modules.empty()) {
+        const AxialTree tree(modules);
+        classes.reserve(tree.size());
+        for (const auto& module : tree) classes.push_back(module.getClass());
+    }
+    return classes;
+}
+
 static syntax::ModuleResolver pythonModuleResolver(SourceIterator origin, bool production)
 {
     return [origin, production](syntax::SourceSpan name) {
@@ -246,9 +271,9 @@ static syntax::ModuleResolver pythonModuleResolver(SourceIterator origin, bool p
         const auto type = python::parseModuleClass(origin + name.begin, origin + name.end, length);
         if (!type) return syntax::ModuleName{};
         auto form = syntax::ModuleForm::Plain;
-        if (type == ModuleClass::GetModule)
+        if (type == core::ModuleClass::GetModule)
             form = production ? syntax::ModuleForm::Insertion : syntax::ModuleForm::Capture;
-        else if (type == ModuleClass::CpfgSurface) form = syntax::ModuleForm::Surface;
+        else if (type == core::ModuleClass::CpfgSurface) form = syntax::ModuleForm::Surface;
         return syntax::ModuleName{length, form};
     };
 }
@@ -275,7 +300,7 @@ static syntax::LstringNode readPythonLstring(std::string_view source, syntax::So
 
 static ParsedModule materializePythonModule(const syntax::LstringModule& module, std::string_view source)
 {
-    auto& table = ModuleClassTable::get();
+    auto& table = core::ModuleClassTable::get();
     const auto type = table.getClass(std::string(module.name.text(source)));
     ParsedModule parsed{type->getId(), {}, {}};
     if (module.capture) {
@@ -338,7 +363,7 @@ static syntax::PatternParser pythonPatternParser(const std::string& source, int 
 {
     return {source, source, {'\n', true, pythonArgumentToken}, pythonModuleResolver(source.cbegin(), false),
             [&source](syntax::SourceSpan name) {
-                return ModuleClassTable::get().getClass(std::string(name.text(source)))->kind();
+                return core::ModuleClassTable::get().getClass(std::string(name.text(source)))->kind();
             }, {false, MatchingEngine::getModuleMatchingMethod() == MatchingEngine::eMWithStarNValueConstraint},
             pythonLstringComment(source, lineno)};
 }
@@ -369,7 +394,7 @@ static void lowerPythonPatternExpression(PatternModule& module, const syntax::Pa
         }
     } else if (const auto* capture = std::get_if<syntax::ModuleCaptureNode>(&expression)) {
         module.append(lowerPythonCapture(capture->variable, source, lineno));
-        const auto target = ModuleClassTable::get().getClass(std::string(capture->target.text(source)));
+        const auto target = core::ModuleClassTable::get().getClass(std::string(capture->target.text(source)));
         module.append(LsysVar(boost::python::object(target)));
     } else if (const auto* iterator = std::get_if<syntax::IteratorCaptureNode>(&expression)) {
         module.append(lowerPythonCapture(iterator->variable, source, lineno));
@@ -408,7 +433,7 @@ static PatternString lowerPythonPattern(const syntax::PatternNode& node, std::st
     result.reserve(node.terms.size());
     for (const auto& term : node.terms) {
         const auto line = lineno < 0 ? -1 : static_cast<int>(term.module.source.line);
-        const auto type = ModuleClassTable::get().getClass(std::string(term.module.name.text(source)));
+        const auto type = core::ModuleClassTable::get().getClass(std::string(term.module.name.text(source)));
         if (term.module.shorthand) {
             const auto module = materializePythonModule(term.module, source);
             result.append(PatternModule(module.id, module.rawArguments, line));
@@ -565,7 +590,7 @@ size_t LsysContext::initialiseFrom(const std::string& _lcode)
 
 class Lsystem::SourceBuilder {
 public:
-    using Builder = core::LsystemBuilder<LsysRule, ConsiderFilterPtr>;
+    using Builder = core::LsystemBuilder<LsysRule, core::ConsiderFilterPtr>;
     enum { bindModulesFirst = false };
 
     SourceBuilder(Lsystem& system, const std::string& rules, std::string_view layout,
@@ -583,25 +608,25 @@ public:
     int evaluateScale(const syntax::ModuleNode& module)
     {
         const auto& scale = module.metadata.scale;
-        return scale ? extract<int>(context.evaluate(*scale))() : ModuleClass::DEFAULT_SCALE;
+        return scale ? extract<int>(context.evaluate(*scale))() : core::ModuleClass::DEFAULT_SCALE;
     }
 
-    ModuleClassPtr resolveBase(const std::string& name, std::size_t line)
+    core::ModuleClassPtr resolveBase(const std::string& name, std::size_t line)
     {
-        auto base = ModuleClassTable::get().find(name);
+        auto base = core::ModuleClassTable::get().find(name);
         if (!base) LsysError("Undefined base class '" + name + "'.", "", line);
         return base;
     }
 
-    void bindModule(const syntax::ModuleDeclaration& declaration, int scale, const ModuleClassList& bases)
+    void bindModule(const syntax::ModuleDeclaration& declaration, int scale, const core::ModuleClassList& bases)
     {
-        ModuleClassPtr type;
+        core::ModuleClassPtr type;
         if (declaration.alias) {
             type = context.declareAlias(declaration.name, *declaration.alias);
         } else {
             type = context.declareModule(declaration.name, declaration.parameters);
         }
-        if (scale != ModuleClass::DEFAULT_SCALE) { ModuleVTable::ensure(*type); type->setScale(scale); }
+        if (scale != core::ModuleClass::DEFAULT_SCALE) { ModuleVTable::ensure(*type); type->setScale(scale); }
         if (!bases.empty()) { ModuleVTable::ensure(*type); type->setBases(bases); }
     }
 
@@ -614,7 +639,7 @@ public:
         comment(module.source);
     }
 
-    ModuleClassList resolveFilter(const syntax::FilterNode& filter)
+    core::ModuleClassList resolveFilter(const syntax::FilterNode& filter)
     {
         auto modules = python::resolveFilterModules(std::string(filter.modules.text(rules)));
         comment(filter.source);
@@ -685,7 +710,7 @@ public:
             auto begin = rules.cbegin() + directive.argument.begin;
             const auto names = LpyParsing::parse_modlist(begin, rules.cbegin() + directive.argument.end, false);
             for (const auto& name : names) {
-                auto module = ModuleClassTable::get().find(name);
+                auto module = core::ModuleClassTable::get().find(name);
                 if (!module) LsysError("Cannot undeclare a not declared module", filename, lineno);
                 context.undeclare(module);
             }

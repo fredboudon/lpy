@@ -1,10 +1,10 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #pragma once
 
-#if __has_include("../../cpp/python/lsysoptions.h")
-#include "../../cpp/python/lsysoptions.h"
+#if __has_include("../../cpp/core/lsysoptions.h")
+#include "../../cpp/core/lsysoptions.h"
 #else
-#include "../../lpy/python/lsysoptions.h"
+#include "../../lpy/core/lsysoptions.h"
 #endif
 
 #include "legacy_namespace.h"

@@ -33,7 +33,7 @@
 
 #include "axialtree.h"
 #include "../core/lsyscontext.h"
-#include "lsysoptions.h"
+#include "../core/lsysoptions.h"
 #include "paramproduction.h"
 #include "lstringmatcher.h"
 #include <plantgl/algo/modelling/pglturtle.h>
@@ -257,15 +257,15 @@ public:
   boost::python::object& pyturtle();
 
   /** Context options */
-  LsysOptions options;
+  core::LsysOptions options;
 
   /** module declaration. */
   void declare(const std::string& modules);
-  inline void declare(ModuleClassPtr module)
+  inline void declare(core::ModuleClassPtr module)
   { addModule(module); }
 
   void undeclare(const std::string& modules);
-  void undeclare(ModuleClassPtr module);
+  void undeclare(core::ModuleClassPtr module);
 
 
   void setModuleScale(const std::string& modules, int scale);

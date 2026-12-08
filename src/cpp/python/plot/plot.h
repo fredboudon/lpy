@@ -31,14 +31,13 @@
 #ifndef __plot_string_h__
 #define __plot_string_h__
 
-#include "../axialtree_fwd.h"
 #include "../../core/stringmatching.h"
 #include <plantgl/scenegraph/scene/scene.h>
 #include <plantgl/algo/modelling/pglturtle.h>
 
 namespace lpy::python {
 
-using core::StringMatching;
+class AxialTree;
 
 /*---------------------------------------------------------------------------*/
 
@@ -68,14 +67,14 @@ void LPY_API displayMessage(const std::string& txt);
 void LPY_API plot(AxialTree& tree);
 void LPY_API plot(AxialTree& tree, PGL::PglTurtle& turtle);
 
-void LPY_API plot(AxialTree& tree, StringMatching& matching);
-void LPY_API plot(AxialTree& tree, StringMatching& matching, PGL::PglTurtle& turtle);
+void LPY_API plot(AxialTree& tree, core::StringMatching& matching);
+void LPY_API plot(AxialTree& tree, core::StringMatching& matching, PGL::PglTurtle& turtle);
 
 PGL(ScenePtr) LPY_API scene(AxialTree& tree);
 PGL(ScenePtr) LPY_API scene(AxialTree& tree, PGL::PglTurtle& turtle);
 
-PGL(ScenePtr) LPY_API scene(AxialTree& tree, StringMatching& matching);
-PGL(ScenePtr) LPY_API scene(AxialTree& tree, StringMatching& matching, PGL::PglTurtle& turtle);
+PGL(ScenePtr) LPY_API scene(AxialTree& tree, core::StringMatching& matching);
+PGL(ScenePtr) LPY_API scene(AxialTree& tree, core::StringMatching& matching, PGL::PglTurtle& turtle);
 
 /*---------------------------------------------------------------------------*/
 

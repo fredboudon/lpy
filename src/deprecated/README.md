@@ -13,3 +13,8 @@ or `<lpy/cpp/lsystem.h>` for `lpy::cpp::Lsystem`, with
 `<prefix>/include` on the include path. Shared types such as
 `lpy::core::ModuleClass` are available through the headers in
 `<lpy/core/>`.
+
+Use `<lpy/core/axialtree.h>` for generic axial trees,
+`<lpy/core/moduleclass.h>` for the shared module registry, and
+`<lpy/core/lsysoptions.h>` for options. The C++ pattern types are declared
+together in `<lpy/cpp/patternmodule.h>`.

@@ -29,6 +29,7 @@
  */
 
 #include "lsyscontext.h"
+#include "modulevtable.h"
 #include "lsysrule.h"
 #include "matching.h"
 #include "lpy_parser.h"
@@ -215,11 +216,11 @@ LsysContext::~LsysContext()
 
 void LsysContext::init_options()
 {
-	LsysOption* option;
+	core::LsysOption* option;
 	/** module declaration option */
 	option = options.add("Module declaration","Specify if module declaration is mandatory.","Compilation");
-	option->addValue("On the fly",&ModuleClassTable::setMandatoryDeclaration,false,"Module declaration is made on the fly when parsing string.");
-	option->addValue("Mandatory",&ModuleClassTable::setMandatoryDeclaration,true,"Module declaration is mandatory before use in string.");
+	option->addValue("On the fly",&core::ModuleClassTable::setMandatoryDeclaration,false,"Module declaration is made on the fly when parsing string.");
+	option->addValue("Mandatory",&core::ModuleClassTable::setMandatoryDeclaration,true,"Module declaration is mandatory before use in string.");
 	option->setDefault(0);
 	option->setGlobal(true);
 	/** Warning with sharp module option */
@@ -357,7 +358,7 @@ void LsysContext::undeclare(const std::string& modules)
     }
 }
 
-void LsysContext::undeclare(ModuleClassPtr module)
+void LsysContext::undeclare(core::ModuleClassPtr module)
 {
     try {
         undeclareModule(module);
@@ -374,7 +375,7 @@ void LsysContext::setModuleScale(const std::string& modules, int scale)
 		for(LpyParsing::ModNameList::const_iterator it = moduleclasses.begin();
 			it != moduleclasses.end(); ++it)
 		{
-			ModuleClassPtr mod = ModuleClassTable::get().getClass(*it);
+			core::ModuleClassPtr mod = core::ModuleClassTable::get().getClass(*it);
 			if (mod) { ModuleVTable::ensure(*mod); mod->setScale(scale); }
 		}
 	}

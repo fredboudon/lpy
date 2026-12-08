@@ -2,7 +2,6 @@
 #pragma once
 
 #include "../core/module.h"
-#include "moduleclass.h"
 #include <cstdint>
 #include <string>
 #include <variant>

@@ -29,7 +29,6 @@
  */
 
 
-#include "moduleclass.h"
 #include "module.h"
 #include "../render/turtle.h"
 
@@ -74,12 +73,12 @@ private:
 void initializeModuleClasses()
 {
     core::render::initializeModuleClasses();
-    ModuleClassTable::get().setWarningHandler(static_cast<void (*)(const std::string&)>(&LsysWarning));
+    core::ModuleClassTable::get().setWarningHandler(static_cast<void (*)(const std::string&)>(&LsysWarning));
 }
 
 void clearModuleClasses() { core::render::clearModuleClasses(); }
 
-void interpretModule(const ModuleClass&, ParamModule& module, PGL::Turtle& turtle)
+void interpretModule(const core::ModuleClass&, ParamModule& module, PGL::Turtle& turtle)
 {
     PythonTurtleArguments arguments(module);
     core::render::interpretModule(arguments, turtle);

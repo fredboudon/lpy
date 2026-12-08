@@ -31,12 +31,12 @@
 #ifndef __LSYSOPTIONS_H__
 #define __LSYSOPTIONS_H__
 
-#include "../core/lpy_config.h"
+#include "lpy_config.h"
 #include <string>
 #include <memory>
 #include <vector>
 
-namespace lpy::python {
+namespace lpy::core {
 
 /*---------------------------------------------------------------------------*/
 
@@ -222,7 +222,7 @@ protected:
 	OptionList __options;
 };
 
-} // namespace lpy::python
+} // namespace lpy::core
 
 /*---------------------------------------------------------------------------*/
 

@@ -32,7 +32,7 @@
 #include <boost/python.hpp>
 #include "export_lsystem.h"
 #include "cpp/export_cpp.h"
-#include "python/moduleclass.h"
+#include "python/module.h"
 #include "python/lsyscontext.h"
 #include "python/lpyrun.h"
 #include "core/tracker.h"

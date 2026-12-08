@@ -43,7 +43,7 @@ struct PythonMatching : ArgsCollector {
     using PatternString = lpy::python::PatternString;
     using Iterator = AxialTree::const_iterator;
     using IteratorMap = AxialTree::IteratorMap;
-    using Filter = ConsiderFilterPtr;
+    using Filter = core::ConsiderFilterPtr;
     using Arguments = ArgList;
 
     static bool is_args(const LsysVar& variable) { return variable.isArgs(); }
@@ -81,8 +81,8 @@ struct PythonMatching : ArgsCollector {
     static std::size_t repetition_bound(const LsysVar& variable) {
         return bp::extract<std::size_t>(variable.getPyValue())();
     }
-    static ModuleClassPtr captured_class(const LsysVar& variable) {
-        return bp::extract<ModuleClassPtr>(variable.getPyValue())();
+    static core::ModuleClassPtr captured_class(const LsysVar& variable) {
+        return bp::extract<core::ModuleClassPtr>(variable.getPyValue())();
     }
 
     static bp::object module_value(Iterator it, Iterator begin, Iterator end, const Filter& filter) {
@@ -131,7 +131,7 @@ bool MatchingEngine::match(
     PatternString::const_iterator pattern_end,
     AxialTree::const_iterator& matching_end,
     AxialTree::const_iterator& last_matched,
-    const ConsiderFilterPtr filter,
+    const core::ConsiderFilterPtr filter,
     ArgList& params)
 {
     return Engine::match(matching_start, string_begin, string_end, pattern_begin, pattern_end, matching_end, last_matched, filter, params);
@@ -144,7 +144,7 @@ bool MatchingEngine::reverse_match(
     PatternString::const_reverse_iterator pattern_rbegin,
     PatternString::const_reverse_iterator pattern_rend,
     AxialTree::const_iterator& matching_end,
-    const ConsiderFilterPtr filter,
+    const core::ConsiderFilterPtr filter,
     ArgList& params)
 {
     return Engine::reverse_match(matching_start, string_begin, string_end, pattern_rbegin, pattern_rend, matching_end, filter, params);
@@ -158,7 +158,7 @@ bool MatchingEngine::right_match(
     PatternString::const_iterator pattern_end,
     AxialTree::const_iterator& last_matched,
     AxialTree::const_iterator& matching_end,
-    const ConsiderFilterPtr filter,
+    const core::ConsiderFilterPtr filter,
     ArgList& params,
     AxialTree::IteratorMap* itermap)
 {
@@ -172,7 +172,7 @@ bool MatchingEngine::left_match(
     PatternString::const_reverse_iterator pattern_rbegin,
     PatternString::const_reverse_iterator pattern_rend,
     AxialTree::const_iterator& matching_end,
-    const ConsiderFilterPtr filter,
+    const core::ConsiderFilterPtr filter,
     ArgList& params,
     AxialTree::IteratorMap* itermap)
 {
@@ -180,8 +180,8 @@ bool MatchingEngine::left_match(
 }
 
 bool MatchingEngine::compatible_classes(
-    const ModuleClassPtr& module,
-    const ModuleClassPtr& pattern)
+    const core::ModuleClassPtr& module,
+    const core::ModuleClassPtr& pattern)
 {
     return Engine::compatible_classes(module, pattern);
 }
@@ -218,7 +218,7 @@ bool MatchingImplementation::string_exact_match(
     PatternString::const_iterator pattern_end,
     AxialTree::const_iterator& matching_end,
     AxialTree::const_iterator& last_matched,
-    const ConsiderFilterPtr filter,
+    const core::ConsiderFilterPtr filter,
     ArgList& params)
 {
     return Engine::match(matching_start, string_begin, string_end, pattern_begin, pattern_end, matching_end, last_matched, filter, params);
@@ -231,7 +231,7 @@ bool MatchingImplementation::string_exact_reverse_match(
     PatternString::const_reverse_iterator pattern_rbegin,
     PatternString::const_reverse_iterator pattern_rend,
     AxialTree::const_iterator& matching_end,
-    const ConsiderFilterPtr filter,
+    const core::ConsiderFilterPtr filter,
     ArgList& params)
 {
     return Engine::reverse_match(matching_start, string_begin, string_end, pattern_rbegin, pattern_rend, matching_end, filter, params);
@@ -245,7 +245,7 @@ bool MatchingImplementation::string_right_match(
     PatternString::const_iterator pattern_end,
     AxialTree::const_iterator& last_matched,
     AxialTree::const_iterator& matching_end,
-    const ConsiderFilterPtr filter,
+    const core::ConsiderFilterPtr filter,
     ArgList& params,
     AxialTree::IteratorMap* itermap)
 {
@@ -259,7 +259,7 @@ bool MatchingImplementation::string_left_match(
     PatternString::const_reverse_iterator pattern_rbegin,
     PatternString::const_reverse_iterator pattern_rend,
     AxialTree::const_iterator& matching_end,
-    const ConsiderFilterPtr filter,
+    const core::ConsiderFilterPtr filter,
     ArgList& params,
     AxialTree::IteratorMap* itermap)
 {
@@ -274,7 +274,7 @@ bool MatchingImplementation::tree_right_match(
     PatternString::const_iterator pattern_end,
     AxialTree::const_iterator& last_matched,
     AxialTree::const_iterator& matching_end,
-    const ConsiderFilterPtr filter,
+    const core::ConsiderFilterPtr filter,
     ArgList& params,
     AxialTree::IteratorMap* itermap)
 {
@@ -288,7 +288,7 @@ bool MatchingImplementation::tree_left_match(
     PatternString::const_reverse_iterator pattern_rbegin,
     PatternString::const_reverse_iterator pattern_rend,
     AxialTree::const_iterator& matching_end,
-    const ConsiderFilterPtr filter,
+    const core::ConsiderFilterPtr filter,
     ArgList& params,
     AxialTree::IteratorMap* itermap)
 {
@@ -302,7 +302,7 @@ bool MatchingImplementation::mstree_left_match(
     PatternString::const_reverse_iterator pattern_rbegin,
     PatternString::const_reverse_iterator pattern_rend,
     AxialTree::const_iterator& matching_end,
-    const ConsiderFilterPtr filter,
+    const core::ConsiderFilterPtr filter,
     ArgList& params,
     AxialTree::IteratorMap* itermap)
 {
@@ -316,7 +316,7 @@ bool MatchingImplementation::mltree_left_match(
     PatternString::const_reverse_iterator pattern_rbegin,
     PatternString::const_reverse_iterator pattern_rend,
     AxialTree::const_iterator& matching_end,
-    const ConsiderFilterPtr filter,
+    const core::ConsiderFilterPtr filter,
     ArgList& params,
     AxialTree::IteratorMap* itermap)
 {
@@ -331,7 +331,7 @@ bool MatchingImplementation::mstree_right_match(
     PatternString::const_iterator pattern_end,
     AxialTree::const_iterator& last_matched,
     AxialTree::const_iterator& matching_end,
-    const ConsiderFilterPtr filter,
+    const core::ConsiderFilterPtr filter,
     ArgList& params,
     AxialTree::IteratorMap* itermap)
 {
@@ -346,7 +346,7 @@ bool MatchingImplementation::mltree_right_match(
     PatternString::const_iterator pattern_end,
     AxialTree::const_iterator& last_matched,
     AxialTree::const_iterator& matching_end,
-    const ConsiderFilterPtr filter,
+    const core::ConsiderFilterPtr filter,
     ArgList& params,
     AxialTree::IteratorMap* itermap)
 {

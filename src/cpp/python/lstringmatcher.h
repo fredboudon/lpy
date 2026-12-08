@@ -49,7 +49,7 @@ public:
 				   AxialTree::const_iterator _leftpos,
 				   AxialTree::const_iterator _rightpos,
 				   AxialTree::const_iterator _rightlastmatch,
-                   const ConsiderFilterPtr filter,
+                   const core::ConsiderFilterPtr filter,
                    AxialTree::IteratorMap* iteratormap);
 
 	void set(AxialTree::const_iterator _begin,
@@ -57,7 +57,7 @@ public:
 			 AxialTree::const_iterator _leftpos,
 			 AxialTree::const_iterator _rightpos,
 			 AxialTree::const_iterator _rightlastmatch,
-             const ConsiderFilterPtr filter,
+             const core::ConsiderFilterPtr filter,
              AxialTree::IteratorMap* iteratormap);
 
 	bool pInLeftContext(size_t patternid, boost::python::dict& args);

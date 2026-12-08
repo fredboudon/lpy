@@ -7,4 +7,4 @@
 #include "../../lpy/python/axialtree.h"
 #endif
 
-#include "legacy_namespace.h"
+#include "abstractlstring.h"

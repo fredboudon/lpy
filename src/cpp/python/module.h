@@ -37,19 +37,22 @@
 #include <plantgl/python/boost_python.h>
 #include <plantgl/tool/util_string.h>
 
-#include "moduleclass.h"
+#include "../core/module.h"
+#include <plantgl/algo/modelling/turtle.h>
 #include "argcollector.h"
 
 namespace lpy::python {
 
 /*---------------------------------------------------------------------------*/
-using core::ConsiderFilter;
-using core::ConsiderFilterPtr;
-
 using core::Module;
 
 /*---------------------------------------------------------------------------*/
 
+class ParamModule;
+
+void initializeModuleClasses();
+void clearModuleClasses();
+void interpretModule(const core::ModuleClass& type, ParamModule& module, PGL::Turtle& turtle);
 LPY_API extern boost::python::object getFunctionRepr();
 
 template<class Parameter>
@@ -228,7 +231,7 @@ public:
   ParamModule(size_t classid,
               const boost::python::list& args);
 
-  ParamModule(const ModuleClassPtr m,
+  ParamModule(const core::ModuleClassPtr m,
               const boost::python::tuple& args);
 
   ParamModule(const std::string& name,
@@ -303,5 +306,3 @@ protected:
 
 /*---------------------------------------------------------------------------*/
 #endif
-
-#include "consider.h"

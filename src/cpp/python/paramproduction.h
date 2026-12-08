@@ -72,14 +72,14 @@ public:
 	inline void append_module_type(const std::string& name)
 	{
 		__canvas.append(ParamModule(name)); 
-		if(__canvas.last().getClass() == ModuleClass::New)
+		if(__canvas.last().getClass() == core::ModuleClass::New)
 			next_arg_for_new = true;
 	}
 
 	inline void append_module_type(size_t classid) 
 	{ 
 		__canvas.append(ParamModule(classid)); 
-		if(__canvas.last().getClass() == ModuleClass::New)
+		if(__canvas.last().getClass() == core::ModuleClass::New)
 			next_arg_for_new = true;
 	}
 

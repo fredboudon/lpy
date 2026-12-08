@@ -190,9 +190,9 @@ void export_LsysRule(){
 	.def("process", &LsysRule::process)
 	.def("applyTo", &applyTo)
 	.def("consider", (void(LsysRule::*)(const std::string&))&LsysRule::consider)
-	.def("consider", (void(LsysRule::*)(const ConsiderFilterPtr))&LsysRule::consider)
+	.def("consider", (void(LsysRule::*)(const core::ConsiderFilterPtr))&LsysRule::consider)
 	.def("ignore", &LsysRule::ignore)
-	.add_property("considerFilter",&LsysRule::getConsiderFilter,(void(LsysRule::*)(const ConsiderFilterPtr))&LsysRule::consider)	;
+	.add_property("considerFilter",&LsysRule::getConsiderFilter,(void(LsysRule::*)(const core::ConsiderFilterPtr))&LsysRule::consider)	;
 }
 
 } // namespace lpy::python::wrapper

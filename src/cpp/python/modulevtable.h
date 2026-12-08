@@ -51,16 +51,13 @@ typedef RCPtr<ModulePyProperty> ModulePyPropertyPtr;
 
 /*---------------------------------------------------------------------------*/
 
-using core::ModuleClass;
-using core::ModuleClassPtr;
-using core::ModuleClassList;
 
 class LPY_API ModuleVTable : public core::ModuleClassAttributes,
                               public std::enable_shared_from_this<ModuleVTable> {
 public:
-    static void ensure(ModuleClass& owner);
+    static void ensure(core::ModuleClass& owner);
 
-    explicit ModuleVTable(const ModuleClassPtr& owner);
+    explicit ModuleVTable(const core::ModuleClassPtr& owner);
     ~ModuleVTable();
 
     ModulePropertyPtr getProperty(const std::string& name) const;
@@ -72,7 +69,7 @@ public:
 
 private:
     pgl_hash_map_string<ModulePropertyPtr> properties_;
-    std::weak_ptr<ModuleClass> owner_;
+    std::weak_ptr<core::ModuleClass> owner_;
 };
 
 using ModuleVTablePtr = std::shared_ptr<ModuleVTable>;

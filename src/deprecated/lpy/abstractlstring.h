@@ -1,11 +1,14 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #pragma once
 
-#include "axialtree_manip.h"
-#if __has_include("../../cpp/python/abstractlstring.h")
-#include "../../cpp/python/abstractlstring.h"
+#include "error.h"
+#if __has_include("../../cpp/core/axialtree.h")
+#include "../../cpp/core/axialtree.h"
 #else
-#include "../../lpy/python/abstractlstring.h"
+#include "../../lpy/core/axialtree.h"
 #endif
 
-#include "legacy_namespace.h"
+namespace lpy::python::legacy {
+template<class Module>
+using AbstractLString = lpy::core::AxialTree<Module, PythonExc_IndexError>;
+}

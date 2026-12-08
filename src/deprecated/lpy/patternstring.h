@@ -7,4 +7,4 @@
 #include "../../lpy/python/patternstring.h"
 #endif
 
-#include "legacy_namespace.h"
+#include "abstractlstring.h"

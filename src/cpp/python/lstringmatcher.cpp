@@ -41,7 +41,7 @@ LstringMatcher::LstringMatcher(AxialTree::const_iterator _begin,
 				   AxialTree::const_iterator _leftpos,
 				   AxialTree::const_iterator _rightpos,
 				   AxialTree::const_iterator _rightlastmatch,
-                   const ConsiderFilterPtr   _filter,
+                   const core::ConsiderFilterPtr   _filter,
                    AxialTree::IteratorMap*   _iteratormap):
   query_(_begin, _end, _leftpos, _rightpos, _rightlastmatch, _filter, _iteratormap)
 {
@@ -55,7 +55,7 @@ LstringMatcher::set(AxialTree::const_iterator _begin,
 					 AxialTree::const_iterator _leftpos,
 					 AxialTree::const_iterator _rightpos,
 					 AxialTree::const_iterator _rightlastmatch,
-                     const ConsiderFilterPtr   _filter,
+                     const core::ConsiderFilterPtr   _filter,
                      AxialTree::IteratorMap*   _iteratormap)
 {
     query_ = {_begin, _end, _leftpos, _rightpos, _rightlastmatch, _filter, _iteratormap};

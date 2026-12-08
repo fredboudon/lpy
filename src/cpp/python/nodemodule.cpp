@@ -39,7 +39,7 @@ namespace lpy::python {
 NodeModule::NodeModule(AxialTree::const_iterator pos,
 			 AxialTree::const_iterator beg, 
 			 AxialTree::const_iterator end,
-             const ConsiderFilterPtr filter):
+             const core::ConsiderFilterPtr filter):
 	ParamModule(*pos), __pos(pos), __beg(beg),__end(end), __filter(filter)
 {
 }
@@ -47,7 +47,7 @@ NodeModule::NodeModule(AxialTree::const_iterator pos,
 NodeModule NodeModule::generate(AxialTree::const_iterator pos, 
              AxialTree::const_iterator beg, 
              AxialTree::const_iterator end,
-             const ConsiderFilterPtr filter)
+             const core::ConsiderFilterPtr filter)
 {
     return NodeModule(pos, beg, end, filter);
 }

@@ -29,10 +29,10 @@
  */
 
 #include "lsysoptions.h"
-#include "error.h"
-#include "../core/tracker.h"
+#include "tracker.h"
+#include <stdexcept>
 
-namespace lpy::python {
+namespace lpy::core {
 
 
 /*---------------------------------------------------------------------------*/
@@ -105,7 +105,7 @@ bool LsysOption::setSelection(size_t value)
 void LsysOption::setCurrentValueId(size_t value)
 {
 	if (!setSelection(value))
-		LsysError("Invalid Option Value");
+		throw std::invalid_argument("Invalid Option Value");
 }
 
 void LsysOption::connectTo(UpdateSlot slot)
@@ -180,4 +180,4 @@ bool LsysOptions::setSelection(const std::string& optionname, size_t valueid)
 
 /*---------------------------------------------------------------------------*/
 
-} // namespace lpy::python
+} // namespace lpy::core

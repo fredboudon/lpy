@@ -17,14 +17,14 @@ BaseModuleProperty::~BaseModuleProperty() { DecTracker(ModuleProperty) }
 
 /*---------------------------------------------------------------------------*/
 
-void ModuleVTable::ensure(ModuleClass& owner)
+void ModuleVTable::ensure(core::ModuleClass& owner)
 {
     if (owner.contextAttributes()) return;
     auto attributes = std::make_shared<ModuleVTable>(owner.shared_from_this());
     LsysContext::current()->setModuleAttributes(owner.shared_from_this(), std::move(attributes));
 }
 
-ModuleVTable::ModuleVTable(const ModuleClassPtr& owner) : owner_(owner)
+ModuleVTable::ModuleVTable(const core::ModuleClassPtr& owner) : owner_(owner)
 {
     IncTracker(ModuleVTable)
 }

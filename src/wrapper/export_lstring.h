@@ -28,7 +28,7 @@
  # ---------------------------------------------------------------------------
  */
 
-#include "python/abstractlstring.h"
+#include "core/axialtree.h"
 #include <plantgl/python/boost_python.h>
 #include <plantgl/python/export_list.h>
 

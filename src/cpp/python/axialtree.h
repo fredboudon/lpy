@@ -32,10 +32,9 @@
 #define __lpy_axialtree_h__
 
 #include <vector>
-#include "axialtree_fwd.h"
 #include "module.h"
 #include "patternmodule.h"
-#include "abstractlstring.h"
+#include "../core/axialtree.h"
 #include "../core/global.h"
 
 
@@ -48,9 +47,9 @@ class PatternString;
 /*---------------------------------------------------------------------------*/
 
 
-class LPY_API AxialTree  : public AbstractLString<ParamModule>  {
+class LPY_API AxialTree  : public core::AxialTree<ParamModule, PythonExc_IndexError>  {
 public:
-  typedef AbstractLString<ParamModule> BaseType;
+  typedef core::AxialTree<ParamModule, PythonExc_IndexError> BaseType;
 
   typedef BaseType::iterator iterator;
   typedef BaseType::const_iterator const_iterator;
@@ -148,59 +147,59 @@ public:
 			   const_iterator& resultingpos,
 			   const_iterator& last_matched,
 			   ArgList& params,
-               const ConsiderFilterPtr filter = ConsiderFilterPtr()) const;
+               const core::ConsiderFilterPtr filter = core::ConsiderFilterPtr()) const;
 
 	bool reverse_match(const PatternString& pattern, 
 			   const_iterator  pos,
-               const ConsiderFilterPtr filter = ConsiderFilterPtr()) const;
+               const core::ConsiderFilterPtr filter = core::ConsiderFilterPtr()) const;
 
 	bool reverse_match(const PatternString& pattern, 
 			   const_iterator  pos,
 			   const_iterator& resultingpos,
 			   ArgList& params,
-               const ConsiderFilterPtr filter = ConsiderFilterPtr()) const;
+               const core::ConsiderFilterPtr filter = core::ConsiderFilterPtr()) const;
 
 	bool reverse_match(const PatternString& pattern, 
 			   const_iterator  pos,
 			   const_iterator& resultingpos,
-                const ConsiderFilterPtr filter = ConsiderFilterPtr()) const;
+                const core::ConsiderFilterPtr filter = core::ConsiderFilterPtr()) const;
 
 	bool rightmatch(const PatternString& pattern, 
 					const_iterator pos,
-                    const ConsiderFilterPtr filter = ConsiderFilterPtr()) const;
+                    const core::ConsiderFilterPtr filter = core::ConsiderFilterPtr()) const;
 
 	bool rightmatch(const PatternString& pattern, 
 					const_iterator pos,
 					const_iterator& resultingpos,
-                    const ConsiderFilterPtr filter = ConsiderFilterPtr()) const;
+                    const core::ConsiderFilterPtr filter = core::ConsiderFilterPtr()) const;
 
 	bool rightmatch(const PatternString& pattern, 
 					const_iterator pos,
 					const_iterator& resultingpos,
 					ArgList& params,
-                    const ConsiderFilterPtr filter = ConsiderFilterPtr()) const;
+                    const core::ConsiderFilterPtr filter = core::ConsiderFilterPtr()) const;
 
 	bool rightmatch(const PatternString& pattern, 
 					const_iterator pos,
 					const_iterator last_matched,
 					const_iterator& resultingpos,
                     ArgList& params,
-                    const ConsiderFilterPtr filter = ConsiderFilterPtr()) const;
+                    const core::ConsiderFilterPtr filter = core::ConsiderFilterPtr()) const;
 
 	bool leftmatch(const PatternString& pattern,  
 					const_iterator pos,
 					const_iterator& resultingpos,
 					ArgList& params,
-                    const ConsiderFilterPtr filter = ConsiderFilterPtr()) const;
+                    const core::ConsiderFilterPtr filter = core::ConsiderFilterPtr()) const;
 
 	bool leftmatch(const PatternString& pattern,  
 					const_iterator pos,
 					const_iterator& resultingpos,
-                    const ConsiderFilterPtr filter = ConsiderFilterPtr()) const;
+                    const core::ConsiderFilterPtr filter = core::ConsiderFilterPtr()) const;
 
 	bool leftmatch(const PatternString& pattern,  
 					const_iterator pos,
-                    const ConsiderFilterPtr filter = ConsiderFilterPtr()) const;
+                    const core::ConsiderFilterPtr filter = core::ConsiderFilterPtr()) const;
 
 	const_iterator rightfind(const PatternString& pattern,
 							 const_iterator start,

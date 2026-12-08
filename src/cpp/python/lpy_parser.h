@@ -32,6 +32,7 @@
 #define __LPY_PARSER_H__
 
 #include "../core/lpy_config.h"
+#include "../core/moduleclass.h"
 #include "../core/parsing/syntax_tree.h"
 #include <string>
 #include <vector>
@@ -41,6 +42,10 @@ namespace lpy::python {
 
 class PatternString;
 class PatternModule;
+
+core::ModuleClassPtr parseModuleClass(std::string::const_iterator begin, std::string::const_iterator end,
+                                     std::size_t& length);
+LPY_API core::ModuleClassList resolveFilterModules(const std::string& modules);
 
 /*---------------------------------------------------------------------------*/
 class LPY_API LpyParsing {

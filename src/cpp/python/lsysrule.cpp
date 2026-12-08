@@ -357,7 +357,7 @@ AxialTree LsysRule::process(const AxialTree& source) const
 /*---------------------------------------------------------------------------*/
 
 void
-LsysRule::consider(const ConsiderFilterPtr consider)
+LsysRule::consider(const core::ConsiderFilterPtr consider)
 {
 	filter_ = consider;
 }
@@ -365,13 +365,13 @@ LsysRule::consider(const ConsiderFilterPtr consider)
 void
 LsysRule::consider(const std::string& modules)
 {
-	filter_ = std::make_shared<ConsiderFilter>(python::resolveFilterModules(modules));
+	filter_ = std::make_shared<core::ConsiderFilter>(python::resolveFilterModules(modules));
 }
 
 void
 LsysRule::ignore(const std::string& modules)
 {
-	filter_ = std::make_shared<ConsiderFilter>(python::resolveFilterModules(modules), eIgnore);
+	filter_ = std::make_shared<core::ConsiderFilter>(python::resolveFilterModules(modules), eIgnore);
 }
 
 /*---------------------------------------------------------------------------*/

@@ -334,26 +334,26 @@ std::string Lsystem::getFilename() const
     return extract<std::string>(__context.getObject("__file__"));
 }
 
-LsysRule& Lsystem::__addProductionRule(const std::string& code, size_t group, int lineno, const ConsiderFilterPtr filter)
+LsysRule& Lsystem::__addProductionRule(const std::string& code, size_t group, int lineno, const core::ConsiderFilterPtr filter)
 {
     return __addRule(code, eProduction, group, lineno, filter);
 }
 
-LsysRule& Lsystem::__addDecompositionRule(const std::string& code, size_t group, int lineno, const ConsiderFilterPtr filter)
+LsysRule& Lsystem::__addDecompositionRule(const std::string& code, size_t group, int lineno, const core::ConsiderFilterPtr filter)
 {
     return __addRule(code, eDecomposition, group, lineno, filter);
 }
 
-LsysRule& Lsystem::__addInterpretationRule(const std::string& code, size_t group, int lineno, const ConsiderFilterPtr filter)
+LsysRule& Lsystem::__addInterpretationRule(const std::string& code, size_t group, int lineno, const core::ConsiderFilterPtr filter)
 {
     return __addRule(code, eInterpretation, group, lineno, filter);
 }
 
 LsysRule& Lsystem::__addRule(const std::string& source, int type, size_t group, int lineno,
-                            const ConsiderFilterPtr filter, const core::syntax::RuleNode* node)
+                            const core::ConsiderFilterPtr filter, const core::syntax::RuleNode* node)
 {
     const auto kind = type == eDecomposition ? eDecomposition : type == eInterpretation ? eInterpretation : eProduction;
-    core::LsystemBuilder<LsysRule, ConsiderFilterPtr> builder(*this);
+    core::LsystemBuilder<LsysRule, core::ConsiderFilterPtr> builder(*this);
     return builder.addRule(kind, group, filter, [&](std::size_t id, std::size_t groupId, char prefix) {
         return prepareRule(source, lineno, id, groupId, prefix, node);
     });
@@ -371,7 +371,7 @@ LsysRule Lsystem::prepareRule(const std::string& source, int lineno, std::size_t
 }
 
 void
-Lsystem::addProductionRule( const std::string& code, size_t group, const ConsiderFilterPtr filter ){
+Lsystem::addProductionRule( const std::string& code, size_t group, const core::ConsiderFilterPtr filter ){
   // ACQUIRE_RESSOURCE
   ContextMaintainer m(&__context);
   LsysRule& r = __addProductionRule(code,group,-1,filter);
@@ -380,7 +380,7 @@ Lsystem::addProductionRule( const std::string& code, size_t group, const Conside
 }
 
 void
-Lsystem::addDecompositionRule( const std::string& code, size_t group, const ConsiderFilterPtr filter ){
+Lsystem::addDecompositionRule( const std::string& code, size_t group, const core::ConsiderFilterPtr filter ){
   // ACQUIRE_RESSOURCE
   ContextMaintainer m(&__context);
   LsysRule& r = __addDecompositionRule(code,group,-1,filter);
@@ -389,7 +389,7 @@ Lsystem::addDecompositionRule( const std::string& code, size_t group, const Cons
 }
 
 void
-Lsystem::addInterpretationRule( const std::string& code, size_t group, const ConsiderFilterPtr filter ){
+Lsystem::addInterpretationRule( const std::string& code, size_t group, const core::ConsiderFilterPtr filter ){
   // ACQUIRE_RESSOURCE
   ContextMaintainer m(&__context);
   LsysRule& r = __addInterpretationRule(code,group,-1,filter);
@@ -405,7 +405,7 @@ void Lsystem::addRule(const LsysRule& rule, int type, size_t group)
     registerRule(rule, kind, group);
 }
 
-void Lsystem::addRule(const std::string& rule, int type, size_t group, const ConsiderFilterPtr filter)
+void Lsystem::addRule(const std::string& rule, int type, size_t group, const core::ConsiderFilterPtr filter)
 {
     ContextMaintainer context(&__context);
     __addRule(rule, type, group, -1, filter).compile();
@@ -533,7 +533,7 @@ AxialTree Lsystem::__parallelStep(AxialTree& source, const RulePtrMap& rules, bo
     return std::move(result.output);
 }
 
-AxialTree Lsystem::__stepWithMatching(AxialTree& source, const RulePtrMap& rules, bool query, StringMatching& matching)
+AxialTree Lsystem::__stepWithMatching(AxialTree& source, const RulePtrMap& rules, bool query, core::StringMatching& matching)
 {
     ContextMaintainer context(&__context);
     if (source.empty()) return source;

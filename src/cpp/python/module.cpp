@@ -57,7 +57,7 @@ boost::python::object getFunctionRepr() { return GlobalContext::getFunctionRepr(
 
 /*---------------------------------------------------------------------------*/
 
-void processArgList(ModuleClassPtr mclass, ParamModule::ParameterList& args, boost::python::object arg, size_t start = 0){
+void processArgList(core::ModuleClassPtr mclass, ParamModule::ParameterList& args, boost::python::object arg, size_t start = 0){
     extract<boost::python::dict> isdict(arg);
     if (!isdict.check()){
         PySeqIterator iter_obj( arg);
@@ -83,7 +83,7 @@ void processArgList(ModuleClassPtr mclass, ParamModule::ParameterList& args, boo
     }
 }
 
-void processLastArg(ModuleClassPtr mclass, ParamModule::ParameterList& args, boost::python::object arg){
+void processLastArg(core::ModuleClassPtr mclass, ParamModule::ParameterList& args, boost::python::object arg){
 	extract<PackedArgs> pka(arg);
 	if(pka.check()){ 
 		processArgList(mclass,args,pka().args);
@@ -94,7 +94,7 @@ void processLastArg(ModuleClassPtr mclass, ParamModule::ParameterList& args, boo
 void processConstruction(ParamModule& module, 
 					ParamModule::ParameterList& args, 
 					boost::python::object arg, size_t start = 0){
-  if(module.getClass() == ModuleClass::New)
+  if(module.getClass() == core::ModuleClass::New)
   {
 	  module.setName(extract<std::string>(arg[start]));
 	  start += 1;
@@ -165,7 +165,7 @@ BaseType(classid)
 
 
 
-ParamModule::ParamModule(const ModuleClassPtr m, 
+ParamModule::ParamModule(const core::ModuleClassPtr m,
               const boost::python::tuple& args):
     BaseType(m) 
 { processConstruction(*this,__args(),args); }

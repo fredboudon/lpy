@@ -167,11 +167,11 @@ void plot(AxialTree& tree, PglTurtle& turtle){
   __PLOT(scene(tree,turtle));
 }
 
-void plot(AxialTree& tree,StringMatching& matching){
+void plot(AxialTree& tree,core::StringMatching& matching){
   plot(tree,matching,LsysContext::currentContext()->turtle);
 }
 
-void plot(AxialTree& tree,StringMatching& matching, PglTurtle& turtle){
+void plot(AxialTree& tree,core::StringMatching& matching, PglTurtle& turtle){
   // PGLViewerApplication::display(scene(tree,turtle));
   __PLOT(scene(tree,matching,turtle));
 }
@@ -187,11 +187,11 @@ ScenePtr scene(AxialTree& tree, PglTurtle& turtle){
   return turtle.getScene();
 }
 
-ScenePtr scene(AxialTree& tree,StringMatching& matching){
+ScenePtr scene(AxialTree& tree,core::StringMatching& matching){
   return scene(tree,matching,LsysContext::currentContext()->turtle);
 }
 
-ScenePtr scene(AxialTree& tree,StringMatching& matching, PglTurtle& turtle){
+ScenePtr scene(AxialTree& tree,core::StringMatching& matching, PglTurtle& turtle){
   turtle_interpretation(tree,turtle,matching);
   return turtle.getScene();
 }

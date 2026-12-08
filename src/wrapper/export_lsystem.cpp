@@ -161,24 +161,24 @@ void export_Lsystem(){
 	.def("record",  (void(Lsystem::*)(const std::string&,size_t, size_t, const std::string&))&Lsystem::record,(bp::arg("prefix"),bp::arg("begin"),bp::arg("nbiteration"),bp::arg("suffix")="png"))
 	.def("record",  (void(Lsystem::*)(const std::string&,const AxialTree&,size_t,size_t,const std::string&))&Lsystem::record,(bp::arg("prefix"),bp::arg("workstring"),bp::arg("begin"),bp::arg("nbiteration"),bp::arg("suffix")="png"))
 
-	.def("addRule",      (void(Lsystem::*)(const std::string&, int, size_t, const ConsiderFilterPtr))&Lsystem::addRule, "Add a rule", 
-						 (bp::arg("code"),bp::arg("ruletype")=Lsystem::eProduction,bp::arg("group")=0,bp::arg("filter")=ConsiderFilterPtr()))
+	.def("addRule",      (void(Lsystem::*)(const std::string&, int, size_t, const core::ConsiderFilterPtr))&Lsystem::addRule, "Add a rule",
+						 (bp::arg("code"),bp::arg("ruletype")=Lsystem::eProduction,bp::arg("group")=0,bp::arg("filter")=core::ConsiderFilterPtr()))
 	.def("addRule",      (void(Lsystem::*)(const std::string&, int, size_t))&Lsystem::addRule, "Add a rule", 
 						 (bp::arg("code"),bp::arg("ruletype")=Lsystem::eProduction,bp::arg("group")=0))
 	.def("addRule",      (void(Lsystem::*)(const LsysRule&, int, size_t))&Lsystem::addRule,"Add a rule", 
 						 (bp::arg("rule"),bp::arg("ruletype")=Lsystem::eProduction,bp::arg("group")=0))
-	.def("addProductionRule",  (void(Lsystem::*)(const std::string&, size_t, const ConsiderFilterPtr))&Lsystem::addProductionRule, "Add Production rule", 
-						 (bp::arg("code"),bp::arg("group")=0,bp::arg("filter")=ConsiderFilterPtr()))
+	.def("addProductionRule",  (void(Lsystem::*)(const std::string&, size_t, const core::ConsiderFilterPtr))&Lsystem::addProductionRule, "Add Production rule",
+						 (bp::arg("code"),bp::arg("group")=0,bp::arg("filter")=core::ConsiderFilterPtr()))
 	.def("addProductionRule",  (void(Lsystem::*)(const std::string&, size_t))&Lsystem::addProductionRule, "Add Production rule", 
 						 (bp::arg("code"),bp::arg("group")=0))
 
-	.def("addDecompositionRule",   (void(Lsystem::*)(const std::string&, size_t, const ConsiderFilterPtr))&Lsystem::addDecompositionRule, "Add Decomposition rule", 
-						 (bp::arg("code"),bp::arg("group")=0,bp::arg("filter")=ConsiderFilterPtr()))
+	.def("addDecompositionRule",   (void(Lsystem::*)(const std::string&, size_t, const core::ConsiderFilterPtr))&Lsystem::addDecompositionRule, "Add Decomposition rule",
+						 (bp::arg("code"),bp::arg("group")=0,bp::arg("filter")=core::ConsiderFilterPtr()))
 	.def("addDecompositionRule",   (void(Lsystem::*)(const std::string&, size_t))&Lsystem::addDecompositionRule, "Add Decomposition rule", 
 						 (bp::arg("code"),bp::arg("group")=0))
 
-	.def("addInterpretationRule",   (void(Lsystem::*)(const std::string&, size_t, const ConsiderFilterPtr))&Lsystem::addInterpretationRule, "Add Interpretation rule", 
-						 (bp::arg("code"),bp::arg("group")=0,bp::arg("filter")=ConsiderFilterPtr()))
+	.def("addInterpretationRule",   (void(Lsystem::*)(const std::string&, size_t, const core::ConsiderFilterPtr))&Lsystem::addInterpretationRule, "Add Interpretation rule",
+						 (bp::arg("code"),bp::arg("group")=0,bp::arg("filter")=core::ConsiderFilterPtr()))
 	.def("addInterpretationRule",   (void(Lsystem::*)(const std::string&, size_t))&Lsystem::addInterpretationRule, "Add Interpretation rule", 
 						 (bp::arg("code"),bp::arg("group")=0))
     // .def("enableEarlyReturn", &Lsystem::enableEarlyReturn, "Allow an early return (for threaded application).")
