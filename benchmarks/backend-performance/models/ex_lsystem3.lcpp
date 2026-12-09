@@ -1,3 +1,5 @@
+module X(std::int64_t depth)
+
 Axiom: _(0.1)A
 derivation length: 10
 production:

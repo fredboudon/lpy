@@ -1,6 +1,8 @@
 #include <cmath>
 #include <string>
 
+module K(std::int64_t value, std::int64_t index)
+
 Axiom: A
 consider: K
 derivation length: 3

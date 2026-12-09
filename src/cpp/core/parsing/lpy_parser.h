@@ -33,7 +33,12 @@ struct ModuleDeclaration {
     std::vector<std::string> parameters;
     std::optional<std::string> alias;
     bool hasParameterText = false;
+    // Empty for untyped declarations, otherwise parallel to parameters.
+    std::vector<std::string> parameterTypes;
 };
+
+using ModuleParameterParser = void (*)(std::string_view source, std::string_view layout,
+                                       bool allowVariadicParameters, ModuleDeclaration&);
 
 struct ModuleDeclarations {
     std::vector<ModuleDeclaration> modules;
@@ -43,6 +48,9 @@ struct ModuleDeclarations {
 // Begins just after 'module' and stops before metadata, a comment or the line delimiter.
 LPY_API ModuleDeclarations parseModuleDeclarations(std::string_view source, char delimiter = '\n',
                                                   bool allowVariadicParameters = false);
+ModuleDeclarations parseModuleDeclarations(std::string_view source, std::string_view layout,
+                                           char delimiter, bool allowVariadicParameters,
+                                           ModuleParameterParser parseParameters);
 
 struct ModuleMetadata {
     std::optional<std::string> scale;

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #include "core/parsing/lexical.h"
 #include "core/parsing/pattern.h"
+#include "cpp/lpy_parser.h"
 #include <cassert>
 
 namespace syntax = LPY(core::syntax);
@@ -29,6 +30,7 @@ int after = 3;
     assert(std::get<syntax::HostCodeNode>(nodes[0]).source.text(source).find("production:") != std::string_view::npos);
     const auto& branch = std::get<syntax::ModuleNode>(nodes[1]);
     assert(branch.declarations.front().name == "Branch");
+    assert(branch.declarations.front().parameterTypes.empty());
     assert(branch.metadata.scale == "helper()");
     assert(branch.source.line == 5);
     assert(std::get<syntax::HostCodeNode>(nodes[2]).source.text(source) == "int increment = 1;\n");
@@ -55,6 +57,25 @@ int after = 3;
         next = span.end;
     }
     assert(next == source.size());
+
+    const auto typed = LPY(cpp::LpyParsing)::parseDocument(
+        "module Segment(double length, Position pos, "
+        "std::vector<std::pair<int, double>> samples, const Position* origin), Tip = Segment\n");
+    const auto& declarations = std::get<syntax::ModuleNode>(typed.tree.nodes.front()).declarations;
+    assert((declarations[0].parameters == std::vector<std::string>{"length", "pos", "samples", "origin"}));
+    assert((declarations[0].parameterTypes == std::vector<std::string>{
+        "double", "Position", "std::vector<std::pair<int, double>>", "const Position*"}));
+    assert(declarations[1].alias == "Segment" && declarations[1].parameterTypes.empty());
+
+    for (const auto* invalid : {"module Segment(double length, width)\n",
+                                "module Segment(std::vector<int values)\n"}) {
+        try {
+            LPY(cpp::LpyParsing)::parseDocument(invalid);
+            assert(false);
+        } catch (const syntax::ParseError& error) {
+            assert(error.line == 1);
+        }
+    }
 
     const std::string mixed = R"lpy(value = makestring(A(x))
 if InLeftContext(A(left), captured) and InRightContext(B(right)):

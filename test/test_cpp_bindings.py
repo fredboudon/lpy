@@ -617,7 +617,10 @@ endlsystem
     lpy_model = tmp_path / "declarations.lpy"
     lcpp_model = tmp_path / "declarations.lcpp"
     lpy_model.write_text(source)
-    lcpp_model.write_text(source)
+    lcpp_source = source.replace("SharedGrowth(length, weight), SharedYield(total)",
+                                 "SharedGrowth(std::int64_t length, std::int64_t weight), "
+                                 "SharedYield(std::int64_t total)")
+    lcpp_model.write_text(lcpp_source)
     python_system = lpy.Lsystem(str(lpy_model))
     cpp_system = LsystemCpp(str(lcpp_model))
 
@@ -642,7 +645,8 @@ endlsystem
     assert classes[0] == classes[1]
 
     invalid_model = tmp_path / "invalid_declarations.lcpp"
-    invalid_model.write_text(source.replace("length, weight),", "weight, length),").replace(
+    invalid_model.write_text(lcpp_source.replace("std::int64_t length, std::int64_t weight),",
+                                                "std::int64_t weight, std::int64_t length),").replace(
         "length + weight", "undeclared_function(length, weight)"
     ))
     with pytest.raises(RuntimeError, match=r"C\+\+ compilation failed"):

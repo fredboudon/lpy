@@ -1,7 +1,7 @@
 constexpr double side_ratio = 0.72;
 constexpr double other_ratio = 0.61;
 
-module Shoot(length), Segment(length)
+module Shoot(double length), Segment(double length)
 
 Axiom: Shoot(5)
 derivation length: 5

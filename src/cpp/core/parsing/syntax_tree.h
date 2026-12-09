@@ -141,6 +141,7 @@ struct ParseOptions {
     HostSyntax host = HostSyntax::Braced;
     bool allowVariadicParameters = false;
     std::optional<std::size_t> initialisation;
+    ModuleParameterParser moduleParameterParser = nullptr;
 };
 
 struct SourceDocument {
@@ -178,6 +179,9 @@ public:
     CodeBody code(SourceSpan span, HostSyntax host, CodeScope scope) const;
 
 private:
+    ModuleNode moduleDeclaration(SourceSpan input, std::size_t argumentsBegin,
+                                 bool allowVariadicParameters, char delimiter,
+                                 ModuleParameterParser parseParameters) const;
     std::string_view source_;
     std::string_view layout_;
 };

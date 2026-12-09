@@ -203,8 +203,16 @@ std::optional<ContextQueryNode> contextQueryNode(std::string_view source, std::s
 ModuleNode Parser::moduleDeclaration(SourceSpan input, std::size_t argumentsBegin,
                                      bool allowVariadicParameters, char delimiter) const
 {
-    auto declarations = parseModuleDeclarations(layout_.substr(argumentsBegin, input.end - argumentsBegin),
-                                                 delimiter, allowVariadicParameters);
+    return moduleDeclaration(input, argumentsBegin, allowVariadicParameters, delimiter, nullptr);
+}
+
+ModuleNode Parser::moduleDeclaration(SourceSpan input, std::size_t argumentsBegin, bool allowVariadicParameters,
+                                     char delimiter, ModuleParameterParser parseParameters) const
+{
+    const auto length = input.end - argumentsBegin;
+    auto declarations = parseModuleDeclarations(source_.substr(argumentsBegin, length),
+                                                 layout_.substr(argumentsBegin, length), delimiter,
+                                                 allowVariadicParameters, parseParameters);
     const auto metadataStart = argumentsBegin + declarations.end;
     const auto remaining = input.end - metadataStart;
     auto parsed = parseModuleMetadata(source_.substr(metadataStart, remaining),
@@ -417,7 +425,8 @@ SyntaxTree Parser::parse(ParseOptions options) const
                 (visible.size() == token.length || isIndented(tail))) {
                 const auto& moduleParser = indented ? unmasked : main;
                 auto declaration = moduleParser.moduleDeclaration({start, indented ? limit : end, line},
-                                                                   start + token.length, options.allowVariadicParameters);
+                                                                   start + token.length, options.allowVariadicParameters,
+                                                                   '\n', options.moduleParameterParser);
                 if (indented) {
                     end = lineEnd(program, declaration.source.end);
                     next = end < limit ? end + 1 : end;

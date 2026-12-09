@@ -89,6 +89,70 @@ std::string cppLayout(Text source)
     return layout;
 }
 
+void readModuleParameter(Text source, Text layout, bool allowVariadic, syntax::ModuleDeclaration& module)
+{
+    const auto parameter = trim(layout);
+    const auto fail = [&] {
+        throw std::invalid_argument("Expected a C++ module parameter in the form 'type name', got '" +
+                                    std::string(trim(source)) + "'");
+    };
+    if (parameter.empty()) fail();
+
+    auto nameStart = parameter.size();
+    while (nameStart && syntax::isIdentifierPart(parameter[nameStart - 1])) --nameStart;
+    const auto name = parameter.substr(nameStart);
+    if (!syntax::isIdentifier(name)) fail();
+
+    static constexpr Text typeKeywords[] = {
+        "auto", "bool", "char", "char16_t", "char32_t", "const", "double", "float", "int", "long",
+        "short", "signed", "unsigned", "void", "volatile", "wchar_t"
+    };
+    if (std::find(std::begin(typeKeywords), std::end(typeKeywords), name) != std::end(typeKeywords)) fail();
+
+    const auto type = trim(parameter.substr(0, nameStart));
+    const bool variadic = allowVariadic && (type == "*" || type == "**");
+    const bool typed = !type.empty() && !variadic;
+    if (typed && type.back() == ':') fail();
+    const bool previousTyped = !module.parameterTypes.empty();
+    if (!module.parameters.empty() && typed != previousTyped)
+        throw std::invalid_argument("Use either typed or untyped parameters throughout a module declaration");
+    if (typed) {
+        const auto offset = static_cast<std::size_t>(type.data() - layout.data());
+        module.parameterTypes.emplace_back(source.substr(offset, type.size()));
+    }
+    module.parameters.emplace_back(variadic ? parameter : name);
+}
+
+void parseCppModuleParameters(Text source, Text layout, bool allowVariadic, syntax::ModuleDeclaration& module)
+{
+    if (trim(layout).empty()) return;
+    std::vector<char> closers;
+    std::size_t start = 0;
+    const auto addParameter = [&](std::size_t end) {
+        readModuleParameter(source.substr(start, end - start), layout.substr(start, end - start),
+                            allowVariadic, module);
+    };
+    for (std::size_t pos = 0; pos < layout.size(); ++pos) {
+        const auto ch = layout[pos];
+        if (!closers.empty() && ch == closers.back()) {
+            closers.pop_back();
+        } else if (ch == '(' || ch == '[' || ch == '{') {
+            closers.push_back(ch == '(' ? ')' : ch == '[' ? ']' : '}');
+        } else if (ch == '<' && (closers.empty() || closers.back() == '>')) {
+            closers.push_back('>');
+        } else if (ch == ')' || ch == ']' || ch == '}' || (ch == '>' && closers.empty())) {
+            throw std::invalid_argument("Unexpected closing delimiter in C++ module parameter type");
+        } else if (ch == '=' && closers.empty()) {
+            throw std::invalid_argument("Default values are not supported in C++ module declarations");
+        } else if (ch == ',' && closers.empty()) {
+            addParameter(pos);
+            start = pos + 1;
+        }
+    }
+    if (!closers.empty()) throw std::invalid_argument("Unclosed delimiter in C++ module parameter type");
+    addParameter(layout.size());
+}
+
 core::ModuleKind patternKind(Text name, const SourceModel& model);
 
 syntax::ModuleResolver cppModuleResolver(Text layout, const SourceModel& model,
@@ -478,7 +542,8 @@ SourceModel lowerModel(std::string_view source, std::string_view layout, const s
 core::syntax::SourceDocument cpp::LpyParsing::parseDocument(std::string source, bool allowVariadicParameters)
 {
     return core::syntax::parseDocument(std::move(source), detail::cppLayout,
-                                       {core::syntax::HostSyntax::Braced, allowVariadicParameters, {}});
+                                       {core::syntax::HostSyntax::Braced, allowVariadicParameters, {},
+                                        detail::parseCppModuleParameters});
 }
 
 core::syntax::SourceDocument cpp::LpyParsing::readDocument(const std::string& filename, bool allowVariadicParameters)

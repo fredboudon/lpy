@@ -161,6 +161,10 @@ The C++ derivation returns an ``AxialTreeCpp``.
 The Python tree type is exported as ``AxialTreePython`` and also available
 as ``AxialTree``. An ``AxialTreeCpp`` contains ``ParamModuleCpp`` modules,
 whose arguments can be booleans, integers, floats or strings.
+Declarations in ``.lcpp`` may specify a C++ type before each parameter name,
+as in ``module Shoot(double length), Segment(double length)``. LPy records
+these signatures in the parsed model. Rule arguments currently use the
+scalar types of the values produced by the model.
 L-Py preserves these types through the axiom, captures and the
 ``produce``, ``nproduce`` and ``makestring`` commands. For example,
 ``produce Segment(x)`` forwards a capture with its original type. Use

@@ -56,54 +56,73 @@ std::size_t skipHorizontalSpace(std::string_view source, std::size_t position, s
 
 ModuleDeclarations parseModuleDeclarations(std::string_view source, char delimiter, bool allowVariadicParameters)
 {
+    return parseModuleDeclarations(source, source, delimiter, allowVariadicParameters, nullptr);
+}
+
+namespace {
+
+void parseNamedParameters(std::string_view parameters, bool allowVariadicParameters, ModuleDeclaration& module)
+{
+    while (!parameters.empty()) {
+        const auto comma = parameters.find(',');
+        auto parameter = parameters.substr(0, comma);
+        const auto first = parameter.find_first_not_of(" \t\r\n");
+        if (first != std::string_view::npos) {
+            parameter = parameter.substr(first, parameter.find_last_not_of(" \t\r\n") - first + 1);
+            auto identifier = parameter;
+            if (allowVariadicParameters && identifier.front() == '*') {
+                identifier.remove_prefix(identifier.substr(0, 2) == "**" ? 2 : 1);
+                identifier = trim(identifier);
+            }
+            if (!isIdentifier(identifier))
+                throw std::invalid_argument("Invalid parameter name '" + std::string(parameter) + "'");
+            module.parameters.emplace_back(parameter);
+        }
+        if (comma == std::string_view::npos) break;
+        parameters.remove_prefix(comma + 1);
+    }
+}
+
+} // namespace
+
+ModuleDeclarations parseModuleDeclarations(std::string_view source, std::string_view layout,
+                                           char delimiter, bool allowVariadicParameters,
+                                           ModuleParameterParser parseParameters)
+{
     const auto atEnd = [&](std::size_t pos) {
-        return pos == source.size() || source[pos] == delimiter || source[pos] == '\n' ||
-               source[pos] == ':' || source[pos] == '#';
+        return pos == layout.size() || layout[pos] == delimiter || layout[pos] == '\n' ||
+               layout[pos] == ':' || layout[pos] == '#';
     };
     std::vector<ModuleDeclaration> modules;
     std::size_t pos = 0;
     while (true) {
-        pos = skipHorizontalSpace(source, pos, source.size());
+        pos = skipHorizontalSpace(layout, pos, layout.size());
         if (atEnd(pos)) break;
         if (!modules.empty()) {
-            if (source[pos] != ',') throw std::runtime_error("Expected ',' between module declarations");
-            pos = skipHorizontalSpace(source, pos + 1, source.size());
+            if (layout[pos] != ',') throw std::runtime_error("Expected ',' between module declarations");
+            pos = skipHorizontalSpace(layout, pos + 1, layout.size());
             if (atEnd(pos)) break;
         }
         const auto start = pos;
-        while (!atEnd(pos) && std::string_view(" ,\t\r=(").find(source[pos]) == std::string_view::npos) ++pos;
+        while (!atEnd(pos) && std::string_view(" ,\t\r=(").find(layout[pos]) == std::string_view::npos) ++pos;
         if (start == pos) throw std::runtime_error("Expected a module name");
-        ModuleDeclaration module{std::string(source.substr(start, pos - start)), {}, {}, false};
-        pos = skipHorizontalSpace(source, pos, source.size());
-        if (!atEnd(pos) && source[pos] == '=') {
-            const auto target = skipHorizontalSpace(source, pos + 1, source.size());
+        ModuleDeclaration module{std::string(layout.substr(start, pos - start)), {}, {}, false, {}};
+        pos = skipHorizontalSpace(layout, pos, layout.size());
+        if (!atEnd(pos) && layout[pos] == '=') {
+            const auto target = skipHorizontalSpace(layout, pos + 1, layout.size());
             pos = target;
-            while (pos < source.size() && isIdentifierPart(source[pos])) ++pos;
+            while (pos < layout.size() && isIdentifierPart(layout[pos])) ++pos;
             if (pos == target) throw std::runtime_error("Expected a module name after '='");
-            module.alias = source.substr(target, pos - target);
-        } else if (!atEnd(pos) && source[pos] == '(') {
-            const auto close = readModuleArguments(source, pos).close;
-            if (close == source.size()) throw std::runtime_error("Expected ')' after module parameters");
-            auto parameters = source.substr(pos + 1, close - pos - 1);
+            module.alias = layout.substr(target, pos - target);
+        } else if (!atEnd(pos) && layout[pos] == '(') {
+            const auto close = readModuleArguments(layout, pos).close;
+            if (close == layout.size()) throw std::runtime_error("Expected ')' after module parameters");
+            const auto length = close - pos - 1;
+            const auto parameters = layout.substr(pos + 1, length);
             module.hasParameterText = !parameters.empty();
-            while (!parameters.empty()) {
-                const auto comma = parameters.find(',');
-                auto parameter = parameters.substr(0, comma);
-                const auto first = parameter.find_first_not_of(" \t\r\n");
-                if (first != std::string_view::npos) {
-                    parameter = parameter.substr(first, parameter.find_last_not_of(" \t\r\n") - first + 1);
-                    auto identifier = parameter;
-                    if (allowVariadicParameters && identifier.front() == '*') {
-                        identifier.remove_prefix(identifier.substr(0, 2) == "**" ? 2 : 1);
-                        identifier = trim(identifier);
-                    }
-                    if (!isIdentifier(identifier))
-                        throw std::invalid_argument("Invalid parameter name '" + std::string(parameter) + "'");
-                    module.parameters.emplace_back(parameter);
-                }
-                if (comma == std::string_view::npos) break;
-                parameters.remove_prefix(comma + 1);
-            }
+            if (parseParameters)
+                parseParameters(source.substr(pos + 1, length), parameters, allowVariadicParameters, module);
+            else parseNamedParameters(parameters, allowVariadicParameters, module);
             pos = close + 1;
         }
         modules.push_back(std::move(module));

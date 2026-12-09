@@ -1,3 +1,5 @@
+module C(std::int64_t x), D(std::int64_t y)
+
 Axiom: A
 derivation length: 100
 production:
