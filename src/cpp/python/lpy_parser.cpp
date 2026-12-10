@@ -611,23 +611,36 @@ public:
         return scale ? extract<int>(context.evaluate(*scale))() : core::ModuleClass::DEFAULT_SCALE;
     }
 
-    core::ModuleClassPtr resolveBase(const std::string& name, std::size_t line)
+    core::ModuleClassPtr findBase(const std::string& name)
     {
-        auto base = core::ModuleClassTable::get().find(name);
-        if (!base) LsysError("Undefined base class '" + name + "'.", "", line);
-        return base;
+        return core::ModuleClassTable::get().find(name);
     }
 
-    void bindModule(const syntax::ModuleDeclaration& declaration, int scale, const core::ModuleClassList& bases)
+    void missingBase(const std::string& name, std::size_t line)
     {
-        core::ModuleClassPtr type;
-        if (declaration.alias) {
-            type = context.declareAlias(declaration.name, *declaration.alias);
-        } else {
-            type = context.declareModule(declaration.name, declaration.parameters);
-        }
-        if (scale != core::ModuleClass::DEFAULT_SCALE) { ModuleVTable::ensure(*type); type->setScale(scale); }
-        if (!bases.empty()) { ModuleVTable::ensure(*type); type->setBases(bases); }
+        LsysError("Undefined base class '" + name + "'.", "", line);
+    }
+
+    core::ModuleClassPtr declareAlias(const syntax::ModuleDeclaration& declaration)
+    {
+        return context.declareAlias(declaration.name, *declaration.alias);
+    }
+
+    core::ModuleClassPtr declareModule(const syntax::ModuleDeclaration& declaration)
+    {
+        return context.declareModule(declaration.name, declaration.parameters);
+    }
+
+    core::ModuleClassAttributes& attributesFor(const core::ModuleClassPtr& type)
+    {
+        ModuleVTable::ensure(*type);
+        return type->mutableAttributes();
+    }
+
+    void setModuleBases(const core::ModuleClassPtr& type, core::ModuleClassAttributes& attributes,
+                        const core::ModuleClassList& bases)
+    {
+        attributes.setBases(*type, bases);
     }
 
     void modulesAdded(const syntax::ModuleNode& module)

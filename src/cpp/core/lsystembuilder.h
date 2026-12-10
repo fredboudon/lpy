@@ -86,10 +86,20 @@ private:
     void apply(const syntax::ModuleNode& node, Backend& backend) {
         const auto scale = backend.evaluateScale(node);
         ModuleClassList bases;
-        for (const auto& name : node.metadata.bases)
-            bases.push_back(backend.resolveBase(name, node.source.line));
-        for (const auto& declaration : node.declarations)
-            backend.bindModule(declaration, scale, bases);
+        for (const auto& name : node.metadata.bases) {
+            auto base = backend.findBase(name);
+            if (!base) backend.missingBase(name, node.source.line);
+            bases.push_back(std::move(base));
+        }
+        for (const auto& declaration : node.declarations) {
+            const auto type = declaration.alias ? backend.declareAlias(declaration) : backend.declareModule(declaration);
+            const bool hasScale = scale != ModuleClass::DEFAULT_SCALE;
+            if (hasScale || !bases.empty()) {
+                auto& attributes = backend.attributesFor(type);
+                if (hasScale) attributes.scale = scale;
+                if (!bases.empty()) backend.setModuleBases(type, attributes, bases);
+            }
+        }
         backend.modulesAdded(node);
     }
 

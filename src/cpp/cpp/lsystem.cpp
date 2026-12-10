@@ -1520,23 +1520,47 @@ public:
             : core::ModuleClass::DEFAULT_SCALE;
     }
 
-    core::ModuleClassPtr resolveBase(const std::string& name, std::size_t)
+    core::ModuleClassPtr findBase(const std::string& name) { return bindings->findClass(name); }
+
+    [[noreturn]] void missingBase(const std::string& name, std::size_t)
     {
-        auto base = bindings->findClass(name);
-        if (!base) throw std::invalid_argument("Undefined base class '" + name + "'");
-        return base;
+        throw std::invalid_argument("Undefined base class '" + name + "'");
     }
 
-    void bindModule(const core::syntax::ModuleDeclaration& module, int scale, const core::ModuleClassList& bases)
+    core::ModuleClassPtr declareModule(const core::syntax::ModuleDeclaration& module)
     {
-        const auto type = resolveDeclaration(module);
-        auto& staged = metadata.try_emplace(type.get(), StagedMetadata{type, {}, {}}).first->second;
-        if (!module.alias) staged.parameters = module.parameters;
-        if (scale == core::ModuleClass::DEFAULT_SCALE && bases.empty()) return;
-        if (!staged.attributes) staged.attributes = std::make_shared<core::ModuleClassAttributes>();
-        if (scale != core::ModuleClass::DEFAULT_SCALE) staged.attributes->scale = scale;
-        if (bases.empty()) return;
+        const auto type = bindClass(module);
+        metadata.try_emplace(type.get(), StagedMetadata{type, {}, {}}).first->second.parameters = module.parameters;
+        return type;
+    }
 
+    core::ModuleClassPtr declareAlias(const core::syntax::ModuleDeclaration& module)
+    {
+        const auto type = bindings->findClass(*module.alias);
+        if (!type) throw std::invalid_argument("Undefined module '" + *module.alias + "' for alias '" +
+                                               module.name + "'");
+        if (module.name == *module.alias) return type;
+        context.validateScopedAliasName(module.name);
+        if (!bindings->declarations.emplace(module.name, type).second)
+            throw std::invalid_argument("Redeclaration of alias '" + module.name + "'");
+        aliases.emplace_back(module.name, type);
+        // Keep a target owned by the active context available after it is suspended.
+        const auto* active = core::LsysContext::activeContext();
+        if (active && active->isDeclared(type)) rememberClass(type);
+        return type;
+    }
+
+    core::ModuleClassAttributes& attributesFor(const core::ModuleClassPtr& type)
+    {
+        auto& staged = metadata.try_emplace(type.get(), StagedMetadata{type, {}, {}}).first->second;
+        if (!staged.attributes) staged.attributes = std::make_shared<core::ModuleClassAttributes>();
+        return *staged.attributes;
+    }
+
+    void setModuleBases(const core::ModuleClassPtr& type, core::ModuleClassAttributes& attributes,
+                        const core::ModuleClassList& bases)
+    {
+        auto& staged = metadata.at(type.get());
         const auto attributesOf = [&](const core::ModuleClass& type) -> const core::ModuleClassAttributes* {
             const auto entry = metadata.find(&type);
             return entry == metadata.end() ? nullptr : entry->second.attributes.get();
@@ -1547,7 +1571,7 @@ public:
                                                                      : type.getParameterNames();
         };
         if (!staged.parameters) staged.parameters = type->getParameterNames();
-        staged.attributes->setBases(*type, bases, *staged.parameters, attributesOf, parametersOf);
+        attributes.setBases(*type, bases, *staged.parameters, attributesOf, parametersOf);
     }
 
     void modulesAdded(const core::syntax::ModuleNode&) {}
@@ -1683,22 +1707,8 @@ private:
             declarations.push_back(type);
     }
 
-    core::ModuleClassPtr resolveDeclaration(const core::syntax::ModuleDeclaration& module)
+    core::ModuleClassPtr bindClass(const core::syntax::ModuleDeclaration& module)
     {
-        if (module.alias) {
-            const auto type = bindings->findClass(*module.alias);
-            if (!type) throw std::invalid_argument("Undefined module '" + *module.alias + "' for alias '" +
-                                                   module.name + "'");
-            if (module.name == *module.alias) return type;
-            context.validateScopedAliasName(module.name);
-            if (!bindings->declarations.emplace(module.name, type).second)
-                throw std::invalid_argument("Redeclaration of alias '" + module.name + "'");
-            aliases.emplace_back(module.name, type);
-            // Keep a target owned by the active context available after it is suspended.
-            const auto* active = core::LsysContext::activeContext();
-            if (active && active->isDeclared(type)) rememberClass(type);
-            return type;
-        }
         if (std::any_of(aliases.begin(), aliases.end(), [&](const auto& alias) {
                 return alias.first == module.name;
             }))

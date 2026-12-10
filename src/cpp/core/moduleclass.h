@@ -177,6 +177,7 @@ public:
 
     int getScale() const;
     void setScale(int scale);
+    ModuleClassAttributes& mutableAttributes();
     ModuleClassList getBases() const;
     void setBases(ModuleClassList bases);
     bool hasBaseClasses() const;
@@ -221,7 +222,6 @@ private:
         : name(std::move(name)), id_(id), kind_(kind), registry_(std::move(registry)) {
         IncTracker(ModuleClass)
     }
-    ModuleClassAttributes& mutableAttributes();
     const ModuleClassAttributes* attributes() const {
         return contextAttributes_ ? contextAttributes_.get() : nativeAttributes_.get();
     }
