@@ -249,18 +249,23 @@ public:
     }
 
     // fromIndex is relative to the declared names, after any unnamed arguments.
-    template<class List, class Visitor>
-    void forEachNamedParameter(Visitor&& visit, std::size_t fromIndex = 0) const {
+    template<class Visitor>
+    void forEachNamedPosition(Visitor&& visit, std::size_t fromIndex = 0) const {
         const auto first = firstNamedParameter();
-        const auto& args = readArguments<List>();
         const auto fields = fieldNames();
         if (fields.names) {
-            for (auto i = fromIndex; i < fields.count; ++i) visit(std::string(fields.names[i]), args.at(first + i));
+            for (auto i = fromIndex; i < fields.count; ++i) visit(std::string(fields.names[i]), first + i);
             return;
         }
         for (const auto& [name, position] : getClass()->getParameterNameDict()) {
-            if (position >= fromIndex) visit(name, args.at(first + position));
+            if (position >= fromIndex) visit(name, first + position);
         }
+    }
+
+    template<class List, class Visitor>
+    void forEachNamedParameter(Visitor&& visit, std::size_t fromIndex = 0) const {
+        const auto& args = readArguments<List>();
+        forEachNamedPosition([&](const std::string& name, std::size_t i) { visit(name, args.at(i)); }, fromIndex);
     }
 
     template<class List>

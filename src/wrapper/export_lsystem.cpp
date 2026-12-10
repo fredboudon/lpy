@@ -160,14 +160,12 @@ void export_Lsystem(){
 	.def("turtle_interpretation", (void(Lsystem::*)(core::AxialTree&))&Lsystem::turtle_interpretation,"Apply interpretation with execContext().turtle.")
 	.def("turtle_interpretation", (void(Lsystem::*)(core::AxialTree& , PGL::Turtle&))&Lsystem::turtle_interpretation,"Apply interpretation with given turtle.")
 	.def("sceneInterpretation", +[](Lsystem& system, core::AxialTree& tree) {
-        if (!system.hasActiveInterpretationRules()) return system.sceneInterpretation(tree);
-        return withTreeArguments<ParamModule>(tree, [&](auto& input) { return system.sceneInterpretation(input); });
+        return system.sceneInterpretation(tree);
     },"Apply interpretation with execContext().turtle and return resulting scene.")
 	.def("stepInterpretation", &Lsystem::stepInterpretation,"Apply interpretation step by step and display construction of the scene.")
 	.def("plot", (void(Lsystem::*)(core::AxialTree&,bool))&Lsystem::plot,(bp::arg("lstring"),bp::arg("checkLastComputedScene")=false),"Apply interpretation with execContext().turtle and plot the resulting scene. If checkLastComputedScene, check whether during last iteration a scene was computed. If yes reuse it.")
 	.def("interpret", +[](Lsystem& system, core::AxialTree& tree) {
-        if (!system.hasActiveInterpretationRules()) return system.interpret(tree);
-        return withTreeArguments<ParamModule>(tree, [&](auto& input) { return system.interpret(input); });
+        return system.interpret(tree);
     },"Apply interpretation rule and gives the resulting string.")
 	.def("productionRule", py_productionRule, return_internal_reference<>(), (bp::arg("ruleid")=0,bp::arg("group")=0))
 	.def("decompositionRule", py_decompositionRule, return_internal_reference<>(), (bp::arg("ruleid")=0,bp::arg("group")=0))

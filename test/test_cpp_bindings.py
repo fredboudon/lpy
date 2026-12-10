@@ -2311,3 +2311,44 @@ def test_direct_turtle_queries_update_borrowed_fields():
     lpy.turtle_interpretation(tree, PglTurtle())
     assert native_position.args == pytest.approx([0, 0, 2])
     assert python_position.args == pytest.approx([0, 0, 5])
+
+
+def test_interpretation_rules_read_mixed_fields_on_demand():
+    from openalea.plantgl.all import BoundingBox, Vector3
+
+    python, native = lpy.Lsystem(), LsystemCpp()
+    python.setCode("Axiom: F(1)\ninterpretation:\n$MoveTo(m) --> $m\nF(x) --> F(x+1)\n")
+    native.setCode("""\
+struct Point { double z; };
+std::array<double,3> lpy_turtle_coordinates(const Point& p) { return {0, 0, p.z}; }
+module MoveTo(Point p)
+Axiom: MoveTo(Point{5})
+interpretation:
+$MoveTo(m) --> $m
+F(x) --> F(x+1)
+""")
+    tree = AxialTree([native.axiom[0], python.makeModule("F", 2),
+                      python.makeModule("MoveTo", Vector3(0, 0, 11)), native.makeModule("F", 3)])
+    for system in (python, native):
+        scene = system.sceneInterpretation(tree)
+        assert [shape.id for shape in scene] == [1, 3]
+        assert [BoundingBox(shape.geometry).upperRightCorner.z for shape in scene] == pytest.approx([8, 15])
+        result = system.interpret(tree)
+        assert [result[i][0] for i in (1, 3)] == [3, 4]
+    assert [tree[i][0] for i in (1, 3)] == [2, 3]
+
+
+def test_mixed_interpretation_context_and_variadic_captures():
+    python, native = lpy.Lsystem(), LsystemCpp()
+    python.setCode("Axiom: A\ninterpretation:\nA(*args) > B(x) --> F(sum(args)+x)\n")
+    native.setCode("""\
+Axiom: A
+interpretation:
+A(*args) > ?I(cursor) B(x):
+    produce F(double(args[0])+double(args[1])+double(cursor.current().args[0]))
+""")
+    for system, other in ((python, native), (native, python)):
+        tree = AxialTree([other.makeModule("A", 3, 5), other.makeModule("B", 7)])
+        assert system.interpret(tree)[0].args == [15]
+    with pytest.raises(TypeError):
+        native.interpret(AxialTree([python.makeModule("A", object(), 5), python.makeModule("B", 7)]))

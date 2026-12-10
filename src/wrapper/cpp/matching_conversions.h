@@ -11,7 +11,7 @@ namespace lpy::cpp::wrapper {
 struct MatchValueConverter {
     bp::object operator()(std::monostate) const { return bp::object(); }
     bp::object operator()(const LPY(cpp::PatternValue)& value) const { return python_value(value); }
-    bp::object operator()(const LPY(cpp::ParamModule)& value) const { return bp::object(value); }
+    bp::object operator()(const LPY(cpp::ParamModule)& value) const { return bp::object(static_cast<const core::ParamModule&>(value)); }
     bp::object operator()(const LPY(cpp::IteratorCapture)& value) const { return bp::object(value); }
     bp::object operator()(const LPY(cpp::MatchValue)::List& values) const {
         bp::list result;

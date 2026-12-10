@@ -69,7 +69,7 @@ public:
         const bool sameClass = inheritance_ ? module.isinstance(pattern.getClass()) : module.sameName(pattern);
         if (method == eMSimple) {
             if (!sameClass || module.size() != pattern.size()) return false;
-            Backend::append_modargs(captures, Backend::arguments(module));
+            for (std::size_t i = 0; i < module.size(); ++i) Backend::append_arg_ref(captures, Backend::argument_at(module, i));
             return true;
         }
 

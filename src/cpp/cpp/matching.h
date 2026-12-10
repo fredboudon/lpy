@@ -35,6 +35,12 @@ struct NativeMatching : core::ModuleArgumentReader<ParamModule::ParameterList> {
     using Filter = const ModuleFilter*;
     using Arguments = MatchArguments;
 
+    static LPY_API PatternValue foreignField(const Module&, std::size_t);
+    static PatternValue argument_at(const Module& module, std::size_t index) {
+        if (module.hasArgumentLayout<ParameterList>()) return arguments(module).at(index);
+        return foreignField(module, index);
+    }
+
     static bool is_args(const PatternArgument& argument) {
         const auto* capture = argument.getCapture();
         return capture && capture->isArgs();
@@ -69,7 +75,7 @@ struct NativeMatching : core::ModuleArgumentReader<ParamModule::ParameterList> {
         MatchValue::List values;
         values.reserve(module.size() + std::size_t(includeName));
         if (includeName) values.push_back(name_value(module));
-        append_modargs(values, arguments(module));
+        for (std::size_t i = 0; i < module.size(); ++i) append_arg_ref(values, argument_at(module, i));
         return {std::move(values)};
     }
     static MatchValue positional_values(const Module& module, std::size_t first, std::size_t last) {
@@ -81,8 +87,8 @@ struct NativeMatching : core::ModuleArgumentReader<ParamModule::ParameterList> {
     static MatchValue keyword_values(const Module& module, std::size_t from, bool includeName) {
         MatchValue::Keywords values;
         if (includeName) values.emplace("name", name_value(module));
-        module.forEachNamedParameter<ParameterList>([&](const std::string& name, const PatternValue& value) {
-            values.insert_or_assign(name, MatchValue{value});
+        module.forEachNamedPosition([&](const std::string& name, std::size_t i) {
+            values.insert_or_assign(name, MatchValue{argument_at(module, i)});
         }, from);
         return {std::move(values)};
     }

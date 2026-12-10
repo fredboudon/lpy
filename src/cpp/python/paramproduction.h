@@ -136,7 +136,7 @@ public:
 					else res[itArg->moduleid].editArguments<ParamModule::ParameterList>().at(itArg->argid) = args[i];
 				}
 			}
-			else res.setAt(itArg->moduleid,bp::extract<ParamModule>(args[i])());
+			else res.setAt(itArg->moduleid,bp::extract<const core::ParamModule&>(args[i])());
 		return res;
 	}
 

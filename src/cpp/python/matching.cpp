@@ -28,6 +28,8 @@
  # ---------------------------------------------------------------------------
  */
 
+#include "nativevalues.h"
+#include "../cpp/matching.h"
 #include "matching.h"
 #include "../core/matching.h"
 #include "argcollector_core.h"
@@ -45,6 +47,14 @@ struct PythonMatching : ArgsCollector, core::ModuleArgumentReader<ParamModule::P
     using Filter = core::ConsiderFilterPtr;
     using Arguments = ArgList;
 
+    // A foreign field can produce a temporary Python object. Captures own it.
+    static void append_arg_ref(Arguments& captures, const bp::object& value) { append_arg(captures, value); }
+
+    static bp::object argument_at(const Module& module, std::size_t index) {
+        if (module.hasArgumentLayout<ParameterList>()) return arguments(module).at(index);
+        return interop::python_field(module, index);
+    }
+
     static bool is_args(const LsysVar& variable) { return variable.isArgs(); }
     static bool is_kwargs(const LsysVar& variable) { return variable.isKwds(); }
     static bool ignores_value(const LsysVar& variable) { return !variable.isNamed() && !variable.hasCondition(); }
@@ -61,21 +71,20 @@ struct PythonMatching : ArgsCollector, core::ModuleArgumentReader<ParamModule::P
         if (!includeName && !constraints) return positional_values(module, 0, module.size());
         ArgList packed;
         if (includeName) append_arg(packed, name_value(module));
-        append_modargs(packed, arguments(module));
+        for (std::size_t i = 0; i < module.size(); ++i) append_arg_ref(packed, argument_at(module, i));
         return toPyList(packed);
     }
     static bp::list positional_values(const Module& module, std::size_t first, std::size_t last) {
         bp::list result;
-        const auto& values = arguments(module);
-        for (auto index = first; index < last; ++index) result.append(values.at(index));
+        for (auto index = first; index < last; ++index) result.append(argument_at(module, index));
         return result;
     }
 
     static bp::dict keyword_values(const Module& module, std::size_t from, bool includeName) {
         bp::dict arguments;
         if (includeName) arguments["name"] = name_value(module);
-        module.forEachNamedParameter<ParameterList>([&](const std::string& name, const bp::object& value) {
-            arguments[name] = value;
+        module.forEachNamedPosition([&](const std::string& name, std::size_t i) {
+            arguments[name] = argument_at(module, i);
         }, from);
         return arguments;
     }
@@ -359,3 +368,7 @@ bool MatchingImplementation::mltree_right_match(
 }
 
 } // namespace lpy::python
+
+lpy::cpp::PatternValue lpy::cpp::detail::NativeMatching::foreignField(const Module& module, std::size_t index) {
+    return python::interop::pattern_value(module.readArguments<python::ParamModule::ParameterList>().at(index));
+}

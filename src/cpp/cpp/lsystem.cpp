@@ -1045,7 +1045,7 @@ void emitModule(void* output, const char* name, std::size_t length,
         ParamModule module(original && spelling == original->name() ? original->getClass()
                                                                     : production.modulesByName.getClass(spelling));
         const bool updateRecord = original && values && count == original->size() &&
-                                  original->readArguments<NativeArguments>().typed();
+                                  original->hasArgumentLayout<NativeArguments>() && original->readArguments<NativeArguments>().typed();
         if (original && ((!values && !record) || updateRecord)) {
             module = ParamModule(*original);
             if (spelling != original->name())
@@ -1077,7 +1077,7 @@ void emitModule(void* output, const char* name, std::size_t length,
                 module.append(readScalar(view));
             }
         }
-        module.ensureArgumentLayout<NativeArguments>();
+        if (!original || values || record) module.ensureArgumentLayout<NativeArguments>();
         production.modules.push_back(std::move(module));
     } catch (...) {
         production.error = std::current_exception();
@@ -1129,7 +1129,7 @@ CaptureView moduleCaptureView(const core::ParamModule& module)
     view.copyPayload = copyCapturePayload<core::ParamModule>;
     view.deletePayload = deleteCapturePayload<core::ParamModule>;
     view.argumentAt = [](const void* payload, std::size_t index, void* output, void (*receive)(void*, ScalarView)) {
-        const auto field = static_cast<const core::ParamModule*>(payload)->readArguments<NativeArguments>().at(index);
+        const auto field = detail::NativeMatching::argument_at(*static_cast<const core::ParamModule*>(payload), index);
         receive(output, viewScalar(field));
     };
     return view;

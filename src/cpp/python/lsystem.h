@@ -106,9 +106,6 @@ public:
   inline void turtle_interpretation( core::AxialTree& workstring)
   { turtle_interpretation(workstring,__context.envturtle); }
   void turtle_interpretation( core::AxialTree& workstring, PGL::Turtle& t );
-  bool hasActiveInterpretationRules() const {
-    return !selectRules(eInterpretation, __currentGroup, eForward).empty();
-  }
   PGL(ScenePtr) sceneInterpretation( core::AxialTree& workstring );
 
   core::AxialTree interpret(core::AxialTree& workstring);
