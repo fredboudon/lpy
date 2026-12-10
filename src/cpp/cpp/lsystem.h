@@ -56,7 +56,7 @@ public:
         if (result.empty() || empty()) return result;
         core::ContextMaintainer<LsysContext> scope(&context_);
         context_.enableEarlyReturn(false);
-        deriveSteps(result, iterations, context_.return_if_no_matching, false,
+        deriveSteps(context_, result, iterations, context_.return_if_no_matching, false,
                     [this](core::AxialTree&, std::size_t index) {
                         context_.setIterationNb(index + 1);
                         return IterationControl{getDirection(), getGroup()};
@@ -103,26 +103,7 @@ private:
     class SourceBuilder;
     void loadDocument(const core::syntax::SourceDocument& document, const std::string& filename);
 
-    core::AxialTree stepProduction(core::AxialTree& source, const RuleMap& rules, bool, bool& matched,
-                                eDirection direction) override {
-        if (auto debugger = debugger_) {
-            const auto execute = [&](const LsysRule& rule, core::AxialTree& output, const Arguments& captures,
-                                     Iterator first, Iterator last, std::size_t* length, eDirection dir) {
-                try {
-                    return rule.applyTo(output, captures, length, dir) ? RuleAttempt::Applied : RuleAttempt::Declined;
-                } catch (...) {
-                    if (!debugger->error_match(first, last, output, &rule, captures)) throw;
-                    return RuleAttempt::IgnoredError;
-                }
-            };
-            auto result = debugRewrite(source, rules, direction, *debugger, execute);
-            matched = result.matched;
-            return std::move(result.output);
-        }
-        auto result = rewriteRange(source, rules, 0, source.size(), direction, true, context_.brackectMappingOptimLevel());
-        matched = result.matched;
-        return std::move(result.output);
-    }
+    std::shared_ptr<Debugger> productionDebugger() const override { return debugger_; }
 
     mutable LsysContext context_;
     std::shared_ptr<Debugger> debugger_;

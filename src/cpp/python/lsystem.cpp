@@ -448,47 +448,32 @@ pgl_hash_map_string<std::string> Lsystem::get_rule_fonction_table() const
 RulePtrMap Lsystem::__getRules(eRuleType type, size_t group, eDirection direction, bool* hasQuery)
 { return selectRules(type, group, direction, hasQuery); }
 
-core::AxialTree Lsystem::stepProduction(core::AxialTree& source, const RulePtrMap& rules, bool query, bool& matched,
-                                  eDirection direction)
+void Lsystem::setDebugger(DebuggerPtr debugger, boost::python::object owner)
 {
-    if (auto debugger = getDebugger()) {
-        const auto owner = debuggerOwner_;
-        return __debugStep(source, rules, query, matched, direction, *debugger);
+    if (!debugger) {
+        __debugger.reset();
+        return;
     }
-    return __step(source, rules, query, matched, direction);
+    // A step can outlive registration if a callback detaches the debugger.
+    auto lifetime = std::make_shared<std::pair<DebuggerPtr, boost::python::object>>(debugger, std::move(owner));
+    __debugger = {lifetime, &*debugger};
 }
 
-core::AxialTree Lsystem::__debugStep(core::AxialTree& source, const RulePtrMap& rules, bool query, bool& matched,
-                              eDirection direction, Debugger& debugger)
+void Lsystem::prepareProductionQueries(core::AxialTree& source)
 {
-    ContextMaintainer context(&__context);
-    matched = false;
-    if (source.empty()) return source;
-    if (query) __turtle_interpretation(source, __context.envturtle);
-    const auto execute = [&](const LsysRule& rule, core::AxialTree& destination, const ArgList& arguments,
-                             core::AxialTree::const_iterator first, core::AxialTree::const_iterator last,
-                             size_t* length, eDirection dir) {
-        try {
-            return rule.applyTo(destination, arguments, length, dir) ? RuleAttempt::Applied : RuleAttempt::Declined;
-        } catch (const error_already_set&) {
-            if (!debugger.error_match(first, last, destination, &rule, arguments)) throw;
-            PyErr_Clear();
-            return dir == eForward ? RuleAttempt::IgnoredError : RuleAttempt::Declined;
-        }
-    };
-    auto result = debugRewrite(source, rules, direction, debugger, execute);
-    matched = result.matched;
-    return std::move(result.output);
+    __turtle_interpretation(source, __context.envturtle);
 }
 
-core::AxialTree Lsystem::__step(core::AxialTree& source, const RulePtrMap& rules, bool query, bool& matched, eDirection direction)
+Lsystem::RuleAttempt Lsystem::recoverProductionError(Base::Debugger& debugger, Iterator first, Iterator last,
+        core::AxialTree& output, const LsysRule& rule, const ArgList& captures, eDirection direction)
 {
-    if (__context.multicoreProcessing()) return __parallelStep(source, rules, query, matched, direction);
-    ContextMaintainer context(&__context);
-    if (query && !source.empty()) __turtle_interpretation(source, __context.envturtle);
-    auto result = rewriteRange(source, rules, 0, source.size(), direction, true, __context.brackectMappingOptimLevel());
-    matched = result.matched;
-    return std::move(result.output);
+    try {
+        throw;
+    } catch (const error_already_set&) {
+        if (!debugger.error_match(first, last, output, &rule, captures)) throw;
+        PyErr_Clear();
+        return direction == eForward ? RuleAttempt::IgnoredError : RuleAttempt::Declined;
+    }
 }
 
 namespace {
@@ -513,13 +498,10 @@ core::AxialTree Lsystem::partial_derivation(core::AxialTree& source, size_t begi
     return partialRewrite(source, begin, length, {getDirection(), __context.getGroup()});
 }
 
-core::AxialTree Lsystem::__parallelStep(core::AxialTree& source, const RulePtrMap& rules, bool query,
-                                  bool& matched, eDirection direction)
+Lsystem::RewriteResult Lsystem::parallelProduction(core::AxialTree& source, const RulePtrMap& rules,
+                                                   eDirection direction)
 {
-    ContextMaintainer context(&__context);
-    matched = false;
-    if (source.empty()) return source;
-    if (query) __turtle_interpretation(source, __context.envturtle);
+    if (source.empty()) return {};
 
     const auto workers = static_cast<size_t>(std::max(1, QThreadPool::globalInstance()->maxThreadCount() - 1));
     const auto chunk = 1 + (source.size() - 1) / workers;
@@ -529,9 +511,7 @@ core::AxialTree Lsystem::__parallelStep(core::AxialTree& source, const RulePtrMa
         boost::bind(partialStep, boost::placeholders::_1, chunk, source, rules, direction),
         assemble, QtConcurrent::OrderedReduce | QtConcurrent::SequentialReduce);
     future.waitForFinished();
-    auto result = future.result();
-    matched = result.matched;
-    return std::move(result.output);
+    return future.result();
 }
 
 core::AxialTree Lsystem::__stepWithMatching(core::AxialTree& source, const RulePtrMap& rules, bool query, core::StringMatching& matching)
@@ -687,7 +667,7 @@ Lsystem::__derive( size_t starting_iter ,
           if (index + 1 < nb_iter && __context.isSelectionRequested()) __plot(source, true);
           return true;
       };
-      const auto completed = deriveSteps(workstring, nb_iter, __context.return_if_no_matching, previouslyinterpreted,
+      const auto completed = deriveSteps(__context, workstring, nb_iter, __context.return_if_no_matching, previouslyinterpreted,
                                          before, after);
       if (starting_iter + completed == derivationLength_ && __context.hasEndFunction())
           __lastcomputedscene = __apply_post_process(workstring, false);

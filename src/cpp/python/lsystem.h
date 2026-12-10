@@ -211,12 +211,9 @@ public:
    };
    typedef RCPtr<Debugger> DebuggerPtr;
 
-   void setDebugger(DebuggerPtr debugger, boost::python::object owner = {}) {
-       __debugger = debugger;
-       debuggerOwner_ = std::move(owner);
-   }
-   inline DebuggerPtr getDebugger() const { return __debugger; }
-   inline bool hasDebugger() const { return is_valid_ptr(__debugger); }
+   void setDebugger(DebuggerPtr debugger, boost::python::object owner = {});
+   inline DebuggerPtr getDebugger() const { return DebuggerPtr(__debugger.get()); }
+   inline bool hasDebugger() const { return bool(__debugger); }
    void clearDebugger() { setDebugger(DebuggerPtr()); }
 
    pgl_hash_map_string<std::string> get_rule_fonction_table() const;
@@ -244,19 +241,6 @@ protected:
                       bool previouslyinterpreted = false);
 
  core::AxialTree __decompose( const core::AxialTree& workstring );
-
- core::AxialTree __step(core::AxialTree& workingstring,
-                   const RulePtrMap& ruleset,
-                   bool query,bool& matching,
-                   eDirection direction);
-
- core::AxialTree __parallelStep(core::AxialTree& workingstring,
-                   const RulePtrMap& ruleset,
-                   bool query,bool& matching,
-                   eDirection direction);
-
- core::AxialTree __debugStep(core::AxialTree& workingstring, const RulePtrMap& ruleset,
-					bool query, bool& matching, eDirection direction, Debugger& debugger);
 
  core::AxialTree __stepWithMatching(core::AxialTree& workingstring,
 				              const RulePtrMap& ruleset,
@@ -287,10 +271,13 @@ protected:
   RuleGroup& __group(size_t group) ;
   const RuleGroup& __group(size_t group) const;
 
-  DebuggerPtr __debugger;
-  boost::python::object debuggerOwner_;
-  core::AxialTree stepProduction(core::AxialTree& source, const RulePtrMap& production, bool query, bool& matched,
-                          eDirection direction) override;
+  std::shared_ptr<Debugger> __debugger;
+  std::shared_ptr<Base::Debugger> productionDebugger() const override { return __debugger; }
+  void prepareProductionQueries(core::AxialTree& source) override;
+  bool parallelProductionEnabled() const override { return __context.multicoreProcessing(); }
+  RewriteResult parallelProduction(core::AxialTree& source, const RulePtrMap& rules, eDirection direction) override;
+  RuleAttempt recoverProductionError(Base::Debugger& debugger, Iterator first, Iterator last, core::AxialTree& output,
+                                     const LsysRule& rule, const ArgList& captures, eDirection direction) override;
 
 private:
     class SourceBuilder;

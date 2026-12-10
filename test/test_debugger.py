@@ -56,8 +56,12 @@ def test_debugger_backward():
 @pytest.mark.parametrize("ignore_error", [False, True])
 def test_derivation_debugger_can_propagate_or_skip_a_failed_body(direction, ignore_error):
     errors = []
+    partial_matches = []
 
     class ErrorDebugger(LpyDebugger):
+        def partial_match(self, begin, end, destination, rule, args):
+            partial_matches.append((begin, end))
+
         def error_match(self, begin, end, destination, rule, args, trace):
             errors.append((begin, end, trace[1].args))
             return ignore_error
@@ -71,6 +75,7 @@ def test_derivation_debugger_can_propagate_or_skip_a_failed_body(direction, igno
         with pytest.raises(RuntimeError, match="failed body"):
             system.derive(1)
     assert errors == [(0, 1, ("failed body",))]
+    assert partial_matches == ([(0, 1)] if ignore_error and direction == "backward" else [])
 
 
 def test_sequence_breakpoint_can_be_set_before_derivation():
@@ -91,6 +96,24 @@ def test_sequence_breakpoint_can_be_set_before_derivation():
     assert matched == [(1, 2)]
     debugger.removeLstringBreakPointAt(1)
     assert not debugger.hasLstringBreakPointAt(1)
+
+
+def test_detaching_debugger_in_begin_finishes_current_step():
+    events = []
+    system = Lsystem()
+    system.set("Axiom: A\nproduction:\nA --> B\nB --> C\n")
+
+    class DetachingDebugger(LpyDebugger):
+        def begin(self, source, direction):
+            events.append(str(source))
+            system.clearDebugger()
+
+        def end(self, result):
+            events.append(str(result))
+
+    system.setDebugger(DetachingDebugger())
+    assert str(system.derive(2)) == "C"
+    assert events == ["A", "B"]
 
 
 if __name__ == '__main__':

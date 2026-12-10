@@ -5,6 +5,8 @@
 #include "rulemap.h"
 #include "axialtree_manip.h"
 #include "debugger.h"
+#include "lsyscontext.h"
+#include <memory>
 
 namespace lpy::core {
 
@@ -165,8 +167,12 @@ protected:
         std::size_t group;
     };
 
-    virtual String stepProduction(String& source, const RuleMap& production, bool query, bool& matched,
-                                  eDirection direction) = 0;
+    virtual std::shared_ptr<Debugger> productionDebugger() const = 0;
+    virtual void prepareProductionQueries(String&) {}
+    virtual bool parallelProductionEnabled() const { return false; }
+    virtual RewriteResult parallelProduction(String&, const RuleMap&, eDirection) {
+        throw std::logic_error("Parallel production is unavailable");
+    }
 
     void clearDerivation() {
         axiom_.clear();
@@ -360,8 +366,37 @@ protected:
         return decomposeString(result.output, state.group);
     }
 
-    template<class Before, class After>
-    std::size_t deriveSteps(String& source, std::size_t count, bool stopOnNoMatch, bool previouslyInterpreted,
+    // Called with the rule exception active.
+    virtual RuleAttempt recoverProductionError(Debugger& debugger, Iterator first, Iterator last,
+            String& output, const Rule& rule, const Arguments& captures, eDirection) {
+        if (!debugger.error_match(first, last, output, &rule, captures)) throw;
+        return RuleAttempt::IgnoredError;
+    }
+
+    template<class Context>
+    RewriteResult stepProduction(Context& context, String& source, const RuleMap& rules,
+                                 bool query, eDirection direction) {
+        ContextMaintainer<Context> scope(&context);
+        auto debugger = productionDebugger();
+        const bool parallel = !debugger && parallelProductionEnabled();
+        if (query && !source.empty()) prepareProductionQueries(source);
+        if (debugger) {
+            const auto execute = [&](const Rule& rule, String& output, const Arguments& captures,
+                                     Iterator first, Iterator last, std::size_t* length, eDirection dir) {
+                try {
+                    return rule.applyTo(output, captures, length, dir) ? RuleAttempt::Applied : RuleAttempt::Declined;
+                } catch (...) {
+                    return recoverProductionError(*debugger, first, last, output, rule, captures, dir);
+                }
+            };
+            return debugRewrite(source, rules, direction, *debugger, execute);
+        }
+        if (parallel) return parallelProduction(source, rules, direction);
+        return rewriteRange(source, rules, 0, source.size(), direction, true, context.brackectMappingOptimLevel());
+    }
+
+    template<class Context, class Before, class After>
+    std::size_t deriveSteps(Context& context, String& source, std::size_t count, bool stopOnNoMatch, bool previouslyInterpreted,
                             Before before, After after) {
         bool matched = true;
         bool productionQueries = false;
@@ -385,8 +420,10 @@ protected:
                 inheritance = inherit;
             }
             if (!production.empty()) {
-                source = stepProduction(source, production, productionQueries && !previouslyInterpreted,
-                                        matched, state.direction);
+                auto result = stepProduction(context, source, production, productionQueries && !previouslyInterpreted,
+                                             state.direction);
+                source = std::move(result.output);
+                matched = result.matched;
                 previouslyInterpreted = false;
             }
             if (!decomposition.empty()) {
