@@ -6,6 +6,7 @@
 #include <memory>
 #include <stdexcept>
 #include <string>
+#include <typeinfo>
 #include <utility>
 #include <vector>
 
@@ -75,35 +76,61 @@ private:
     ModuleClassPtr type_;
 };
 
-template<class Parameter>
-class AbstractParamModule : public Module {
+class ParamModule : public Module {
+    struct ArgumentBlock;
+    struct ArgumentLayout {
+        const std::type_info& type;
+        std::size_t (*size)(const ArgumentBlock&) noexcept;
+        std::shared_ptr<ArgumentBlock> (*clone)(const ArgumentBlock&);
+        void (*erase)(ArgumentBlock&, std::size_t, std::size_t);
+        bool (*equal)(const ArgumentBlock&, const ArgumentBlock&);
+    };
+
+    struct ArgumentBlock {
+        explicit ArgumentBlock(const ArgumentLayout& layout) : layout(layout) {}
+        const ArgumentLayout& layout;
+    };
+
+    template<class List>
+    struct Arguments : ArgumentBlock {
+        Arguments() : ArgumentBlock(layout) {}
+        List values;
+
+        static inline const ArgumentLayout layout{
+            typeid(List),
+            [](const ArgumentBlock& block) noexcept {
+                return static_cast<const Arguments&>(block).values.size();
+            },
+            [](const ArgumentBlock& block) -> std::shared_ptr<ArgumentBlock> {
+                return std::make_shared<Arguments>(static_cast<const Arguments&>(block));
+            },
+            [](ArgumentBlock& block, std::size_t first, std::size_t last) {
+                auto& values = static_cast<Arguments&>(block).values;
+                values.erase(values.begin() + first, values.begin() + last);
+            },
+            [](const ArgumentBlock& left, const ArgumentBlock& right) {
+                return static_cast<const Arguments&>(left).values == static_cast<const Arguments&>(right).values;
+            },
+        };
+    };
+
 public:
     using Module::Module;
-    using ParameterType = Parameter;
-    using ParameterList = std::vector<Parameter>;
 
-    std::size_t size() const { return arguments_->size(); }
-    bool empty() const { return arguments_->empty(); }
+    std::size_t size() const { return arguments_ ? arguments_->layout.size(*arguments_) : 0; }
+    bool empty() const { return size() == 0; }
     std::size_t argSize() const { return size(); }
     bool hasArg() const { return !empty(); }
 
-    const ParameterList& getParameterList() const { return *arguments_; }
-    const Parameter& getAt(std::size_t index) const { return arguments_->at(index); }
-    Parameter& getAt(std::size_t index) { return __args().at(index); }
-    void setAt(std::size_t index, const Parameter& value) { getAt(index) = value; }
     void delAt(std::size_t index) {
         if (index >= size()) throw std::out_of_range("module argument index");
         delSlice(index, index + 1);
     }
     void delSlice(std::size_t first, std::size_t last) {
         if (first > last || last > size()) throw std::out_of_range("module argument slice");
-        auto& args = __args();
-        args.erase(args.begin() + first, args.begin() + last);
-    }
-    void append(const Parameter& value) { __args().push_back(value); }
-    void prepend(const Parameter& value) {
-        auto& args = __args();
-        args.insert(args.begin(), value);
+        if (first == last) return;
+        auto& block = writableArguments();
+        block.layout.erase(block, first, last);
     }
 
     std::vector<std::string> getParameterNames() const { return getClass()->getParameterNames(); }
@@ -113,26 +140,17 @@ public:
         const auto position = getClass()->getParameterPosition(name);
         return position == ModuleClass::NOPOS ? position : firstNamedParameter() + position;
     }
-    Parameter getParameter(const std::string& name) const {
-        return getAt(getValidParameterPosition(name));
-    }
-    void setParameter(const std::string& name, const Parameter& value) {
-        setAt(getValidParameterPosition(name), value);
-    }
 
-    // fromIndex is relative to the declared names, after any unnamed arguments.
-    template<class Visitor>
-    void forEachNamedParameter(Visitor&& visit, std::size_t fromIndex = 0) const {
-        const auto first = firstNamedParameter();
-        for (const auto& [name, position] : getClass()->getParameterNameDict()) {
-            if (position >= fromIndex) visit(name, getAt(first + position));
-        }
+    bool operator==(const ParamModule& other) const {
+        if (!sameName(other)) return false;
+        if (arguments_ == other.arguments_) return true;
+        if (!arguments_ || !other.arguments_) return empty() && other.empty();
+        const auto& layout = arguments_->layout;
+        if (&layout == &other.arguments_->layout || layout.type == other.arguments_->layout.type)
+            return layout.equal(*arguments_, *other.arguments_);
+        return empty() && other.empty();
     }
-
-    bool operator==(const AbstractParamModule& other) const {
-        return this->sameName(other) && (arguments_ == other.arguments_ || *arguments_ == *other.arguments_);
-    }
-    bool operator!=(const AbstractParamModule& other) const { return !(*this == other); }
+    bool operator!=(const ParamModule& other) const { return !(*this == other); }
 
 protected:
     std::size_t getValidParameterPosition(const std::string& parameterName) const {
@@ -145,20 +163,87 @@ protected:
         return position;
     }
 
-    ParameterList& __args() {
-        if (arguments_.use_count() != 1) arguments_ = std::make_shared<ParameterList>(*arguments_);
-        return *arguments_;
-    }
-    const ParameterList& __args() const { return *arguments_; }
-    const ParameterList& __constargs() const { return *arguments_; }
-
-private:
     std::size_t firstNamedParameter() const {
         const auto count = getNamedParameterNb();
-        return size() > count ? size() - count : 0;
+        const auto total = size();
+        return total > count ? total - count : 0;
     }
 
-    std::shared_ptr<ParameterList> arguments_ = std::make_shared<ParameterList>();
+    template<class List>
+    const List& readArguments() const {
+        if (!arguments_) {
+            static const List empty;
+            return empty;
+        }
+        requireLayout<List>();
+        return static_cast<const Arguments<List>&>(*arguments_).values;
+    }
+
+    template<class List>
+    List& editArguments() {
+        if (!arguments_) arguments_ = std::make_shared<Arguments<List>>();
+        requireLayout<List>();
+        return static_cast<Arguments<List>&>(writableArguments()).values;
+    }
+
+private:
+    template<class List>
+    void requireLayout() const {
+        const auto& layout = arguments_->layout;
+        if (&layout != &Arguments<List>::layout && layout.type != typeid(List)) throw std::bad_cast();
+    }
+
+    ArgumentBlock& writableArguments() {
+        if (!arguments_.unique()) arguments_ = arguments_->layout.clone(*arguments_);
+        return *arguments_;
+    }
+
+    // make_shared retains the concrete deleter when converted to ArgumentBlock.
+    std::shared_ptr<ArgumentBlock> arguments_;
 };
+
+// Typed access for backends and patterns. The data and its lifetime belong to ParamModule.
+template<class Parameter, class List = std::vector<Parameter>>
+class ParamModuleWithArguments : public ParamModule {
+public:
+    using ParamModule::ParamModule;
+    using ParameterType = Parameter;
+    using ParameterList = List;
+
+    const ParameterList& getParameterList() const { return __constargs(); }
+    const Parameter& getAt(std::size_t index) const { return __constargs().at(index); }
+    Parameter& getAt(std::size_t index) { return __args().at(index); }
+    void setAt(std::size_t index, const Parameter& value) { getAt(index) = value; }
+    void append(const Parameter& value) { __args().push_back(value); }
+    void prepend(const Parameter& value) {
+        auto& args = __args();
+        args.insert(args.begin(), value);
+    }
+
+    Parameter getParameter(const std::string& name) const {
+        return getAt(getValidParameterPosition(name));
+    }
+    void setParameter(const std::string& name, const Parameter& value) {
+        setAt(getValidParameterPosition(name), value);
+    }
+
+    // fromIndex is relative to the declared names, after any unnamed arguments.
+    template<class Visitor>
+    void forEachNamedParameter(Visitor&& visit, std::size_t fromIndex = 0) const {
+        const auto first = firstNamedParameter();
+        const auto& args = __constargs();
+        for (const auto& [name, position] : getClass()->getParameterNameDict()) {
+            if (position >= fromIndex) visit(name, args.at(first + position));
+        }
+    }
+
+protected:
+    ParameterList& __args() { return editArguments<ParameterList>(); }
+    const ParameterList& __args() const { return __constargs(); }
+    const ParameterList& __constargs() const { return readArguments<ParameterList>(); }
+};
+
+template<class Parameter>
+using AbstractParamModule = ParamModuleWithArguments<Parameter>;
 
 } // namespace lpy::core

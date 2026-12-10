@@ -34,6 +34,7 @@
 #include "error.h"
 #include "../core/consider.h"
 #include <vector>
+#include <boost/container/small_vector.hpp>
 #include <plantgl/python/boost_python.h>
 #include <plantgl/tool/util_string.h>
 
@@ -56,8 +57,12 @@ void interpretModule(const core::ModuleClass& type, ParamModule& module, PGL::Tu
 LPY_API extern boost::python::object getFunctionRepr();
 
 template<class Parameter>
-class AbstractParamModule : public core::AbstractParamModule<Parameter> {
-    using Storage = core::AbstractParamModule<Parameter>;
+using ModuleParameterList = std::conditional_t<std::is_same_v<Parameter, boost::python::object>,
+    boost::container::small_vector<Parameter, 1>, std::vector<Parameter>>;
+
+template<class Parameter>
+class AbstractParamModule : public core::ParamModuleWithArguments<Parameter, ModuleParameterList<Parameter>> {
+    using Storage = core::ParamModuleWithArguments<Parameter, ModuleParameterList<Parameter>>;
 
 protected:
     using Storage::__args;

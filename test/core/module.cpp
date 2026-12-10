@@ -13,6 +13,7 @@ int main()
     using LPY(cpp::Module);
     using LPY(cpp::ParamModule);
     static_assert(std::is_same_v<Module, LPY(core::Module)>);
+    static_assert(std::is_base_of_v<LPY(core::ParamModule), ParamModule>);
 
     const Module open("[", ModuleKind::LeftBracket);
     const Module close("=]", ModuleKind::ExactRightBracket);
@@ -33,6 +34,11 @@ int main()
     copy.delAt(0);
     copy.setAt(0, 2.0);
     assert(copy == original);
+
+    LPY(core::ParamModule) shared = original;
+    assert(shared == original);
+    shared.delAt(0);
+    assert(shared.empty() && original.size() == 1);
 
     using Argument = std::variant<std::int64_t, double, std::string>;
     using MixedModule = LPY(cpp::BasicParamModule)<Argument>;

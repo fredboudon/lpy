@@ -17,7 +17,7 @@ namespace detail {
 }
 
 template<class Parameter>
-using BasicParamModule = core::AbstractParamModule<Parameter>;
+using BasicParamModule = core::ParamModuleWithArguments<Parameter>;
 
 using ParameterValue = std::variant<bool, std::int64_t, std::uint64_t, double, std::string, detail::ObjectValue>;
 using ParamModule = BasicParamModule<ParameterValue>;
