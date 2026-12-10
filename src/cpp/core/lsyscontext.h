@@ -8,6 +8,8 @@
 
 namespace lpy::core {
 
+class LsysContextWithProduction;
+
 class LPY_API LsysContext {
 public:
     virtual ~LsysContext() = 0;
@@ -34,6 +36,7 @@ public:
     void stop() { enableEarlyReturn(true); }
 
     static LsysContext* activeContext();
+    virtual LsysContextWithProduction* productionContext() { return nullptr; }
     bool isCurrent() const { return activeContext() == this; }
     bool empty() const { return modules_.empty(); }
     ModuleClassList declaredModules() const { return modules_; }
@@ -137,6 +140,12 @@ private:
 // Shared production operations with storage selected by the backend.
 class LsysContextWithProduction : public LsysContext {
 public:
+    LsysContextWithProduction* productionContext() final { return this; }
+    static LsysContextWithProduction* currentProductionContext() {
+        auto* context = activeContext();
+        return context ? context->productionContext() : nullptr;
+    }
+
     void nproduce(const AxialTree& production) { productionBuffer(true)->append(production); }
     void reset_nproduction() { if (auto* buffer = productionBuffer(false)) buffer->reset(); }
     AxialTree get_nproduction() const {

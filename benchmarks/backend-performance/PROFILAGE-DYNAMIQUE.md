@@ -81,3 +81,18 @@ Six paires alternent le parent `1f29026` et la version qui accepte des règles d
 | Python avec capture | 1 703,35 | 1 728,60 | +1,44 % |
 
 Les durées sont les médianes des médianes par processus. Les deux modèles C++ et le Python avec capture sont plus lents dans chacune des six paires. [240 mesures individuelles](test-perf-mixed-rules.csv)
+
+## Parcours homogène des règles de production
+
+Sur `eb3a966`, un profil CPU de quatre secondes par modèle après échauffement place `RulePtrMap::anyCandidate` en tête de pile dans 276 échantillons en C++ statique et 59 en dynamique. Le choix du parcours homogène ou mixte était répété pour chaque module. Avec ce choix effectué une fois par plage de dérivation, le symbole disparaît des têtes de pile du profil statique et le premier comparatif donne −6,98 % en statique et −1,83 % en dynamique (écarts médians sur six paires).
+
+Le profil dynamique de cette version intermédiaire montre encore `__dynamic_cast` sous l’exécution des règles. Chaque appel cherchait le contexte capable d’accumuler les productions pour `nproduce`. Le contexte actif fournit désormais cet accès par une méthode virtuelle commune aux deux backends.
+
+Six nouvelles paires comparent le correctif complet à `eb3a966`. Les versions alternent en premier dans chaque paire. Chaque processus vérifie les empreintes des chaînes dérivées et interprétées, puis mesure cinq dérivations de 100 itérations après échauffement. Les builds et les corps C++ utilisent `-O2`.
+
+| Modèle | Avant (ms) | Après (ms) | Écart médian par paire | Paires plus rapides |
+| --- | ---: | ---: | ---: | ---: |
+| C++ statique | 82,01 | 76,20 | −6,99 % | 6/6 |
+| C++ dynamique | 388,76 | 355,17 | −8,65 % | 6/6 |
+
+Les temps sont les médianes des médianes de processus. [120 mesures individuelles](test-perf-homogeneous-rules.csv)

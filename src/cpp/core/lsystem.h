@@ -96,6 +96,16 @@ public:
     static RewriteResult rewriteRange(const String& source, const RuleMap& rules, std::size_t offset,
                                       std::size_t length, eDirection direction, bool skipCuts, int bracketMapping,
                                       Apply apply = {}, Identity identity = {}) {
+        if (rules.hasForeignRules())
+            return rewriteRangeImpl<true>(source, rules, offset, length, direction, skipCuts, bracketMapping, apply, identity);
+        return rewriteRangeImpl<false>(source, rules, offset, length, direction, skipCuts, bracketMapping, apply, identity);
+    }
+
+private:
+    template<bool Mixed, class Apply, class Identity>
+    static RewriteResult rewriteRangeImpl(const String& source, const RuleMap& rules, std::size_t offset,
+                                          std::size_t length, eDirection direction, bool skipCuts, int bracketMapping,
+                                          Apply apply, Identity identity) {
         RewriteResult result;
         const auto start = std::min(offset, source.size());
         const auto count = std::min(length, source.size() - start);
@@ -120,7 +130,7 @@ public:
                 if (forward) return candidate > current && candidate <= last;
                 return candidate == limit || (candidate >= first && candidate < current);
             };
-            if (rewriteAt(source, rules, result.output, current, next, map, direction, accepts, apply)) {
+            if (rewriteAt<Mixed>(source, rules, result.output, current, next, map, direction, accepts, apply)) {
                 current = next;
                 result.matched = true;
             } else {
@@ -434,10 +444,11 @@ private:
     std::shared_ptr<Debugger> debugger_;
     std::string filename_;
 
-    template<class Accept, class Apply>
+    // Decomposition and interpretation groups contain only host rules.
+    template<bool Mixed = false, class Accept, class Apply>
     static bool rewriteAt(const String& source, const RuleMap& rules, String& destination, Iterator current,
                           Iterator& next, IteratorMap* map, eDirection direction, Accept accept, Apply apply) {
-        return rules.anyCandidate(current->getClassId(), [&](const Rule& rule) {
+        return rules.template anyCandidate<Mixed>(current->getClassId(), [&](const Rule& rule) {
             auto candidate = current;
             if (rule.matchAndApply(source, current, destination, candidate, map, direction,
                                     [&](Arguments& captures) {

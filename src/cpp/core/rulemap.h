@@ -34,9 +34,11 @@ public:
               return dynamic_cast<const Rule*>(rule) == nullptr;
           })) {}
 
-    template<class Predicate, class Foreign>
+    bool hasForeignRules() const { return mixed_; }
+
+    template<bool Mixed, class Predicate, class Foreign>
     bool anyCandidate(std::size_t classId, Predicate matches, Foreign foreign) const {
-        if (mixed_) {
+        if constexpr (Mixed) {
             for (const auto* rule : index_[classId]) {
                 const auto* local = dynamic_cast<const Rule*>(rule);
                 if (local ? matches(*local) : foreign(*rule)) return true;

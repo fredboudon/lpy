@@ -52,7 +52,7 @@ private:
 
 inline void nproduce(const core::AxialTree& production)
 {
-    auto* context = dynamic_cast<core::LsysContextWithProduction*>(core::LsysContext::activeContext());
+    auto* context = core::LsysContextWithProduction::currentProductionContext();
     if (!context) throw std::logic_error("nproduce requires an active L-system production context");
     context->nproduce(production);
 }
