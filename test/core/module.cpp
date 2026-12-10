@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #include "core/axialtree.h"
+#include "core/parameterrecord.h"
 #include "cpp/patternmodule.h"
 
 #include <cassert>
@@ -10,6 +11,28 @@
 
 int main()
 {
+    struct Record { double length; std::string label; };
+    struct Descriptor {
+        std::shared_ptr<void> clone(const void* value) const {
+            return std::make_shared<Record>(*static_cast<const Record*>(value));
+        }
+    } descriptor;
+    auto library = std::make_shared<int>(0);
+    std::weak_ptr<int> lifetime = library;
+    lpy::core::ParameterRecord<Descriptor> record(descriptor,
+        std::make_shared<Record>(Record{2, "leaf"}), library);
+    library.reset();
+    auto other = record;
+    auto field = std::shared_ptr<const std::string>(record.owner(),
+        &static_cast<const Record*>(record.data())->label);
+    static_cast<Record*>(other.writable())->label = "stem";
+    assert(*field == "leaf" && other.data() != record.data());
+    record = {};
+    other = {};
+    assert(!lifetime.expired());
+    field.reset();
+    assert(lifetime.expired());
+
     using LPY(core::ModuleKind);
     using LPY(cpp::Module);
     using LPY(cpp::ParamModule);
