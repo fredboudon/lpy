@@ -1,0 +1,54 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+// Only the view and its lifetime callbacks cross the model ABI.
+LPY_MODEL_OBJECT(
+    struct ObjectView {
+        const void* value;
+        const void* type;
+        void (*retain)(const ObjectView*) noexcept;
+        void (*release)(const ObjectView*) noexcept;
+        bool modelBound;
+    };
+
+    class ObjectValue {
+        template<class Owner>
+        struct Storage : ObjectView {
+            Storage(const void* value, const void* type, Owner owner, bool modelBound)
+                : ObjectView{value, type, retainStorage, releaseStorage, modelBound}, owner(std::move(owner)) {}
+
+            static void retainStorage(const ObjectView* view) noexcept {
+                static_cast<const Storage*>(view)->references.fetch_add(1, std::memory_order_relaxed);
+            }
+            static void releaseStorage(const ObjectView* view) noexcept {
+                const auto* storage = static_cast<const Storage*>(view);
+                if (storage->references.fetch_sub(1, std::memory_order_acq_rel) == 1) delete storage;
+            }
+            mutable std::atomic_size_t references{1};
+            Owner owner;
+        };
+
+    public:
+        template<class Owner>
+        static ObjectValue make(const void* value, const void* type, Owner owner, bool modelBound = false) {
+            return ObjectValue(new Storage<Owner>(value, type, std::move(owner), modelBound));
+        }
+        static ObjectValue share(const ObjectView& view) noexcept {
+            view.retain(&view);
+            return ObjectValue(&view);
+        }
+        ObjectValue(const ObjectValue& other) noexcept : view_(other.view_) { if (view_) view_->retain(view_); }
+        ObjectValue(ObjectValue&& other) noexcept : view_(std::exchange(other.view_, nullptr)) {}
+        ObjectValue& operator=(ObjectValue other) noexcept { std::swap(view_, other.view_); return *this; }
+        ~ObjectValue() { if (view_) view_->release(view_); }
+
+        const ObjectView* view() const noexcept { return view_; }
+        bool operator==(const ObjectValue& other) const noexcept {
+            return view_ == other.view_ || (view_ && other.view_ && view_->type == other.view_->type &&
+                                            view_->value == other.view_->value);
+        }
+        bool operator!=(const ObjectValue& other) const noexcept { return !(*this == other); }
+
+    private:
+        explicit ObjectValue(const ObjectView* view) noexcept : view_(view) {}
+        const ObjectView* view_;
+    };
+)

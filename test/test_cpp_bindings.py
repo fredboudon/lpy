@@ -655,6 +655,38 @@ endlsystem
     assert axiom[0].getParameter("weight") == 5
 
 
+def test_typed_module_preserves_user_object_between_cpp_derivations(tmp_path):
+    model = tmp_path / "typed-object.lcpp"
+    model.write_text("""\
+struct Position { std::string label; int coordinate; };
+module Seed, A(double length, Position pos, double diameter)
+module Result(std::int64_t coordinate, std::string label, double ratio)
+Axiom: Seed
+derivation length: 2
+production:
+Seed:
+    const Position pos{"branch", 7};
+    produce A(2.5, pos, 0.5)
+A(length, pos, diameter):
+    const auto& position = pos.as<Position>();
+    produce Result(position.coordinate, position.label, length / diameter)
+endlsystem
+""")
+    system = LsystemCpp(str(model))
+    first = system.derive(1)
+    assert first[0].name == "A"
+    assert first[0].getParameter("length") == 2.5
+    result = system.derive(first, 1)
+    assert result[0].name == "Result"
+    assert result[0].args == [7, "branch", 5.0]
+    assert system.derive()[0].args == result[0].args
+
+    # A retained result can be released after the original model is replaced.
+    system.setCode("Axiom: B\nproduction:\nB --> C\n")
+    assert first[0].name == "A"
+    del first
+
+
 def test_module_aliases_share_classes_across_backends_and_follow_contexts(tmp_path):
     source = """\
 module SharedAliasStem(length, weight), StemTip = SharedAliasStem, StemEnd = StemTip

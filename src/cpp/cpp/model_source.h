@@ -4,6 +4,7 @@
 #include "matching.h"
 #include "../core/lsysrule.h"
 #include "../core/parsing/pattern.h"
+#include <map>
 
 namespace lpy {
 namespace cpp::detail {
@@ -54,6 +55,13 @@ struct SourceRule {
     bool staticProduction = false;
 };
 
+struct SourceTypedModule {
+    const core::syntax::ModuleDeclaration* declaration;
+    std::size_t line;
+};
+
+inline std::string typedModuleSymbol(std::size_t index) { return "lpy_make_params_" + std::to_string(index); }
+
 struct SourceModel {
     std::optional<SourceBlock> axiom;
     std::vector<const core::syntax::ModuleNode*> moduleLines;
@@ -65,6 +73,8 @@ struct SourceModel {
     std::vector<SourcePattern> queries;
     std::vector<SourceConstraint> constraints;
     std::vector<SourceBlock> fixedValues;
+    std::vector<SourceTypedModule> typedModules;
+    std::map<std::string, std::size_t, std::less<>> typedModuleIndices;
 };
 
 SourceModel lowerModel(std::string_view source, std::string_view layout, const core::syntax::SyntaxTree& tree);

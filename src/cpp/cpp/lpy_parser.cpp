@@ -369,7 +369,23 @@ std::string lowerCppBody(Text source, Text layout, const syntax::CodeBody& body,
                     arguments += lower(rest);
                 }
                 code << separator;
-                if (!unpacking.empty()) {
+                const auto name = module.name.text(source);
+                const auto typed = model.typedModuleIndices.find(name);
+                if (typed != model.typedModuleIndices.end()) {
+                    const auto factory = typedModuleSymbol(typed->second);
+                    if (unpacking.empty()) {
+                        code << factory << (expression ? "(" : "_emit(lpy_produce, ");
+                        code << std::quoted(std::string(name));
+                        if (!trim(arguments).empty()) code << ", " << arguments;
+                        code << ')';
+                        if (!expression) code << "; ";
+                    } else {
+                        if (!expression) code << "lpy_produce(";
+                        code << factory << "_packed(lpy_make_module(" << std::quoted(std::string(name))
+                             << ", {" << arguments << "}))";
+                        if (!expression) code << "); ";
+                    }
+                } else if (!unpacking.empty()) {
                     if (!expression) code << "lpy_produce(";
                     code << "lpy_make_module(" << std::quoted(std::string(module.name.text(source)))
                          << ", {" << arguments << "})";
@@ -457,6 +473,16 @@ public:
         if (!declaration.metadata.otherAttributes.empty())
             throw std::runtime_error("Unsupported module attribute '" + declaration.metadata.otherAttributes.front() + "'");
         model.moduleLines.push_back(&declaration);
+        for (const auto& module : declaration.declarations) {
+            if (!module.parameterTypes.empty()) {
+                model.typedModuleIndices.insert_or_assign(module.name, model.typedModules.size());
+                model.typedModules.push_back({&module, declaration.source.line});
+            } else if (module.alias) {
+                const auto target = model.typedModuleIndices.find(*module.alias);
+                if (target != model.typedModuleIndices.end())
+                    model.typedModuleIndices.insert_or_assign(module.name, target->second);
+            }
+        }
     }
 
     void operator()(const syntax::FilterNode& filter)

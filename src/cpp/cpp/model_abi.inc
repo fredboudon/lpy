@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 // Included as C++ declarations in LPy and as source text in the generated model.
 LPY_MODEL_ABI(
-    enum class ScalarKind : std::uint8_t { Boolean, Signed, Unsigned, Real, Text };
+    enum class ScalarKind : std::uint8_t { Boolean, Signed, Unsigned, Real, Text, Object };
 
     struct ScalarView {
         ScalarKind kind = ScalarKind::Real;
@@ -11,6 +11,7 @@ LPY_MODEL_ABI(
             std::uint64_t unsignedInteger;
             double real = 0;
             const char* text;
+            const ObjectView* object;
         };
         std::size_t textSize = 0;
     };
@@ -48,7 +49,7 @@ LPY_MODEL_ABI(
     using BindKeywords = bool (*)(void*, const char*, std::size_t, std::size_t,
                                   const KeywordName*, std::size_t, std::size_t*) noexcept;
 
-    using ScalarValue = std::variant<bool, std::int64_t, std::uint64_t, double, std::string>;
+    using ScalarValue = std::variant<bool, std::int64_t, std::uint64_t, double, std::string, ObjectValue>;
 
     ScalarView viewScalar(const ScalarValue& value) noexcept {
         return std::visit([](const auto& scalar) {
@@ -65,10 +66,13 @@ LPY_MODEL_ABI(
                 view.unsignedInteger = scalar;
             } else if constexpr (std::is_same_v<Type, double>) {
                 view.real = scalar;
-            } else {
+            } else if constexpr (std::is_same_v<Type, std::string>) {
                 view.kind = ScalarKind::Text;
                 view.text = scalar.data();
                 view.textSize = scalar.size();
+            } else {
+                view.kind = ScalarKind::Object;
+                view.object = scalar.view();
             }
             return view;
         }, value);
@@ -81,6 +85,9 @@ LPY_MODEL_ABI(
         case ScalarKind::Unsigned: return view.unsignedInteger;
         case ScalarKind::Real: return view.real;
         case ScalarKind::Text: return std::string(view.text, view.textSize);
+        case ScalarKind::Object:
+            if (view.object) return ObjectValue::share(*view.object);
+            break;
         }
         throw std::invalid_argument("Invalid LPy scalar kind");
     }

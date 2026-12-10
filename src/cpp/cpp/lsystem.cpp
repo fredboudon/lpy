@@ -4,6 +4,7 @@
 #include "model_source.h"
 #include "../core/keywordarguments.h"
 #include "../core/lsystembuilder.h"
+#include "../core/parsing/lexical.h"
 
 #include <QFileInfo>
 #include <QLibrary>
@@ -15,6 +16,7 @@
 #include <exception>
 #include <filesystem>
 #include <fstream>
+#include <sstream>
 #include <type_traits>
 #include <unordered_map>
 
@@ -23,6 +25,8 @@ namespace {
 
 using detail::SourceBlock;
 using detail::SourceModel;
+using detail::ObjectValue;
+using detail::ObjectView;
 
 std::string ruleSymbol(std::size_t index) { return "lpy_rule_" + std::to_string(index); }
 std::string scaleSymbol(std::size_t index) { return "lpy_scale_" + std::to_string(index); }
@@ -57,22 +61,73 @@ constexpr const char* modelAbi =
 ;
 #undef LPY_MODEL_ABI
 
+#define LPY_MODEL_OBJECT(...) #__VA_ARGS__
+constexpr const char* modelObject =
+#include "object_value.h"
+;
+#undef LPY_MODEL_OBJECT
+
 static_assert(std::is_same_v<ScalarValue, ParameterValue>);
+
+void writeTypedModules(std::ostream& output, const SourceModel& model)
+{
+    for (std::size_t index = 0; index < model.typedModules.size(); ++index) {
+        const auto& signature = model.typedModules[index];
+        const auto& module = *signature.declaration;
+        const auto factory = detail::typedModuleSymbol(index);
+        const auto params = "signature_" + std::to_string(index) + "::" +
+                            (core::syntax::isIdentifier(module.name) ? module.name + "Params" : "Params");
+        const auto structName = params.substr(params.find("::") + 2);
+        std::ostringstream declaration;
+        declaration << "namespace signature_" << index << " {\nstruct " << structName << " {\n";
+        for (std::size_t field = 0; field < module.parameters.size(); ++field)
+            declaration << "    " << module.parameterTypes[field] << ' ' << module.parameters[field] << ";\n";
+        declaration << "};\n}\n";
+        writeBlock(output, {signature.line, declaration.str()});
+
+        output << "template<class... Args> auto " << factory << "_args(Args&&... args) {\n"
+               << "    return lpy_typed_args<" << params << ">(std::tuple{";
+        for (std::size_t field = 0; field < module.parameters.size(); ++field) {
+            if (field) output << ", ";
+            output << '&' << params << "::" << module.parameters[field];
+        }
+        output << "}, std::forward<Args>(args)...);\n}\n"
+               << "template<class... Args> LpyModule " << factory << "(std::string name, Args&&... args) {\n"
+               << "    auto values = " << factory << "_args(std::forward<Args>(args)...);\n"
+               << "    return {std::move(name), {std::make_move_iterator(values.begin()), "
+                  "std::make_move_iterator(values.end())}};\n}\n"
+               << "template<class... Args> void " << factory
+               << "_emit(Producer& producer, std::string_view name, Args&&... args) {\n"
+               << "    const auto values = " << factory << "_args(std::forward<Args>(args)...);\n"
+               << "    producer.append(name, values.data(), values.size());\n}\n"
+               << "template<class Module> LpyModule " << factory << "_packed(Module module) {\n"
+               << "    if (module.args.size() != " << module.parameters.size()
+               << ") throw std::invalid_argument(\"Wrong number of typed module arguments\");\n"
+               << "    return " << factory << "(std::move(module.name)";
+        for (std::size_t field = 0; field < module.parameters.size(); ++field)
+            output << ", module.args[" << field << ']';
+        output << ");\n}\n";
+    }
+}
 
 void writeSource(std::ostream& output, const SourceModel& model)
 {
     // Only scalar views and opaque handles cross the shared-library boundary.
     output << R"cpp(
 #include <array>
+#include <atomic>
+#include <cmath>
 #include <cstddef>
 #include <cstdint>
 #include <initializer_list>
+#include <iterator>
 #include <limits>
 #include <map>
 #include <stdexcept>
 #include <memory>
 #include <string>
 #include <string_view>
+#include <tuple>
 #include <type_traits>
 #include <utility>
 #include <variant>
@@ -103,15 +158,34 @@ Result lpy_directive_integer(Value value) {
     return static_cast<Result>(value);
 }
 
-)cpp" << modelAbi << R"cpp(
+)cpp" << modelObject << '\n' << modelAbi << R"cpp(
 
 class LpyCapture;
+
+template<class T> constexpr char lpy_object_type = 0;
+
+template<class Result, class Value>
+Result lpy_numeric_parameter(Value value) {
+    if constexpr (std::is_integral_v<Result> && !std::is_same_v<Result, bool>) {
+        if constexpr (std::is_floating_point_v<Value>) {
+            const auto upper = std::ldexp(static_cast<long double>(1), std::numeric_limits<Result>::digits);
+            const auto lower = std::is_signed_v<Result> ? -upper : 0;
+            const auto truncated = std::trunc(static_cast<long double>(value));
+            if (!(truncated >= lower && truncated < upper))
+                throw std::out_of_range("C++ module argument exceeds its integer range");
+        } else {
+            return lpy_directive_integer<Result>(value);
+        }
+    }
+    return static_cast<Result>(value);
+}
 
 class LpyScalar {
 public:
     LpyScalar() : value_(0.0) {}
     LpyScalar(const LpyCapture& value);
     explicit LpyScalar(ScalarView view) : value_(readScalar(view)) {}
+    explicit LpyScalar(ObjectValue value) : value_(std::move(value)) {}
     LpyScalar(bool value) : value_(value) {}
     template<class Integer, std::enable_if_t<std::is_integral_v<Integer> && !std::is_same_v<Integer, bool>, int> = 0>
     LpyScalar(Integer value) : value_(static_cast<std::conditional_t<std::is_signed_v<Integer>,
@@ -128,7 +202,30 @@ public:
               std::is_convertible_v<Pointer, const char*>, int> = 0>
     LpyScalar(Pointer&& value) : value_(std::string(value)) {}
 
-    template<class T> const T& as() const { return std::get<T>(value_); }
+    template<class T> const T& as() const {
+        if constexpr (std::is_same_v<T, bool> || std::is_same_v<T, std::int64_t> ||
+                      std::is_same_v<T, std::uint64_t> || std::is_same_v<T, double> ||
+                      std::is_same_v<T, std::string>) {
+            return std::get<T>(value_);
+        } else {
+            const auto* object = std::get_if<ObjectValue>(&value_);
+            if (!object || !object->view() || object->view()->type != &lpy_object_type<T>)
+                throw std::invalid_argument("Unexpected type for a captured C++ object");
+            return *static_cast<const T*>(object->view()->value);
+        }
+    }
+
+    template<class T> T cast() const {
+        if constexpr (std::is_arithmetic_v<T>) {
+            return std::visit([](const auto& value) -> T {
+                if constexpr (std::is_arithmetic_v<std::decay_t<decltype(value)>>)
+                    return lpy_numeric_parameter<T>(value);
+                else throw std::invalid_argument("Expected a numeric C++ module argument");
+            }, value_);
+        } else {
+            return as<std::remove_cv_t<T>>();
+        }
+    }
     const std::string& text() const { return as<std::string>(); }
     operator double() const {
         return std::visit([](const auto& value) -> double {
@@ -251,6 +348,40 @@ private:
 };
 
 LpyScalar::LpyScalar(const LpyCapture& value) : LpyScalar(value.scalar()) {}
+
+template<class T, class Arg>
+T lpy_typed_argument(Arg&& value) {
+    using Source = std::decay_t<Arg>;
+    if constexpr (std::is_same_v<Source, LpyScalar>) return value.template cast<T>();
+    else if constexpr (std::is_same_v<Source, LpyCapture>) return value.scalar().template cast<T>();
+    else if constexpr (std::is_arithmetic_v<T> && std::is_arithmetic_v<Source>)
+        return lpy_numeric_parameter<T>(value);
+    else return T(std::forward<Arg>(value));
+}
+
+template<class T>
+constexpr bool lpy_scalar_field = std::is_arithmetic_v<T> || std::is_same_v<T, std::string>;
+
+template<class T>
+LpyScalar lpy_typed_field(const T& value, const std::shared_ptr<const void>& owner) {
+    if constexpr (lpy_scalar_field<T>) return LpyScalar(value);
+    else return LpyScalar(ObjectValue::make(&value, &lpy_object_type<T>, owner));
+}
+
+template<class Params, class... Fields, class... Args>
+auto lpy_typed_args(std::tuple<Fields Params::*...> fields, Args&&... args) {
+    static_assert(sizeof...(Fields) == sizeof...(Args), "Wrong number of typed module arguments");
+    if constexpr (sizeof...(Fields) == sizeof...(Args)) {
+        Params values{lpy_typed_argument<Fields>(std::forward<Args>(args))...};
+        using Result = std::array<LpyScalar, sizeof...(Fields)>;
+        if constexpr ((lpy_scalar_field<Fields> && ...)) {
+            return std::apply([&](auto... field) { return Result{LpyScalar(values.*field)...}; }, fields);
+        } else {
+            const auto owner = std::make_shared<const Params>(std::move(values));
+            return std::apply([&](auto... field) { return Result{lpy_typed_field((*owner).*field, owner)...}; }, fields);
+        }
+    }
+}
 
 const LpyModule& lpy_reinsert(const LpyModule& module) { return module; }
 const LpyModule& lpy_reinsert(const LpyCapture& capture) { return capture.module(); }
@@ -396,7 +527,18 @@ struct Producer {
 }
 using namespace lpy::cpp;
 )cpp";
+    output << "namespace lpy::cpp { namespace {\n";
+    for (std::size_t index = 0; index < model.typedModules.size(); ++index) {
+        const auto factory = detail::typedModuleSymbol(index);
+        output << "template<class... Args> LpyModule " << factory << "(std::string, Args&&...);\n"
+               << "template<class... Args> void " << factory << "_emit(Producer&, std::string_view, Args&&...);\n"
+               << "template<class Module> LpyModule " << factory << "_packed(Module module);\n";
+    }
+    output << "} }\n";
     for (const auto& block : model.declarations) writeBlock(output, block);
+    output << "namespace lpy::cpp { namespace {\n";
+    writeTypedModules(output, model);
+    output << "} }\n";
     output << "namespace lpy::cpp {\n"
            << "LPY_EXPORT int lpy_axiom(void* output, Emit emit, BindKeywords bindKeywords) noexcept {\n"
            << "    QueryScope activeQuery(output, nullptr, bindKeywords);\n"
@@ -528,7 +670,11 @@ public:
         } result;
         const auto receive = [](void* output, ScalarView scalar) noexcept {
             auto& target = *static_cast<Result*>(output);
-            try { target.value = readScalar(scalar); }
+            try {
+                if (scalar.kind == ScalarKind::Object)
+                    throw std::invalid_argument("Fixed .lcpp pattern values must be scalar");
+                target.value = readScalar(scalar);
+            }
             catch (...) { target.error = std::current_exception(); }
         };
         using ReadValue = int (*)(void*, EmitScalar) noexcept;
@@ -601,6 +747,7 @@ struct Production {
     std::exception_ptr error;
     const ModuleBindings& modulesByName;
     LsysRule::Query* context;
+    const std::shared_ptr<CompiledModel>& model;
 };
 
 void emitModule(void* output, const char* name, std::size_t length,
@@ -613,7 +760,16 @@ void emitModule(void* output, const char* name, std::size_t length,
         const std::string spelling = length ? std::string(name, length) : std::string{};
         ParamModule module(original && spelling == original->name() ? original->getClass()
                                                                     : production.modulesByName.getClass(spelling));
-        for (std::size_t index = 0; index < count; ++index) module.append(readScalar(values[index]));
+        for (std::size_t index = 0; index < count; ++index) {
+            const auto view = values[index];
+            if (view.kind == ScalarKind::Object && view.object && !view.object->modelBound) {
+                // Release the model's object before releasing its library.
+                auto owner = std::make_pair(production.model, ObjectValue::share(*view.object));
+                module.append(ObjectValue::make(view.object->value, view.object->type, std::move(owner), true));
+            } else {
+                module.append(readScalar(view));
+            }
+        }
         production.modules.push_back(std::move(module));
     } catch (...) {
         production.error = std::current_exception();
@@ -816,7 +972,7 @@ public:
 
     std::optional<AxialTree> readAxiom() const
     {
-        Production output{{}, {}, *bindings, nullptr};
+        Production output{{}, {}, *bindings, nullptr, compiled};
         const auto status = compiled->axiom()(&output, emitModule, bindKeywords);
         if (output.error) std::rethrow_exception(output.error);
         if (status != 0) throw std::runtime_error("line " + std::to_string(source.axiom->firstLine) +
@@ -855,7 +1011,7 @@ public:
             boost::container::small_vector<CaptureView, 4> captures;
             captures.reserve(arguments.size());
             for (const auto& argument : arguments) captures.push_back(captureView(argument, storage));
-            Production output{{}, {}, *bindings, query};
+            Production output{{}, {}, *bindings, query, compiled};
             const int applied = body(captures.data(), &output, emitModule, queryContext, bindKeywords);
             if (output.error) std::rethrow_exception(output.error);
             if (applied < 0) throw std::runtime_error(location + ": exception in C++ rule body");

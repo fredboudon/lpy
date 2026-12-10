@@ -51,7 +51,14 @@ inline LPY(cpp::PatternValue) pattern_value(const bp::object& object)
 
 inline bp::object python_value(const LPY(cpp::PatternValue)& value)
 {
-    return std::visit([](const auto& scalar) { return bp::object(scalar); }, value);
+    return std::visit([](const auto& scalar) -> bp::object {
+        if constexpr (std::is_same_v<std::decay_t<decltype(scalar)>, LPY(cpp::detail::ObjectValue)>) {
+            python_error(PyExc_TypeError, "a model-defined C++ object has no Python conversion");
+            return {};
+        } else {
+            return bp::object(scalar);
+        }
+    }, value);
 }
 
 inline LPY(cpp::ParameterValue) native_value(const bp::object& object, LPY(cpp::ParameterValue)*)
