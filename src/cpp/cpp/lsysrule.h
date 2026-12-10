@@ -29,6 +29,10 @@ class LsysRule : public core::MatchingRule<detail::RuleBackend> {
     using Base = core::MatchingRule<detail::RuleBackend>;
 
 public:
+    std::unique_ptr<core::LsysRule> clone() const override {
+        return std::make_unique<LsysRule>(*this);
+    }
+
     // An empty string consumes the predecessor. std::nullopt declines the match.
     using Body = std::function<std::optional<core::AxialTree>(const MatchArguments&)>;
     using ContextBody = std::function<std::optional<core::AxialTree>(const MatchArguments&, Query*)>;

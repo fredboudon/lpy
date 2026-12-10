@@ -2354,3 +2354,35 @@ A(*args) > ?I(cursor) B(x):
         assert system.interpret(tree)[0].args == [15]
     with pytest.raises(TypeError):
         native.interpret(AxialTree([python.makeModule("A", object(), 5), python.makeModule("B", 7)]))
+
+
+def test_cpp_subsystem_rules_survive_source_and_self_import():
+    target = LsystemCpp()
+    target.setCode("Axiom: AB(2)\nproduction:\nA --> F\n")
+    source = LsystemCpp()
+    source.setCode("""\
+Axiom: A
+production:
+A --> X
+group 2:
+A --> K
+endgroup
+B(x):
+    produce C(x + 1)
+decomposition:
+C(x) --> D(x)
+interpretation:
+D(x) --> F(x)
+""")
+    target.addSubLsystem(source)
+    source.clear()
+    target.addSubLsystem(target)
+
+    assert target.nbProductionRules(0) == 6
+    assert target.nbDecompositionRules(0) == target.nbInterpretationRules(0) == 2
+    derived = target.derive(1)
+    assert [(m.name, m.args) for m in derived] == [("F", []), ("D", [3])]
+    assert [(m.name, m.args) for m in target.interpret(derived)] == [("F", []), ("F", [3])]
+    target.context().useGroup(2)
+    assert target.nbProductionRules(2) == 2
+    assert [m.name for m in target.derive(1)] == ["K", "D"]

@@ -177,6 +177,38 @@ void debug_using_stable_positions()
     assert(debugger->failures == 6);
 }
 
+void preserve_rule_subtype_on_subsystem_import()
+{
+    struct TaggedRule : LsysRule {
+        explicit TaggedRule(bool& fail) : LsysRule(rename("Source", "Output")), fail(fail) {}
+        std::unique_ptr<LPY(core::LsysRule)> clone() const override {
+            if (fail) throw std::runtime_error("clone failed");
+            return std::make_unique<TaggedRule>(*this);
+        }
+        bool& fail;
+    };
+
+    bool fail = false;
+    Lsystem source, target;
+    source.addProductionRule(rename("Other", "Output"));
+    source.addProductionRule(TaggedRule(fail), 1);
+    target.addProductionRule(rename("Existing", "Output"));
+    fail = true;
+    try {
+        target.addSubLsystem(source);
+        assert(false && "clone exception should propagate");
+    } catch (const std::runtime_error& error) {
+        assert(std::string(error.what()) == "clone failed");
+    }
+    assert(target.nbTotalRules() == 1 && target.nbGroups() == 1);
+
+    fail = false;
+    target.addSubLsystem(source);
+    const auto& copy = target.productionRule(0, 1);
+    assert(dynamic_cast<const TaggedRule*>(&copy));
+    assert(&copy != &source.productionRule(0, 1));
+}
+
 void detach_debugger_during_step()
 {
     struct Probe : Lsystem::Debugger {
@@ -221,4 +253,5 @@ int main()
     share_metadata_and_interpretation();
     debug_using_stable_positions();
     detach_debugger_during_step();
+    preserve_rule_subtype_on_subsystem_import();
 }

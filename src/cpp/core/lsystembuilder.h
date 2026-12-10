@@ -70,7 +70,7 @@ public:
         const char prefix = type == eDecomposition ? 'd' : type == eInterpretation ? 'h' : 'p';
         auto rule = prepare(system_.nbRules(type, group), group, prefix);
         rule.consider(filter);
-        return system_.registerRule(std::move(rule), type, group);
+        return system_.registerRule(rule, type, group);
     }
 
 private:

@@ -21,13 +21,12 @@ public:
 
     LPY_API ParamModule makeModule(const std::string& name, const std::vector<ParameterValue>& values) const;
 
-    void addRule(LsysRule rule, eRuleType type = eProduction, std::size_t group = 0) {
-        rule.setGroupId(group);
-        registerRule(std::move(rule), type, group);
+    void addRule(const LsysRule& rule, eRuleType type = eProduction, std::size_t group = 0) {
+        registerRule(rule, type, group).setGroupId(group);
     }
-    void addProductionRule(LsysRule rule, std::size_t group = 0) { addRule(std::move(rule), eProduction, group); }
-    void addDecompositionRule(LsysRule rule, std::size_t group = 0) { addRule(std::move(rule), eDecomposition, group); }
-    void addInterpretationRule(LsysRule rule, std::size_t group = 0) { addRule(std::move(rule), eInterpretation, group); }
+    void addProductionRule(const LsysRule& rule, std::size_t group = 0) { addRule(rule, eProduction, group); }
+    void addDecompositionRule(const LsysRule& rule, std::size_t group = 0) { addRule(rule, eDecomposition, group); }
+    void addInterpretationRule(const LsysRule& rule, std::size_t group = 0) { addRule(rule, eInterpretation, group); }
     void addSubLsystem(const Lsystem& system) { appendRules(system); }
 
     LsysContext& context() { return context_; }

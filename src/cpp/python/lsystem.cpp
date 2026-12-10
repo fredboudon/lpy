@@ -182,37 +182,7 @@ Lsystem::str() const {
   }
 
   s << "derivation length: " << derivationLength_ << '\n';
-  s << "production:\n";
-  size_t gid = 0;
-  for (RuleGroupList::const_iterator g = rules_.begin(); g != rules_.end(); ++g){
-          if (gid != 0){
-            s << "group: " << gid << std::endl;
-            s << "production:\n";
-          }
-          for (RuleSet::const_iterator   i = g->production.begin();
-              i != g->production.end(); i++){
-                  s << i->str() << '\n';
-          }
-          if(!g->decomposition.empty()){
-              s << "decomposition:\n";
-              if (gid == 0)
-                s << "maximum depth:"  << decompositionDepth_ << '\n';
-              for (RuleSet::const_iterator i = g->decomposition.begin();
-                  i != g->decomposition.end(); i++){
-                      s << i->str()+'\n';
-              }
-          }
-          if(!g->interpretation.empty()){
-              s << "interpretation:\n";
-              if (gid == 0)
-                s << "maximum depth:"  << interpretationDepth_ << '\n';
-              for (RuleSet::const_iterator i = g->interpretation.begin();
-                  i != g->interpretation.end(); i++){
-                      s << i->str()+'\n';
-              }
-          }
-          ++gid;
-  }
+  writeRuleGroups(s, false);
   s << "endlsystem";
   return s.str();
   RELEASE_RESSOURCE
@@ -225,51 +195,39 @@ Lsystem::code()  {
   s << "Lsystem:\n";
   s << "Axiom: " << axialTreeString(axiom_) << '\n';
   s << "derivation length: " << derivationLength_ << '\n';
-  s << "production:\n";
-  size_t gid = 0;
-  for (Lsystem::RuleGroupList::iterator g = rules_.begin(); g != rules_.end(); ++g){
-          if (gid != 0){
-            s << "group: " << gid << std::endl;
-            s << "production:\n";
-          }
-          for (RuleSet::iterator   i = g->production.begin(); i != g->production.end(); ++i){
-                  s << i->getCode() << '\n';
-          }
-          if(!g->decomposition.empty()){
-              s << "decomposition:\n";
-              if (gid == 0)
-                s << "maximum depth:"  << decompositionDepth_ << '\n';
-              for (RuleSet::iterator i = g->decomposition.begin(); i != g->decomposition.end(); ++i){
-                      s << i->getCode()+'\n';
-              }
-          }
-          if(!g->interpretation.empty()){
-              s << "interpretation:\n";
-              if (gid == 0)
-                s << "maximum depth:"  << interpretationDepth_ << '\n';
-              for (RuleSet::iterator i = g->interpretation.begin(); i != g->interpretation.end(); ++i){
-                      s << i->getCode()+'\n';
-              }
-          }
-          ++gid;
-  }
+  writeRuleGroups(s, true);
   s << "endlsystem";
   return s.str();
   RELEASE_RESSOURCE
 }
 
+void Lsystem::writeRuleGroups(std::ostream& out, bool code) const
+{
+    out << "production:\n";
+    for (size_t id = 0; id < rules_.size(); ++id) {
+        if (id != 0) out << "group: " << id << "\nproduction:\n";
+        for (auto type : {eProduction, eDecomposition, eInterpretation}) {
+            const auto& rules = rules_[id].getGroup(type);
+            if (rules.empty()) continue;
+            if (type != eProduction) {
+                out << (type == eDecomposition ? "decomposition:\n" : "interpretation:\n");
+                if (id == 0) out << "maximum depth:" << (type == eDecomposition ? decompositionDepth_ : interpretationDepth_) << '\n';
+            }
+            for (const auto& owned : rules) {
+                auto& rule = backendRule(*owned);
+                out << (code ? rule.getCode() : rule.str()) << '\n';
+            }
+        }
+    }
+}
+
 bool
 Lsystem::isCompiled(){
   ACQUIRE_RESSOURCE
-  RuleSet::const_iterator i;
-  for (RuleGroupList::const_iterator g = rules_.begin(); g != rules_.end(); ++g)
-  {
-      for ( i = g->production.begin();    i != g->production.end(); ++i)
-          if(!i->isCompiled())return false;
-      for ( i = g->decomposition.begin(); i != g->decomposition.end(); ++i)
-          if(!i->isCompiled())return false;
-      for ( i = g->interpretation.begin();  i != g->interpretation.end(); ++i)
-          if(!i->isCompiled())return false;
+  for (const auto& group : rules_) {
+      for (auto type : {eProduction, eDecomposition, eInterpretation})
+          for (const auto& rule : group.getGroup(type))
+              if (!backendRule(*rule).isCompiled()) return false;
   }
   return true;
   RELEASE_RESSOURCE
@@ -279,16 +237,9 @@ void
 Lsystem::compile(){
   ACQUIRE_RESSOURCE
   ContextMaintainer m(&__context);
-  RuleSet::iterator i;
-  for (RuleGroupList::iterator g = rules_.begin();
-      g != rules_.end(); ++g)
-  {
-      for (i = g->production.begin();    i != g->production.end(); ++i)
-          i->compile();
-      for (i = g->decomposition.begin(); i != g->decomposition.end(); ++i)
-          i->compile();
-      for (i = g->interpretation.begin();  i != g->interpretation.end(); ++i)
-          i->compile();
+  for (const auto& group : rules_) {
+      for (auto type : {eProduction, eDecomposition, eInterpretation})
+          for (auto& rule : group.getGroup(type)) backendRule(*rule).compile();
   }
   RELEASE_RESSOURCE
 }
@@ -296,15 +247,9 @@ Lsystem::compile(){
 void
 Lsystem::__importPyFunctions(){
   ContextMaintainer m(&__context);
-  RuleSet::iterator i;
-  for (RuleGroupList::iterator g = rules_.begin(); g != rules_.end(); ++g)
-  {
-      for ( i = g->production.begin();    i != g->production.end(); ++i)
-          i->importPyFunction();
-      for ( i = g->decomposition.begin(); i != g->decomposition.end(); ++i)
-          i->importPyFunction();
-      for ( i = g->interpretation.begin();  i != g->interpretation.end(); ++i)
-          i->importPyFunction();
+  for (const auto& group : rules_) {
+      for (auto type : {eProduction, eDecomposition, eInterpretation})
+          for (auto& rule : group.getGroup(type)) backendRule(*rule).importPyFunction();
   }
 }
 
@@ -434,15 +379,14 @@ void Lsystem::setAxiom(const core::AxialTree& axiom)
 pgl_hash_map_string<std::string> Lsystem::get_rule_fonction_table() const
 {
   pgl_hash_map_string<std::string> result;
-  for(RuleGroupList::const_iterator it = rules_.begin(); it != rules_.end(); ++it)
-	{
-		for(RuleSet::const_iterator itr = it->production.begin(); itr != it->production.end(); ++itr)
-		{ result[itr->functionName()] = itr->name(); }
-		for(RuleSet::const_iterator itr = it->decomposition.begin(); itr != it->decomposition.end(); ++itr)
-		{ result[itr->functionName()] = itr->name(); }
-		for(RuleSet::const_iterator itr = it->interpretation.begin(); itr != it->interpretation.end(); ++itr)
-		{ result[itr->functionName()] = itr->name(); }
-	}
+  for (const auto& group : rules_) {
+      for (auto type : {eProduction, eDecomposition, eInterpretation}) {
+          for (const auto& owned : group.getGroup(type)) {
+              const auto& rule = backendRule(*owned);
+              result[rule.functionName()] = rule.name();
+          }
+      }
+  }
   return result;
 }
 

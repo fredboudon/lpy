@@ -275,6 +275,7 @@ protected:
                                      const LsysRule& rule, const ArgList& captures, eDirection direction) override;
 
 private:
+    void writeRuleGroups(std::ostream& out, bool code) const;
     class SourceBuilder;
     LsysRule prepareRule(const std::string& source, int lineno, std::size_t id, std::size_t group,
                          char prefix, const core::syntax::RuleNode* node);

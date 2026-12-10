@@ -55,3 +55,16 @@ Six paires comparent le parent `80c7e5a` (`before`) à l’index commun de ce co
 | Python avec capture | 1 670,25 | 1 706,63 | +0,32 % |
 
 Les durées sont les médianes des six médianes par processus. L’écart est calculé dans chaque paire avant de prendre sa médiane. Pour chaque modèle, chaque version gagne trois paires. [240 mesures individuelles](test-perf-rule-index.csv)
+
+## Stockage polymorphe dans les groupes de règles
+
+Six paires comparent `1b3fcbb` (`before`) au stockage par `unique_ptr<core::LsysRule>` (`after`), en inversant l’ordre des versions à chaque paire. Les builds Release et le code des modèles C++ utilisent `-O2`. Chaque processus chronomètre cinq dérivations de 100 itérations après échauffement. Les empreintes après dérivation et interprétation concordent. Les durées excluent le chargement du modèle et la copie éventuelle de sous-systèmes.
+
+| Modèle | Avant (ms) | Après (ms) | Écart médian par paire |
+| --- | ---: | ---: | ---: |
+| Python statique | 159,92 | 162,89 | +1,98 % |
+| C++ dynamique | 363,08 | 363,21 | −0,66 % |
+| C++ statique | 77,31 | 77,10 | +0,05 % |
+| Python avec capture | 1 707,14 | 1 695,30 | −0,84 % |
+
+Les durées sont les médianes des médianes par processus. Le modèle Python statique ralentit dans cinq paires sur six. [240 mesures individuelles](test-perf-rule-groups.csv)

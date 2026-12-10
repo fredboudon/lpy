@@ -7,6 +7,7 @@
 #include <algorithm>
 #include <array>
 #include <iterator>
+#include <memory>
 #include <optional>
 #include <variant>
 
@@ -63,6 +64,7 @@ struct RulePatterns {
 class LsysRule {
 public:
     virtual ~LsysRule() = default;
+    virtual std::unique_ptr<LsysRule> clone() const = 0;
 
     std::size_t getId() const { return id_; }
     void setId(std::size_t id) { id_ = id; }

@@ -70,6 +70,10 @@ class LPY_API LsysRule : public core::MatchingRule<python::RuleBackend> {
 
 public:
 
+    std::unique_ptr<core::LsysRule> clone() const override {
+        return std::make_unique<LsysRule>(*this);
+    }
+
 	// LsysRule();
 	LsysRule(const LsysRule&);
 	LsysRule(size_t = 0, size_t = 0, char prefix = 'p', int lineno = -1);

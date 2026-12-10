@@ -3,16 +3,13 @@
 
 #include "lsysrule.h"
 #include "rulemap.h"
+#include "rulegroup.h"
 #include "axialtree_manip.h"
 #include "debugger.h"
 #include "lsyscontext.h"
 #include <memory>
 
 namespace lpy::core {
-
-struct LsystemRuleTypes {
-    enum eRuleType { eProduction, eDecomposition, eInterpretation };
-};
 
 template<class Rule, class Filter> class LsystemBuilder;
 
@@ -25,7 +22,7 @@ public:
     using Iterator = typename Rule::Iterator;
     using IteratorMap = typename Rule::IteratorMap;
     using Arguments = typename Rule::Arguments;
-    using RuleSet = std::vector<Rule>;
+    using RuleSet = core::RuleGroup::RuleSet;
     using RuleMap = RulePtrMap<Rule>;
     using Debugger = core::Debugger<Rule>;
 
@@ -55,18 +52,19 @@ public:
     std::size_t nbDecompositionRules(std::size_t group) const { return nbRules(eDecomposition, group); }
     std::size_t nbInterpretationRules(std::size_t group) const { return nbRules(eInterpretation, group); }
     const Rule& productionRule(std::size_t index, std::size_t group) const {
-        return rules_.at(group).production.at(index);
+        return backendRule(*rules_.at(group).getGroup(eProduction).at(index));
     }
     const Rule& decompositionRule(std::size_t index, std::size_t group) const {
-        return rules_.at(group).decomposition.at(index);
+        return backendRule(*rules_.at(group).getGroup(eDecomposition).at(index));
     }
     const Rule& interpretationRule(std::size_t index, std::size_t group) const {
-        return rules_.at(group).interpretation.at(index);
+        return backendRule(*rules_.at(group).getGroup(eInterpretation).at(index));
     }
     std::size_t nbTotalRules() const {
         std::size_t count = 0;
         for (const auto& group : rules_)
-            count += group.production.size() + group.decomposition.size() + group.interpretation.size();
+            for (auto type : {eProduction, eDecomposition, eInterpretation})
+                count += group.getGroup(type).size();
         return count;
     }
 
@@ -143,26 +141,9 @@ protected:
         return name.substr(0, name.find('.'));
     }
 
-    struct RuleGroup {
-        const RuleSet& getGroup(eRuleType type) const {
-            switch (type) {
-                case eDecomposition: return decomposition;
-                case eInterpretation: return interpretation;
-                default: return production;
-            }
-        }
-        RuleSet& getGroup(eRuleType type) {
-            switch (type) {
-                case eDecomposition: return decomposition;
-                case eInterpretation: return interpretation;
-                default: return production;
-            }
-        }
-
-        RuleSet production;
-        RuleSet decomposition;
-        RuleSet interpretation;
-    };
+    using RuleGroup = core::RuleGroup;
+    static const Rule& backendRule(const LsysRule& rule) { return dynamic_cast<const Rule&>(rule); }
+    static Rule& backendRule(LsysRule& rule) { return dynamic_cast<Rule&>(rule); }
     using RuleGroupList = std::vector<RuleGroup>;
 
     struct IterationControl {
@@ -193,29 +174,16 @@ protected:
     }
 
     void appendRules(const Lsystem& system) {
-        const auto append = [&](const RuleGroupList& groups) {
-            for (std::size_t index = 0; index < groups.size(); ++index) {
-                auto& target = ensureGroup(index);
-                for (auto type : {eProduction, eDecomposition, eInterpretation}) {
-                    auto& rules = target.getGroup(type);
-                    const auto& imported = groups[index].getGroup(type);
-                    rules.insert(rules.end(), imported.begin(), imported.end());
-                }
-            }
-        };
-        if (&system == this) {
-            const auto snapshot = rules_;
-            append(snapshot);
-        } else append(system.rules_);
+        RuleGroup::appendCopies(rules_, system.rules_);
         ++ruleRevision_;
     }
 
-    template<class Value>
-    Rule& registerRule(Value&& rule, eRuleType type, std::size_t group) {
-        auto& candidates = ensureGroup(group).getGroup(type);
-        candidates.push_back(std::forward<Value>(rule));
+    Rule& registerRule(const Rule& rule, eRuleType type, std::size_t group) {
+        auto owned = rule.clone();
+        Rule& registered = backendRule(*owned);
+        ensureGroup(group).add(type, std::move(owned));
         ++ruleRevision_;
-        return candidates.back();
+        return registered;
     }
 
     RuleMap selectRules(eRuleType type, std::size_t group, eDirection direction, bool* hasQuery = nullptr) const {
@@ -225,9 +193,9 @@ protected:
         typename RuleMap::RulePtrSet selected;
         const auto select = [&](const RuleSet& candidates) {
             for (const auto& rule : candidates) {
-                if (!rule.isCompatible(direction)) continue;
-                selected.push_back(&rule);
-                if (hasQuery && rule.hasQuery()) *hasQuery = true;
+                if (!rule->isCompatible(direction)) continue;
+                selected.push_back(&backendRule(*rule));
+                if (hasQuery && rule->hasQuery()) *hasQuery = true;
             }
         };
         select(rules_[group].getGroup(type));
