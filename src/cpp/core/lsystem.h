@@ -231,6 +231,10 @@ protected:
         return RuleMap(selected, direction);
     }
 
+    RuleMap selectInterpretationRules(std::size_t group) const {
+        return selectRules(eInterpretation, group, eForward);
+    }
+
     static RewriteResult recursiveStep(const String& source, const RuleMap& rules, std::size_t depth) {
         RewriteResult result;
         const auto end = source.end();

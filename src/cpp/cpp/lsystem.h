@@ -63,7 +63,7 @@ public:
     }
     core::AxialTree interpret(const core::AxialTree& source) const {
         core::ContextMaintainer<LsysContext> scope(&context_);
-        const auto rules = selectRules(eInterpretation, getGroup(), eForward);
+        const auto rules = selectInterpretationRules(getGroup());
         if (rules.empty()) return source;
         core::AxialTree working = source;
         core::AxialTree output;

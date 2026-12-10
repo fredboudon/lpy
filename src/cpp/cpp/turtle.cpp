@@ -168,7 +168,7 @@ PGL::ScenePtr Lsystem::sceneInterpretation(const core::AxialTree& source) const
     auto working = source;
     PGL::PglTurtle turtle;
     auto error = [](const std::string& message) { throw std::invalid_argument(message); };
-    const auto rules = selectRules(eInterpretation, getGroup(), eForward);
+    const auto rules = selectInterpretationRules(getGroup());
     if (working.empty() || rules.empty())
         return core::render::scene(working, turtle, nativeTurtleAdapter, error);
 

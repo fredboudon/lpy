@@ -445,9 +445,6 @@ pgl_hash_map_string<std::string> Lsystem::get_rule_fonction_table() const
   return result;
 }
 
-RulePtrMap Lsystem::__getRules(eRuleType type, size_t group, eDirection direction, bool* hasQuery)
-{ return selectRules(type, group, direction, hasQuery); }
-
 void Lsystem::setDebugger(DebuggerPtr debugger, boost::python::object owner)
 {
     if (!debugger) {
@@ -784,8 +781,7 @@ void Lsystem::stepInterpretation(core::AxialTree& wstring)
 {
   ACQUIRE_RESSOURCE
   if ( wstring.empty() )return;
-  bool homHasQuery = false;
-  RulePtrMap interpretation = __getRules(eInterpretation,__currentGroup,eForward,&homHasQuery);
+  const auto interpretation = selectInterpretationRules(__currentGroup);
   __recursiveStepInterpretation(wstring,interpretation,__context.turtle,__context.pyturtle(),interpretationDepth_);
   RELEASE_RESSOURCE
 }
@@ -812,7 +808,7 @@ core::AxialTree Lsystem::__interpretWithTurtle(core::AxialTree& source, PGL::Tur
         return {};
     }
     if (pyturtle == boost::python::object()) pyturtle = boost::python::object(boost::cref(turtle));
-    const auto rules = __getRules(eInterpretation, __currentGroup, eForward);
+    const auto rules = selectInterpretationRules(__currentGroup);
     TurtleInterpreter interpreter(turtle, pyturtle, __context);
     if (rules.empty()) return interpretTree(source, nullptr, interpreter, interpretationDepth_, collect);
     ContextMaintainer context(&__context);

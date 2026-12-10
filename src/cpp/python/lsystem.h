@@ -259,7 +259,6 @@ protected:
  core::AxialTree __interpretWithTurtle(core::AxialTree& source, PGL::Turtle& turtle, boost::python::object pyturtle,
                                 bool collect);
 
- RulePtrMap __getRules(eRuleType type, size_t group, eDirection direction, bool * hasQuery = NULL);
 
  void __apply_pre_process(core::AxialTree& workstring, bool starteach = true);
  PGL(ScenePtr) __apply_post_process(core::AxialTree& workstring, bool endeach = true);
