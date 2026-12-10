@@ -2,9 +2,8 @@
 #pragma once
 
 #include "lsystem.h"
-#include "parsing/syntax_tree.h"
+#include "lsystembuildplan.h"
 #include <optional>
-#include <type_traits>
 #include <utility>
 #include <vector>
 
@@ -25,22 +24,15 @@ public:
         // A compiled backend may need all module bindings before materializing
         // the axiom and rules. Filters still see declarations in source order.
         if constexpr (Backend::bindModulesFirst) {
-            backend.prepare(tree);
-            std::vector<const syntax::NumericDirectiveNode*> settings;
-            std::vector<const syntax::GroupNode*> groups;
-            std::vector<const syntax::RuleNode*> rules;
-            tree.visit([&](const auto& node) {
-                using Node = std::decay_t<decltype(node)>;
-                if constexpr (std::is_same_v<Node, syntax::NumericDirectiveNode>) settings.push_back(&node);
-                else if constexpr (std::is_same_v<Node, syntax::GroupNode>) groups.push_back(&node);
-                else if constexpr (std::is_same_v<Node, syntax::RuleNode>) rules.push_back(&node);
-                else apply(node, backend);
-            });
+            LsystemBuildPlan plan;
+            backend.prepare(tree, plan);
+            for (const auto& binding : plan.bindings)
+                std::visit([&](const auto* node) { apply(*node, backend); }, binding);
             backend.finishBindings();
             applyAxiom(backend);
-            for (const auto* setting : settings) apply(*setting, backend);
-            for (const auto* group : groups) apply(*group, backend);
-            for (const auto* rule : rules) apply(*rule, backend);
+            for (const auto* setting : plan.settings) apply(*setting, backend);
+            for (const auto* group : plan.groups) apply(*group, backend);
+            for (const auto* rule : plan.rules) apply(*rule, backend);
         } else {
             tree.visit([&](const auto& node) { apply(node, backend); });
             backend.compile();

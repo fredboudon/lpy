@@ -1498,23 +1498,15 @@ public:
     SourceBuilder(const core::syntax::SourceDocument& document, LsysContext& context, const std::string& filename)
         : document(document), context(context), filename(filename) {}
 
-    void prepare(const core::syntax::SyntaxTree& tree)
+    void prepare(const core::syntax::SyntaxTree& tree, core::LsystemBuildPlan& plan)
     {
-        source = detail::lowerModel(document.source, document.layout, tree);
+        source = detail::lowerModel(document.source, document.layout, tree, plan);
         compiled = std::make_shared<CompiledModel>(source);
     }
 
-    // Host code, section markers and directives such as Axiom have already
-    // been lowered to compiler inputs or to the native axiom tokens.
-    void lower(const core::syntax::HostCodeNode&) {}
-    void lower(const core::syntax::SectionNode&) {}
-    void lower(const core::syntax::DirectiveNode&) {}
-    void lower(const core::syntax::EndGroupNode&) {}
-    void lower(const core::syntax::InitialisationNode&) {}
-
     int evaluateScale(const core::syntax::ModuleNode& line)
     {
-        const auto index = nextModule++;
+        const auto index = source.index(line);
         return line.metadata.scale
             ? compiled->directiveInteger(scaleSymbol(index), line.source.line, "scale")
             : core::ModuleClass::DEFAULT_SCALE;
@@ -1576,9 +1568,9 @@ public:
 
     void modulesAdded(const core::syntax::ModuleNode&) {}
 
-    core::ModuleClassList resolveFilter(const core::syntax::FilterNode&)
+    core::ModuleClassList resolveFilter(const core::syntax::FilterNode& node)
     {
-        const auto& names = source.filters.at(nextFilter++);
+        const auto& names = source.filters.at(source.index(node));
         core::ModuleClassList modules;
         modules.reserve(names.size());
         for (const auto& name : names) modules.push_back(bindings->getClass(name));
@@ -1622,22 +1614,22 @@ public:
 
     std::optional<std::size_t> evaluateNumeric(const core::syntax::NumericDirectiveNode& node)
     {
-        return compiled->directiveInteger<std::size_t>(numericSymbol(nextNumeric++), node.expression.line,
+        return compiled->directiveInteger<std::size_t>(numericSymbol(source.index(node)), node.expression.line,
                                                        core::syntax::numericDirectiveName(node.setting));
     }
 
     std::size_t evaluateGroup(const core::syntax::GroupNode& node)
     {
         const auto line = node.expression.line;
-        const auto group = compiled->directiveInteger(groupSymbol(nextGroup++), line, "group");
+        const auto group = compiled->directiveInteger(groupSymbol(source.index(node)), line, "group");
         if (group < 0)
             throw std::runtime_error("line " + std::to_string(line) + ": Invalid value for group : " + std::to_string(group));
         return static_cast<std::size_t>(group);
     }
 
-    LsysRule prepareRule(const core::syntax::RuleNode&, std::size_t id, std::size_t group, char prefix)
+    LsysRule prepareRule(const core::syntax::RuleNode& node, std::size_t id, std::size_t group, char prefix)
     {
-        const auto index = nextRule++;
+        const auto index = source.index(node);
         const auto& rule = source.rules.at(index);
         const auto& patterns = rule.patterns;
         LsysRule::Patterns nativePatterns{
@@ -1764,11 +1756,6 @@ private:
     LsysContext::LoadedAliases aliases;
     LsysContext::LoadedAttributes attributes;
     std::unordered_map<const core::ModuleClass*, StagedMetadata> metadata;
-    std::size_t nextModule = 0;
-    std::size_t nextFilter = 0;
-    std::size_t nextNumeric = 0;
-    std::size_t nextGroup = 0;
-    std::size_t nextRule = 0;
 };
 
 core::AxialTree Lsystem::derive(const core::AxialTree& source, std::size_t iterations) {

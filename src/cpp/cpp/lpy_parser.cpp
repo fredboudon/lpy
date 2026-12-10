@@ -2,6 +2,7 @@
 #include "lpy_parser.h"
 #include "model_source.h"
 #include "../core/parsing/lexical.h"
+#include "../core/lsystembuildplan.h"
 
 #include <algorithm>
 #include <charconv>
@@ -472,7 +473,7 @@ public:
         if (declaration.declarations.empty()) throw std::runtime_error("expected a module declaration");
         if (!declaration.metadata.otherAttributes.empty())
             throw std::runtime_error("Unsupported module attribute '" + declaration.metadata.otherAttributes.front() + "'");
-        model.moduleLines.push_back(&declaration);
+        model.add(declaration, model.moduleLines, &declaration);
         for (const auto& module : declaration.declarations) {
             if (!module.parameterTypes.empty()) {
                 model.typedModuleIndices.insert_or_assign(module.name, model.typedModules.size());
@@ -487,18 +488,19 @@ public:
 
     void operator()(const syntax::FilterNode& filter)
     {
-        auto& names = model.filters.emplace_back();
+        std::vector<std::string> names;
         const auto modules = parseCppLstring(source, layout, filter.modules, model);
         for (const auto& module : modules.modules) names.emplace_back(module.name.text(source));
+        model.add(filter, model.filters, std::move(names));
     }
 
-    void operator()(const syntax::GroupNode& group) { model.groups.push_back(block(group.expression)); }
+    void operator()(const syntax::GroupNode& group) { model.add(group, model.groups, block(group.expression)); }
     void operator()(const syntax::EndGroupNode&) {}
     void operator()(const syntax::SectionNode&) {}
 
     void operator()(const syntax::NumericDirectiveNode& numeric)
     {
-        model.numericDirectives.push_back(block(numeric.expression));
+        model.add(numeric, model.numericDirectives, block(numeric.expression));
     }
 
     void operator()(const syntax::DirectiveNode& directive)
@@ -514,7 +516,7 @@ public:
 
     void operator()(const syntax::RuleNode& node)
     {
-        model.rules.push_back(readRule(source, layout, node, line, model));
+        model.add(node, model.rules, readRule(source, layout, node, line, model));
     }
 
     void operator()(const syntax::InitialisationNode&) { unsupported(); }
@@ -546,12 +548,12 @@ private:
 
 } // namespace
 
-SourceModel lowerModel(std::string_view source, std::string_view layout, const syntax::SyntaxTree& tree)
+SourceModel lowerModel(std::string_view source, std::string_view layout, const syntax::SyntaxTree& tree, core::LsystemBuildPlan& plan)
 {
     std::size_t line = 1;
     CppLowerer lower(source, layout, line);
     try {
-        tree.visit([&](const auto& node) {
+        plan.collect(tree, [&](const auto& node) {
             line = node.source.line;
             lower(node);
         });
