@@ -2519,3 +2519,66 @@ endlsystem
     assert [module.args for module in derived] == [[3], [4], [7], [8]]
     assert system.axiom[0].args == [2]
     assert len(system.sceneInterpretation(derived)) == 4
+
+
+def test_native_end_hooks_can_edit_or_replace_the_displayed_scene():
+    system = LsystemCpp()
+    sizes = []
+
+    class Plotter:
+        def plot(self, scene):
+            sizes.append(len(scene))
+
+    lpy.registerPlotter(Plotter())
+    try:
+        system.setCode("""\
+void EndEach(DerivationEvent&, const HookScene& scene) {
+    scene.erase(0);
+}
+Axiom: FFF
+production:
+F --> F
+""")
+        tree = system.derive()
+        system.plot(tree, checkLastComputedScene=True)
+        system.plot(tree, checkLastComputedScene=False)
+        assert sizes == [2, 3]
+
+        system.setCode("""\
+void EndEach(DerivationEvent&, const HookScene& scene) {
+    scene.clear();
+}
+HookScene End(DerivationEvent& event, const HookScene& scene) {
+    auto output = event.makeScene();
+    output.append(scene, 0);
+    event.tree.append("F");
+    auto rendered = event.renderScene();
+    output.append(rendered, 3);
+    return output;
+}
+Axiom: FFF
+production:
+F --> F
+""")
+        tree = system.derive()
+        assert len(tree) == 4
+        system.plot(tree, True)
+        system.plot(tree)
+        assert sizes == [2, 3, 2, 4]
+
+        system.setCode("""\
+void End(DerivationEvent& event) {
+    event.replaceScene(event.makeScene());
+}
+Axiom: FF
+production:
+F --> F
+""")
+        system.plot(system.derive(), True)
+        assert sizes == [2, 3, 2, 4, 0]
+
+        system.setCode("Axiom: F\nproduction:\nF --> F\n")
+        system.plot(system.axiom, True)
+        assert sizes == [2, 3, 2, 4, 0, 1]
+    finally:
+        lpy.cleanPlotter()

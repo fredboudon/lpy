@@ -93,9 +93,9 @@ void export_cpp_lsystem()
         .def("sceneInterpretation", +[](const Lsystem& system, const bp::object& source) {
             return system.sceneInterpretation(module_string<core::ParamModule>(source));
         }, bp::arg("source"), "Interpret a module string directly as a PlantGL scene.")
-        .def("plot", +[](const Lsystem& system, const bp::object& source) {
-            system.plot(module_string<core::ParamModule>(source));
-        }, bp::arg("source"))
+        .def("plot", +[](const Lsystem& system, const bp::object& source, bool checkLastComputedScene) {
+            system.plot(module_string<core::ParamModule>(source), checkLastComputedScene);
+        }, (bp::arg("source"), bp::arg("checkLastComputedScene") = false))
         .def("decompose", +[](const Lsystem& system, const bp::object& source) {
             return system.decompose(module_string(source));
         }, bp::arg("source"))

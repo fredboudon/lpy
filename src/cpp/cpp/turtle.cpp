@@ -192,8 +192,11 @@ PGL::ScenePtr Lsystem::sceneInterpretation(const core::AxialTree& source) const
     });
 }
 
-void Lsystem::plot(const core::AxialTree& source) const {
-    core::render::plotScene([&] { return sceneInterpretation(source); }, [&](DerivationHook hook) {
+void Lsystem::plot(const core::AxialTree& source, bool checkLastComputedScene) const {
+    core::render::plotScene([&] {
+        if (checkLastComputedScene && lastComputedScene_) return lastComputedScene_;
+        return sceneInterpretation(source);
+    }, [&](DerivationHook hook) {
         core::ContextMaintainer<LsysContext> scope(&context_);
         context_.runHook(hook, source);
     });

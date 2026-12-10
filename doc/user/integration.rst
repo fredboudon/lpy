@@ -246,6 +246,24 @@ entry and is available for a displayed frame. A missing scene converts to
 scene pointer through ``nativeHandle()``. Scene and tree views are valid only
 during the callback.
 
+Both callbacks can edit the scene with ``erase(index)``, ``clear()`` or
+``append(otherScene, index)``. To replace it, return a ``HookScene`` or call
+``event.replaceScene(scene)``. Use ``event.makeScene()`` to start with an
+empty scene or ``event.renderScene()`` to interpret the current, possibly
+edited chain.
+
+.. code-block:: cpp
+
+    HookScene End(DerivationEvent& event, const HookScene& scene) {
+        auto result = event.makeScene();
+        if (scene && !scene.empty()) result.append(scene, 0);
+        return result;
+    }
+
+Pass ``checkLastComputedScene=True`` to ``system.plot(tree)`` to display the
+scene produced by the most recent derivation, as with the Python backend.
+An empty replacement scene is displayed as an empty scene.
+
 Graphical Parameters Manipulation
 =====================================
 

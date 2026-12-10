@@ -73,7 +73,12 @@ LPY_MODEL_ABI(
     };
 
     struct HookSceneAccess {
-        const void* (*get)(void*) noexcept;
+        void* (*get)(void*) noexcept;
+        void* (*create)(void*, bool render) noexcept;
+        bool (*replace)(void*, const void*) noexcept;
+        void (*clear)(void*) noexcept;
+        bool (*erase)(void*, std::size_t) noexcept;
+        bool (*append)(void*, const void*, std::size_t) noexcept;
         std::size_t (*size)(const void*) noexcept;
         bool (*shapeId)(const void*, std::size_t, std::uint32_t*) noexcept;
     };

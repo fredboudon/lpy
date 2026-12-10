@@ -30,14 +30,15 @@ public:
 
     void undeclare(const std::string& name) { undeclareModule(name); }
 
-    using SceneProvider = std::function<PGL::ScenePtr()>;
+    using SceneProvider = std::function<PGL::ScenePtr(bool currentTree)>;
 
     void onDerivationHook(DerivationHook hook, core::AxialTree& source) override { runHook(hook, source); }
 
     bool hasHook(DerivationHook hook) const { return bool(hooks_[static_cast<std::size_t>(hook)]); }
 
-    void runHook(DerivationHook hook, core::AxialTree& source, const SceneProvider& scene = {}) {
-        if (const auto& callback = hooks_[static_cast<std::size_t>(hook)]) callback(*this, source, &source, scene);
+    PGL::ScenePtr runHook(DerivationHook hook, core::AxialTree& source, const SceneProvider& scene = {}) {
+        if (const auto& callback = hooks_[static_cast<std::size_t>(hook)]) return callback(*this, source, &source, scene);
+        return {};
     }
 
     void runHook(DerivationHook hook, const core::AxialTree& source) {
@@ -53,7 +54,7 @@ public:
 
 private:
     friend class Lsystem;
-    using Hook = std::function<void(LsysContext&, const core::AxialTree&, core::AxialTree*, const SceneProvider&)>;
+    using Hook = std::function<PGL::ScenePtr(LsysContext&, const core::AxialTree&, core::AxialTree*, const SceneProvider&)>;
     std::array<Hook, 7> hooks_;
 
     using LoadedAliases = std::vector<std::pair<std::string, core::ModuleClassPtr>>;

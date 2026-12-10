@@ -861,7 +861,7 @@ private:
 
 class HookScene {
 public:
-    HookScene(const void* scene, const HookSceneAccess& access) : scene_(scene), access_(access) {}
+    HookScene(void* scene, const HookSceneAccess& access) : scene_(scene), access_(access) {}
     explicit operator bool() const { return scene_ != nullptr; }
     std::size_t size() const { return scene_ ? access_.size(scene_) : 0; }
     bool empty() const { return size() == 0; }
@@ -870,10 +870,21 @@ public:
         if (!scene_ || !access_.shapeId(scene_, index, &id)) throw std::out_of_range("No shape at index");
         return id;
     }
+    void clear() const {
+        if (!scene_) throw std::logic_error("Cannot edit a missing scene");
+        access_.clear(scene_);
+    }
+    void erase(std::size_t index) const {
+        if (!scene_ || !access_.erase(scene_, index)) throw std::out_of_range("No shape at index");
+    }
+    void append(const HookScene& source, std::size_t index) const {
+        if (!scene_ || !source.scene_ || !access_.append(scene_, source.scene_, index))
+            throw std::out_of_range("Cannot append shape from callback scene");
+    }
     const void* nativeHandle() const { return scene_; }
 
 private:
-    const void* scene_;
+    void* scene_;
     const HookSceneAccess& access_;
 };
 
@@ -885,10 +896,23 @@ struct DerivationEvent {
     const HookAccess& access;
 
     HookScene scene() const { return {access.scene.get(context), access.scene}; }
+    HookScene makeScene() const { return createScene(false); }
+    HookScene renderScene() const { return createScene(true); }
+    void replaceScene(const HookScene& scene) const {
+        if (!scene || !access.scene.replace(context, scene.nativeHandle()))
+            throw std::logic_error("Cannot replace the callback scene");
+    }
     void useGroup(std::size_t group) const { access.setGroup(context, group); }
     void forward() const { access.setForward(context, true); }
     void backward() const { access.setForward(context, false); }
     void stop() const { access.stop(context); }
+
+private:
+    HookScene createScene(bool render) const {
+        auto* scene = access.scene.create(context, render);
+        if (!scene) throw std::logic_error("Scene creation requires EndEach or End");
+        return {scene, access.scene};
+    }
 };
 }
 )cpp";
@@ -896,16 +920,21 @@ struct DerivationEvent {
     output << R"cpp(
 namespace {
 struct NoHook {};
+template<class Invoke>
+void invokeCallback(DerivationEvent& event, Invoke invoke) {
+    if constexpr (std::is_same_v<std::decay_t<decltype(invoke())>, HookScene>) event.replaceScene(invoke());
+    else invoke();
+}
 template<class WithScene, class WithEvent, class WithoutEvent>
 int invokeHook(DerivationEvent* event, WithScene withScene, WithEvent withEvent, WithoutEvent withoutEvent) {
     if constexpr (!std::is_same_v<decltype(withScene(*event, event->scene())), NoHook>) {
-        if (event) withScene(*event, event->scene());
+        if (event) invokeCallback(*event, [&] { return withScene(*event, event->scene()); });
         return 1;
     } else if constexpr (!std::is_same_v<decltype(withEvent(*event)), NoHook>) {
-        if (event) withEvent(*event);
+        if (event) invokeCallback(*event, [&] { return withEvent(*event); });
         return 1;
     } else if constexpr (!std::is_same_v<decltype(withoutEvent()), NoHook>) {
-        if (event) withoutEvent();
+        if (event) invokeCallback(*event, withoutEvent);
         return 1;
     }
     return 0;
@@ -1271,6 +1300,8 @@ struct HookState {
     const LsysContext::SceneProvider& renderScene;
     Production production;
     std::optional<PGL::ScenePtr> snapshot;
+    std::vector<PGL::ScenePtr> createdScenes;
+    PGL::ScenePtr replacement;
 };
 
 const HookAccess hookAccess{
@@ -1314,15 +1345,59 @@ const HookAccess hookAccess{
         }
     },
     {
-        [](void* event) noexcept -> const void* {
+        [](void* event) noexcept -> void* {
             auto& state = *static_cast<HookState*>(event);
             if (!state.renderScene) return nullptr;
             try {
-                if (!state.snapshot) state.snapshot.emplace(state.renderScene());
+                if (!state.snapshot) state.snapshot.emplace(state.renderScene(false));
                 return state.snapshot->get();
             } catch (...) {
                 state.production.error = std::current_exception();
                 return nullptr;
+            }
+        },
+        [](void* event, bool render) noexcept -> void* {
+            auto& state = *static_cast<HookState*>(event);
+            if (!state.renderScene) return nullptr;
+            try {
+                auto scene = render ? state.renderScene(true) : PGL::ScenePtr(new PGL::Scene);
+                state.createdScenes.push_back(scene);
+                return scene.get();
+            } catch (...) {
+                state.production.error = std::current_exception();
+                return nullptr;
+            }
+        },
+        [](void* event, const void* scene) noexcept {
+            auto& state = *static_cast<HookState*>(event);
+            if (state.snapshot && state.snapshot->get() == scene) {
+                state.replacement = *state.snapshot;
+                return true;
+            }
+            for (const auto& candidate : state.createdScenes) {
+                if (candidate.get() == scene) {
+                    state.replacement = candidate;
+                    return true;
+                }
+            }
+            return false;
+        },
+        [](void* scene) noexcept { static_cast<PGL::Scene*>(scene)->clear(); },
+        [](void* scene, std::size_t index) noexcept {
+            auto& target = *static_cast<PGL::Scene*>(scene);
+            if (index >= target.size()) return false;
+            target.erase(target.begin() + index);
+            return true;
+        },
+        [](void* scene, const void* source, std::size_t index) noexcept {
+            auto& target = *static_cast<PGL::Scene*>(scene);
+            const auto& shapes = *static_cast<const PGL::Scene*>(source);
+            if (index >= shapes.size()) return false;
+            try {
+                target.add(shapes.getAt(index));
+                return true;
+            } catch (...) {
+                return false;
             }
         },
         [](const void* scene) noexcept -> std::size_t { return static_cast<const PGL::Scene*>(scene)->size(); },
@@ -1587,11 +1662,13 @@ public:
             hooks[index] = [compiled = compiled, bindings = bindings, hook, index, filename = filename]
                 (LsysContext& active, const core::AxialTree& source, core::AxialTree* editable,
                  const LsysContext::SceneProvider& scene) {
-                HookState event{active, source, editable, scene, {{}, {}, *bindings, nullptr, compiled}, {}};
+                HookState event{active, source, editable, scene, {{}, {}, *bindings, nullptr, compiled}, {}, {}, {}};
                 const auto status = hook(&event, active.getIterationNb(), &hookAccess);
                 if (event.production.error) std::rethrow_exception(event.production.error);
                 if (status < 0)
                     throw std::runtime_error(filename + ": exception in C++ " + hookNames[index]);
+                if (event.replacement) return event.replacement;
+                return event.snapshot.value_or(PGL::ScenePtr{});
             };
         }
         context.replaceLoadedDeclarations(declarations, aliases, std::move(attributes));
@@ -1687,20 +1764,26 @@ private:
 core::AxialTree Lsystem::derive(const core::AxialTree& source, std::size_t iterations) {
     core::ContextMaintainer<LsysContext> scope(&context_);
     context_.enableEarlyReturn(false);
+    lastComputedScene_ = {};
+    PGL::ScenePtr sceneForPlot;
     auto result = deriveWithCallbacks(*this, context_, source, 0, iterations, false,
-        [this](DerivationHook hook, core::AxialTree& tree, bool displayFrame) {
+        [&](DerivationHook hook, core::AxialTree& tree, bool displayFrame) {
+            if (hook == DerivationHook::EndEach) sceneForPlot = {};
             if (!context_.hasHook(hook)) return;
             if (hook == DerivationHook::EndEach || hook == DerivationHook::End) {
                 const auto input = tree;
-                context_.runHook(hook, tree, [&] {
+                auto scene = context_.runHook(hook, tree, [&](bool currentTree) {
+                    if (currentTree) return sceneInterpretation(tree);
                     return core::render::callbackScene(displayFrame, [&] { return sceneInterpretation(input); });
                 });
+                if (scene) sceneForPlot = std::move(scene);
             } else context_.runHook(hook, tree);
         },
         [](core::AxialTree&, std::size_t) {},
         [](core::AxialTree&, std::size_t) { return true; },
         [this] { return IterationControl{getDirection(), getGroup()}; });
     context_.enableEarlyReturn(false);
+    lastComputedScene_ = std::move(sceneForPlot);
     return result;
 }
 
@@ -1746,6 +1829,7 @@ void Lsystem::loadDocument(const core::syntax::SourceDocument& document, const s
     Base::operator=(loaded);
     backend.publish();
     moduleFactory_ = std::move(factory);
+    lastComputedScene_ = {};
 }
 
 } // namespace lpy::cpp

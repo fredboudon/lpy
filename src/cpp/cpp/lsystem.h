@@ -46,6 +46,7 @@ public:
         clearDerivation();
         context_.clear();
         moduleFactory_ = {};
+        lastComputedScene_ = {};
     }
 
     core::AxialTree derive() { return derive(getAxiom(), derivationLength()); }
@@ -68,7 +69,7 @@ public:
         return interpretString(working, rules,
             [this](DerivationHook hook, core::AxialTree& input) { context_.runHook(hook, input); });
     }
-    LPY_API void plot(const core::AxialTree& source) const;
+    LPY_API void plot(const core::AxialTree& source, bool checkLastComputedScene = false) const;
     LPY_API PGL::ScenePtr sceneInterpretation(const core::AxialTree& source) const;
 
     using Base::getDebugger;
@@ -81,6 +82,7 @@ private:
     void loadDocument(const core::syntax::SourceDocument& document, const std::string& filename);
 
     mutable LsysContext context_;
+    PGL::ScenePtr lastComputedScene_;
 };
 
 } // namespace cpp
