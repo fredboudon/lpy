@@ -214,7 +214,9 @@ void Lsystem::writeRuleGroups(std::ostream& out, bool code) const
                 if (id == 0) out << "maximum depth:" << (type == eDecomposition ? decompositionDepth_ : interpretationDepth_) << '\n';
             }
             for (const auto& owned : rules) {
-                auto& rule = backendRule(*owned);
+                auto* local = dynamic_cast<LsysRule*>(owned.get());
+                if (!local) { out << "# external production rule\n"; continue; }
+                auto& rule = *local;
                 out << (code ? rule.getCode() : rule.str()) << '\n';
             }
         }
@@ -227,7 +229,7 @@ Lsystem::isCompiled(){
   for (const auto& group : rules_) {
       for (auto type : {eProduction, eDecomposition, eInterpretation})
           for (const auto& rule : group.getGroup(type))
-              if (!backendRule(*rule).isCompiled()) return false;
+              if (const auto* local = dynamic_cast<const LsysRule*>(rule.get()); local && !local->isCompiled()) return false;
   }
   return true;
   RELEASE_RESSOURCE
@@ -239,7 +241,7 @@ Lsystem::compile(){
   ContextMaintainer m(&__context);
   for (const auto& group : rules_) {
       for (auto type : {eProduction, eDecomposition, eInterpretation})
-          for (auto& rule : group.getGroup(type)) backendRule(*rule).compile();
+          for (auto& rule : group.getGroup(type)) if (auto* local = dynamic_cast<LsysRule*>(rule.get())) local->compile();
   }
   RELEASE_RESSOURCE
 }
@@ -249,7 +251,7 @@ Lsystem::__importPyFunctions(){
   ContextMaintainer m(&__context);
   for (const auto& group : rules_) {
       for (auto type : {eProduction, eDecomposition, eInterpretation})
-          for (auto& rule : group.getGroup(type)) backendRule(*rule).importPyFunction();
+          for (auto& rule : group.getGroup(type)) if (auto* local = dynamic_cast<LsysRule*>(rule.get())) local->importPyFunction();
   }
 }
 
@@ -382,8 +384,8 @@ pgl_hash_map_string<std::string> Lsystem::get_rule_fonction_table() const
   for (const auto& group : rules_) {
       for (auto type : {eProduction, eDecomposition, eInterpretation}) {
           for (const auto& owned : group.getGroup(type)) {
-              const auto& rule = backendRule(*owned);
-              result[rule.functionName()] = rule.name();
+              if (const auto* rule = dynamic_cast<const LsysRule*>(owned.get()))
+                  result[rule->functionName()] = rule->name();
           }
       }
   }

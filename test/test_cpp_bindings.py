@@ -2386,3 +2386,29 @@ D(x) --> F(x)
     target.context().useGroup(2)
     assert target.nbProductionRules(2) == 2
     assert [m.name for m in target.derive(1)] == ["K", "D"]
+
+
+def test_mixed_production_rules_share_matching_and_priority():
+    host = lpy.Lsystem()
+    host.setCode("""module MixedA(x), MixedB(x), MixedC(x)
+Axiom: MixedA(2)
+production:
+MixedA(x):
+    produce MixedB(x + 1)
+MixedC(x):
+    produce MixedA(x * 2)
+""")
+    native = LsystemCpp()
+    native.setCode("""module MixedB(double x), MixedC(double x)
+Axiom: MixedB(0)
+production:
+MixedB(x):
+    nproduce MixedC(x + 4)
+""")
+    host.addProductionRule(native.productionRule())
+    del native
+    host.addProductionRule("MixedB(x):\n    produce MixedA(0)", 0)
+    assert isinstance(host.productionRule(2), LsysRuleCpp)
+    for count, name, value in [(1, "MixedB", 3), (2, "MixedC", 7), (3, "MixedA", 14)]:
+        result = host.derive(count)
+        assert [(module.name, module.args) for module in result] == [(name, [value])]

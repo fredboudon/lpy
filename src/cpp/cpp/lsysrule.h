@@ -102,7 +102,7 @@ private:
         const MatchArguments empty;
         const auto& captures = arguments ? *arguments : empty;
         if (captures.size() != nbParameters()) throw std::invalid_argument("Incorrect number of rule arguments");
-        auto* context = LsysContext::current();
+        auto* context = dynamic_cast<core::LsysContextWithProduction*>(core::LsysContext::activeContext());
         if (context) context->reset_nproduction();
         auto production = body_(captures, currentQuery());
         if (!context || !context->hasPendingProduction()) return production;

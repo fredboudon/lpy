@@ -51,6 +51,14 @@ public:
     std::size_t nbProductionRules(std::size_t group) const { return nbRules(eProduction, group); }
     std::size_t nbDecompositionRules(std::size_t group) const { return nbRules(eDecomposition, group); }
     std::size_t nbInterpretationRules(std::size_t group) const { return nbRules(eInterpretation, group); }
+    void addPolymorphicProductionRule(const LsysRule& rule, std::size_t group = 0) {
+        ensureGroup(group).add(eProduction, rule.clone());
+        ++ruleRevision_;
+    }
+
+    const LsysRule& productionRuleBase(std::size_t index, std::size_t group) const {
+        return *rules_.at(group).getGroup(eProduction).at(index);
+    }
     const Rule& productionRule(std::size_t index, std::size_t group) const {
         return backendRule(*rules_.at(group).getGroup(eProduction).at(index));
     }
@@ -194,7 +202,7 @@ protected:
         const auto select = [&](const RuleSet& candidates) {
             for (const auto& rule : candidates) {
                 if (!rule->isCompatible(direction)) continue;
-                selected.push_back(&backendRule(*rule));
+                selected.push_back(rule.get());
                 if (hasQuery && rule->hasQuery()) *hasQuery = true;
             }
         };
@@ -440,6 +448,14 @@ private:
                 return true;
             }
             return false;
+        }, [&](const LsysRule& rule) {
+            if constexpr (!std::is_same_v<Apply, ApplyRule>)
+                throw std::logic_error("This rule callback requires rules from the host backend");
+            auto candidate = current;
+            if (!rule.rewriteProduction(source, current, destination, candidate, map, direction, accept))
+                return false;
+            next = candidate;
+            return true;
         });
     }
 };

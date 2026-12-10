@@ -7,6 +7,7 @@
 #include <algorithm>
 #include <array>
 #include <iterator>
+#include <functional>
 #include <memory>
 #include <optional>
 #include <variant>
@@ -71,6 +72,11 @@ public:
     std::size_t getGroupId() const { return groupId_; }
     void setGroupId(std::size_t id) { groupId_ = id; }
     bool hasQuery() const { return hasQuery_; }
+    using Position = AxialTree::const_iterator;
+    using AcceptPosition = std::function<bool(Position)>;
+    virtual bool rewriteProduction(const AxialTree& source, Position position, AxialTree& destination,
+                                   Position& end, AxialTree::IteratorMap* map, eDirection direction,
+                                   const AcceptPosition& accept) const = 0;
     virtual bool isCompatible(eDirection direction) const = 0;
     virtual std::vector<std::size_t> predecessorClassIds(eDirection direction) const = 0;
 
@@ -205,6 +211,13 @@ public:
             return false;
         scope.collecting = false;
         return apply(captures);
+    }
+
+    bool rewriteProduction(const String& source, Iterator position, String& destination, Iterator& end,
+                           IteratorMap* map, eDirection direction, const AcceptPosition& accept) const override {
+        return matchAndApply(source, position, destination, end, map, direction, [&](Arguments& captures) {
+            return accept(end) && applyTo(destination, captures, nullptr, direction);
+        });
     }
 
     bool reverse_match(const String& source, Iterator position, const String& destination,

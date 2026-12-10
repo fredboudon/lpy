@@ -68,3 +68,16 @@ Six paires comparent `1b3fcbb` (`before`) au stockage par `unique_ptr<core::Lsys
 | Python avec capture | 1 707,14 | 1 695,30 | −0,84 % |
 
 Les durées sont les médianes des médianes par processus. Le modèle Python statique ralentit dans cinq paires sur six. [240 mesures individuelles](test-perf-rule-groups.csv)
+
+## Exécution de productions Python et C++ dans un même Lsystem
+
+Six paires alternent le parent `1f29026` et la version qui accepte des règles de production mixtes. Les quatre modèles utilisent chacun un seul backend pour mesurer le coût sur les dérivations existantes. Chaque processus vérifie les empreintes des chaînes dérivées et interprétées, puis mesure cinq dérivations de 100 itérations après échauffement avec les builds et les corps C++ en `-O2`.
+
+| Modèle | Avant (ms) | Après (ms) | Écart médian par paire |
+| --- | ---: | ---: | ---: |
+| Python statique | 162,92 | 161,26 | −0,27 % |
+| C++ dynamique | 367,62 | 391,64 | +6,61 % |
+| C++ statique | 76,80 | 81,80 | +6,85 % |
+| Python avec capture | 1 703,35 | 1 728,60 | +1,44 % |
+
+Les durées sont les médianes des médianes par processus. Les deux modèles C++ et le Python avec capture sont plus lents dans chacune des six paires. [240 mesures individuelles](test-perf-mixed-rules.csv)

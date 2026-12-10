@@ -26,15 +26,23 @@ private:
 template<class Rule>
 class RulePtrMap {
 public:
-    using RulePtrSet = std::vector<const Rule*>;
+    using RulePtrSet = RuleIndex::Candidates;
     RulePtrMap() = default;
     explicit RulePtrMap(const RulePtrSet& rules, eDirection direction = eForward)
-        : index_({rules.begin(), rules.end()}, direction, Rule::Matching::isInheritanceModuleMatchingActivated()),
-          size_(rules.size()) {}
+        : index_(rules, direction, Rule::Matching::isInheritanceModuleMatchingActivated()),
+          size_(rules.size()), mixed_(std::any_of(rules.begin(), rules.end(), [](const LsysRule* rule) {
+              return dynamic_cast<const Rule*>(rule) == nullptr;
+          })) {}
 
-    template<class Predicate>
-    bool anyCandidate(std::size_t classId, Predicate matches) const {
-        // Only pointers from RulePtrSet can enter this private index.
+    template<class Predicate, class Foreign>
+    bool anyCandidate(std::size_t classId, Predicate matches, Foreign foreign) const {
+        if (mixed_) {
+            for (const auto* rule : index_[classId]) {
+                const auto* local = dynamic_cast<const Rule*>(rule);
+                if (local ? matches(*local) : foreign(*rule)) return true;
+            }
+            return false;
+        }
         for (const auto* rule : index_[classId])
             if (matches(static_cast<const Rule&>(*rule))) return true;
         return false;
@@ -46,6 +54,7 @@ public:
 private:
     RuleIndex index_;
     std::size_t size_ = 0;
+    bool mixed_ = false;
 };
 
 } // namespace lpy::core
