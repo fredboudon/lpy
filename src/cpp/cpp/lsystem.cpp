@@ -1568,14 +1568,17 @@ public:
 
     void modulesAdded(const core::syntax::ModuleNode&) {}
 
-    core::ModuleClassList resolveFilter(const core::syntax::FilterNode& node)
+    const auto& readFilter(const core::syntax::FilterNode& node) const
     {
-        const auto& names = source.filters.at(source.index(node));
-        core::ModuleClassList modules;
-        modules.reserve(names.size());
-        for (const auto& name : names) modules.push_back(bindings->getClass(name));
-        return modules;
+        return source.filters.at(source.index(node));
     }
+
+    core::ModuleClassPtr resolveFilterModule(core::syntax::SourceSpan name) const
+    {
+        return bindings->getClass(std::string(name.text(document.source)));
+    }
+
+    void filterResolved(const core::syntax::FilterNode&) {}
 
     ModuleFactory moduleFactory() const {
         std::unordered_map<const core::ModuleClass*, CompiledModel::ExternalFactory> factories;

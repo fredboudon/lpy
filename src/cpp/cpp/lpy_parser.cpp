@@ -488,9 +488,10 @@ public:
 
     void operator()(const syntax::FilterNode& filter)
     {
-        std::vector<std::string> names;
+        std::vector<syntax::SourceSpan> names;
         const auto modules = parseCppLstring(source, layout, filter.modules, model);
-        for (const auto& module : modules.modules) names.emplace_back(module.name.text(source));
+        names.reserve(modules.modules.size());
+        for (const auto& module : modules.modules) names.push_back(module.name);
         model.add(filter, model.filters, std::move(names));
     }
 

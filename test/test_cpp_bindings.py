@@ -1591,6 +1591,26 @@ endlsystem
     ]
 
 
+def test_python_filter_arguments_are_evaluated_once_in_source_order():
+    calls = []
+
+    def record(value):
+        calls.append(value)
+        return value
+
+    system = lpy.Lsystem()
+    system.setCode("""\
+module FilterArgumentGap
+ignore: FilterArgumentGap(record(1)) FilterArgumentGap(record(2))
+Axiom: A FilterArgumentGap B
+production:
+A < B --> C
+""", parameters={"record": record})
+    assert calls == [1, 2]
+    assert [module.name for module in system.derive()] == ["A", "FilterArgumentGap", "C"]
+    assert calls == [1, 2]
+
+
 @pytest.mark.parametrize(
     "loader, suffix, body",
     [

@@ -253,15 +253,24 @@ core::ModuleClassPtr parseModuleClass(std::string::const_iterator begin, std::st
     return type;
 }
 
+static std::vector<ParamModule> readPythonFilter(const std::string& operand)
+{
+    const auto tokens = LpyParsing::parselstring(operand);
+    std::vector<ParamModule> modules;
+    modules.reserve(tokens.size());
+    // Keep the evaluated arguments alive through resolution of the whole operand.
+    for (const auto& [id, arguments] : tokens) modules.emplace_back(id, arguments);
+    return modules;
+}
+
+static core::ModuleClassPtr filterModuleClass(const ParamModule& module)
+{
+    return module.getClass();
+}
+
 core::ModuleClassList resolveFilterModules(const std::string& modules)
 {
-    core::ModuleClassList classes;
-    if (!modules.empty()) {
-        const auto tree = parseAxialTree(modules);
-        classes.reserve(tree.size());
-        for (const auto& module : tree) classes.push_back(module.getClass());
-    }
-    return classes;
+    return core::resolveFilterClasses(readPythonFilter(modules), filterModuleClass);
 }
 
 static syntax::ModuleResolver pythonModuleResolver(SourceIterator origin, bool production)
@@ -652,12 +661,17 @@ public:
         comment(module.source);
     }
 
-    core::ModuleClassList resolveFilter(const syntax::FilterNode& filter)
+    auto readFilter(const syntax::FilterNode& filter)
     {
-        auto modules = python::resolveFilterModules(std::string(filter.modules.text(rules)));
-        comment(filter.source);
-        return modules;
+        return readPythonFilter(std::string(filter.modules.text(rules)));
     }
+
+    core::ModuleClassPtr resolveFilterModule(const ParamModule& token)
+    {
+        return filterModuleClass(token);
+    }
+
+    void filterResolved(const syntax::FilterNode& filter) { comment(filter.source); }
 
     std::size_t evaluateGroup(const syntax::GroupNode& declaration)
     {

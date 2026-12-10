@@ -12,6 +12,15 @@ struct ModuleFilter {
     virtual bool isIgnored(const Module&) const = 0;
 };
 
+// The backend supplies tokens and the lookup appropriate to the source scope.
+template<class Tokens, class Resolve>
+ModuleClassList resolveFilterClasses(const Tokens& tokens, Resolve resolve) {
+    ModuleClassList classes;
+    classes.reserve(tokens.size());
+    for (const auto& token : tokens) classes.push_back(resolve(token));
+    return classes;
+}
+
 class ConsiderFilter;
 using ConsiderFilterPtr = std::shared_ptr<ConsiderFilter>;
 

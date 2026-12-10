@@ -81,7 +81,7 @@ struct SourceModel {
     std::vector<const core::syntax::ModuleNode*> moduleLines;
     std::vector<SourceBlock> numericDirectives;
     std::vector<SourceBlock> declarations;
-    std::vector<std::vector<std::string>> filters;
+    std::vector<std::vector<core::syntax::SourceSpan>> filters;
     std::vector<SourceBlock> groups;
     std::vector<SourceRule> rules;
     std::vector<SourcePattern> queries;
