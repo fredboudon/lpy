@@ -239,15 +239,15 @@ void derive_with_polymorphic_core()
 {
     LPY(core::Lsystem) system;
     system.addRule(rename("CoreA", "CoreB"));
-    using Hook = lpy::core::DerivationHook;
+    using Event = lpy::core::DerivationHook;
     struct Context : lpy::cpp::LsysContext {
-        void onDerivationHook(Hook hook, AxialTree&) override { calls.push_back(hook); }
-        std::vector<Hook> calls;
+        void onDerivationHook(Event hook, AxialTree&) override { calls.push_back(hook); }
+        std::vector<Event> calls;
     } context;
     system.addRule(rename("CoreB", "CoreC"), lpy::core::Lsystem::eDecomposition);
     const auto result = system.derive(context, AxialTree{numbered("CoreA", 2)}, 1);
     assert(result == AxialTree{numbered("CoreC", 2)});
-    assert((context.calls == std::vector<Hook>{Hook::Start, Hook::StartEach, Hook::EndEach, Hook::End}));
+    assert((context.calls == std::vector<Event>{Event::Start, Event::StartEach, Event::EndEach, Event::End}));
 }
 } // namespace
 

@@ -104,7 +104,7 @@ protected:
     }
 
     template<class Dispatch>
-    String interpretString(const String& source, const RuleMap& rules, Dispatch dispatch) const {
+    String interpretString(String& source, const RuleMap& rules, Dispatch dispatch) const {
         if (source.empty()) return source;
         dispatch(DerivationHook::StartInterpretation, source);
         auto output = rewriteRecursively(source, rules, interpretationMaxDepth());

@@ -73,7 +73,7 @@ public:
     String derive(LsysContext& context, const String& source, std::size_t iterations, bool inheritance = false) {
         PolymorphicExecution execution(*this, inheritance);
         const ActiveContext active(context);
-        const auto dispatch = [&](DerivationHook hook, String& tree) { context.onDerivationHook(hook, tree); };
+        const auto dispatch = [&](DerivationHook hook, String& tree, bool) { context.onDerivationHook(hook, tree); };
         return deriveWithCallbacks(execution, context, source, 0, iterations, false, dispatch,
             [](String&, std::size_t) {}, [](String&, std::size_t) { return true; },
             [&] { return IterationControl{context.getDirection(), context.getGroup()}; });
@@ -234,19 +234,19 @@ protected:
         String source = input;
         if (start == 0) {
             setIteration(context, 1);
-            dispatch(DerivationHook::Start, source);
+            dispatch(DerivationHook::Start, source, true);
         }
         if ((empty() || source.empty()) && context.return_if_no_matching) {
             if (start + count == derivationLength_) {
                 setIteration(context, derivationLength_);
-                dispatch(DerivationHook::End, source);
+                dispatch(DerivationHook::End, source, true);
             }
             return source;
         }
         if (!source.empty() && count > 0 && !context.isEarlyReturnEnabled()) {
             const auto completed = deriveSteps(execution, context, source, count, context.return_if_no_matching,
                                                previouslyInterpreted, start, dispatch, before, after, getState);
-            if (start + completed == derivationLength_) dispatch(DerivationHook::End, source);
+            if (start + completed == derivationLength_) dispatch(DerivationHook::End, source, true);
         }
         return source;
     }
@@ -265,7 +265,8 @@ protected:
         for (; (matched || !stopOnNoMatch) && index < count; ++index) {
             before(source, index);
             setIteration(context, start + index + 1);
-            dispatch(DerivationHook::StartEach, source);
+            const bool displayFrame = index + 1 == count;
+            dispatch(DerivationHook::StartEach, source, displayFrame);
             const auto state = getState();
             const bool inherit = execution.inheritanceEnabled();
             if (index == 0 || state.direction != previous.direction || state.group != previous.group ||
@@ -290,7 +291,7 @@ protected:
                 matched = matched || decomposed.matched;
                 previouslyInterpreted = false;
             }
-            dispatch(DerivationHook::EndEach, source);
+            dispatch(DerivationHook::EndEach, source, displayFrame);
             if (context.isEarlyReturnEnabled() || !after(source, index)) break;
         }
         return index;

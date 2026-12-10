@@ -167,7 +167,7 @@ struct ModelInterpreter : core::render::TreeInterpreter {
     ModelInterpreter(PGL::PglTurtle& turtle, LsysContext& context, Error error)
         : TreeInterpreter(turtle, nativeTurtleAdapter, error), context(context) {}
 
-    core::AxialTree lifecycle(DerivationHook hook, const core::AxialTree& source) {
+    core::AxialTree lifecycle(DerivationHook hook, core::AxialTree& source) {
         if (hook == DerivationHook::StartInterpretation) begin();
         else turtle.setNoId();
         context.runHook(hook, source);

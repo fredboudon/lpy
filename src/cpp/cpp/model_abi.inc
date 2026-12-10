@@ -64,6 +64,30 @@ LPY_MODEL_ABI(
         bool (*readIterator)(const void*, std::size_t, CaptureView*) noexcept = nullptr;
     };
 
+    struct HookTreeAccess {
+        std::size_t (*size)(void*) noexcept;
+        bool (*read)(void*, std::size_t, CaptureView*) noexcept;
+        bool (*erase)(void*, std::size_t) noexcept;
+        bool (*write)(void*, std::size_t, bool, const char*, std::size_t, const ScalarView*,
+                      std::size_t, const void*, const RecordView*) noexcept;
+    };
+
+    struct HookSceneAccess {
+        const void* (*get)(void*) noexcept;
+        std::size_t (*size)(const void*) noexcept;
+        bool (*shapeId)(const void*, std::size_t, std::uint32_t*) noexcept;
+    };
+
+    struct HookAccess {
+        HookTreeAccess tree;
+        HookSceneAccess scene;
+        void (*setGroup)(void*, std::size_t) noexcept;
+        void (*setForward)(void*, bool) noexcept;
+        void (*stop)(void*) noexcept;
+    };
+
+    using CompiledHook = int (*)(void*, std::size_t, const HookAccess*) noexcept;
+
     using Capture = bool (*)(void*, const char*, std::size_t, const CaptureView*) noexcept;
     using Query = int (*)(void*, bool, std::size_t, void*, Capture) noexcept;
 

@@ -2478,3 +2478,44 @@ endlsystem
         assert sizes == [2, 1]
     finally:
         lpy.cleanPlotter()
+
+
+def test_native_callbacks_edit_the_tree_and_read_end_scenes():
+    system = LsystemCpp()
+    system.setCode("""\
+void Start(DerivationEvent& event) {
+    auto module = event.tree[0];
+    if (module.name != "LifecycleA" || module.args[0].as<std::int64_t>() != 2) throw 1;
+    module.args[0] = 3;
+    event.tree.replace(0, module);
+}
+void StartEach(DerivationEvent& event) {
+    if (event.iteration == 1) event.tree.insert(0, event.tree[0]);
+    if (event.iteration == 1) event.tree.erase(1);
+}
+void EndEach(DerivationEvent& event, const HookScene& scene) {
+    if (event.iteration == 1) {
+        if (scene) throw 1;
+        return;
+    }
+    if (!scene || scene.size() != 2 || scene.shapeId(0) != 0 || scene.shapeId(1) != 1) throw 1;
+    event.tree.erase(event.tree.size() - 1);
+    event.tree.append("F", {7});
+}
+void End(DerivationEvent& event) {
+    event.tree.append("F", {8});
+    const auto scene = event.scene();
+    if (!scene || scene.size() != 3 || scene.nativeHandle() != event.scene().nativeHandle()) throw 1;
+}
+module LifecycleA(std::int64_t x)
+Axiom: LifecycleA(2)
+derivation length: 2
+production:
+LifecycleA(x):
+    produce F(x) LifecycleA(x + 1)
+endlsystem
+""")
+    derived = system.derive()
+    assert [module.args for module in derived] == [[3], [4], [7], [8]]
+    assert system.axiom[0].args == [2]
+    assert len(system.sceneInterpretation(derived)) == 4

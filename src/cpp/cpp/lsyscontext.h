@@ -4,6 +4,7 @@
 #include "matching.h"
 #include "../core/lsyscontext.h"
 #include <functional>
+#include <plantgl/scenegraph/scene/scene.h>
 
 namespace lpy::cpp {
 
@@ -29,10 +30,18 @@ public:
 
     void undeclare(const std::string& name) { undeclareModule(name); }
 
+    using SceneProvider = std::function<PGL::ScenePtr()>;
+
     void onDerivationHook(DerivationHook hook, core::AxialTree& source) override { runHook(hook, source); }
 
+    bool hasHook(DerivationHook hook) const { return bool(hooks_[static_cast<std::size_t>(hook)]); }
+
+    void runHook(DerivationHook hook, core::AxialTree& source, const SceneProvider& scene = {}) {
+        if (const auto& callback = hooks_[static_cast<std::size_t>(hook)]) callback(*this, source, &source, scene);
+    }
+
     void runHook(DerivationHook hook, const core::AxialTree& source) {
-        if (hooks_) hooks_(hook, *this, source);
+        if (const auto& callback = hooks_[static_cast<std::size_t>(hook)]) callback(*this, source, nullptr, {});
     }
 
     void clear() {
@@ -44,8 +53,8 @@ public:
 
 private:
     friend class Lsystem;
-    using Hooks = std::function<void(DerivationHook, LsysContext&, const core::AxialTree&)>;
-    Hooks hooks_;
+    using Hook = std::function<void(LsysContext&, const core::AxialTree&, core::AxialTree*, const SceneProvider&)>;
+    std::array<Hook, 7> hooks_;
 
     using LoadedAliases = std::vector<std::pair<std::string, core::ModuleClassPtr>>;
     using LoadedAttributes = std::vector<std::pair<core::ModuleClassPtr, std::shared_ptr<core::ModuleClassAttributes>>>;

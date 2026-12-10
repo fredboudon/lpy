@@ -18,6 +18,11 @@ PGL::ScenePtr makeScene(PGL::PglTurtle& turtle, Interpret interpret) {
     return turtle.getScene();
 }
 
+template<class SceneProvider>
+PGL::ScenePtr callbackScene(bool displayFrame, SceneProvider scene) {
+    return displayFrame ? scene() : PGL::ScenePtr{};
+}
+
 template<class SceneProvider, class PostDraw = void (*)(DerivationHook)>
 void plotScene(SceneProvider scene, PostDraw postDraw = +[](DerivationHook) {}) {
     plot(scene());

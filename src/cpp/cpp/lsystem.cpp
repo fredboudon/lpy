@@ -5,6 +5,8 @@
 #include "../core/keywordarguments.h"
 #include "../core/lsystembuilder.h"
 #include "../core/parsing/lexical.h"
+#include "../core/render/plot.h"
+#include <plantgl/scenegraph/scene/shape.h>
 
 #include <QFileInfo>
 #include <QLibrary>
@@ -115,9 +117,6 @@ void writeTypedModules(std::ostream& output, const SourceModel& model)
 constexpr const char* hookNames[] = {
     "Start", "End", "StartEach", "EndEach", "PostDraw", "StartInterpretation", "EndInterpretation"
 };
-
-using CompiledHook = int (*)(void*, std::size_t, std::size_t, void (*)(void*, std::size_t) noexcept,
-                             void (*)(void*, bool) noexcept, void (*)(void*) noexcept) noexcept;
 
 void writeSource(std::ostream& output, const SourceModel& model)
 {
@@ -814,18 +813,82 @@ using namespace lpy::cpp;
     output << "} }\n";
     output << R"cpp(
 namespace lpy::cpp {
+class HookTree {
+public:
+    HookTree(void* event, const HookTreeAccess& access) : event_(event), access_(access) {}
+    std::size_t size() const { return access_.size(event_); }
+    bool empty() const { return size() == 0; }
+
+    LpyModule at(std::size_t index) const {
+        CaptureView view;
+        if (!access_.read(event_, index, &view)) throw std::out_of_range("Cannot read module in callback");
+        return capturedModule(view);
+    }
+    LpyModule operator[](std::size_t index) const { return at(index); }
+    void erase(std::size_t index) {
+        if (!access_.erase(event_, index)) throw std::out_of_range("Cannot erase module in callback");
+    }
+    void replace(std::size_t index, const LpyModule& module) { write(index, true, module); }
+    void insert(std::size_t index, const LpyModule& module) { write(index, false, module); }
+    void append(const LpyModule& module) { insert(size(), module); }
+    void append(std::string name, std::initializer_list<LpyArgument> args = {}) {
+        append(lpy_make_module(std::move(name), args));
+    }
+
+private:
+    struct Write {
+        HookTree& tree;
+        std::size_t index;
+        bool replace;
+        bool applied = false;
+    };
+
+    void write(std::size_t index, bool replace, const LpyModule& module) {
+        Write operation{*this, index, replace};
+        Producer producer{&operation, [](void* output, const char* name, std::size_t length,
+                const ScalarView* args, std::size_t count, const void* original, const RecordView* record) noexcept {
+            auto& op = *static_cast<Write*>(output);
+            op.applied = op.tree.access_.write(op.tree.event_, op.index, op.replace, name, length,
+                                               args, count, original, record);
+        }};
+        producer(module);
+        if (!operation.applied) throw std::invalid_argument("Cannot write module in callback");
+    }
+
+    void* event_;
+    const HookTreeAccess& access_;
+};
+
+class HookScene {
+public:
+    HookScene(const void* scene, const HookSceneAccess& access) : scene_(scene), access_(access) {}
+    explicit operator bool() const { return scene_ != nullptr; }
+    std::size_t size() const { return scene_ ? access_.size(scene_) : 0; }
+    bool empty() const { return size() == 0; }
+    std::uint32_t shapeId(std::size_t index) const {
+        std::uint32_t id;
+        if (!scene_ || !access_.shapeId(scene_, index, &id)) throw std::out_of_range("No shape at index");
+        return id;
+    }
+    const void* nativeHandle() const { return scene_; }
+
+private:
+    const void* scene_;
+    const HookSceneAccess& access_;
+};
+
 struct DerivationEvent {
     std::size_t iteration;
     std::size_t size;
+    HookTree tree;
     void* context;
-    void (*setGroup)(void*, std::size_t) noexcept;
-    void (*setForward)(void*, bool) noexcept;
-    void (*requestStop)(void*) noexcept;
+    const HookAccess& access;
 
-    void useGroup(std::size_t group) const { setGroup(context, group); }
-    void forward() const { setForward(context, true); }
-    void backward() const { setForward(context, false); }
-    void stop() const { requestStop(context); }
+    HookScene scene() const { return {access.scene.get(context), access.scene}; }
+    void useGroup(std::size_t group) const { access.setGroup(context, group); }
+    void forward() const { access.setForward(context, true); }
+    void backward() const { access.setForward(context, false); }
+    void stop() const { access.stop(context); }
 };
 }
 )cpp";
@@ -833,9 +896,12 @@ struct DerivationEvent {
     output << R"cpp(
 namespace {
 struct NoHook {};
-template<class WithEvent, class WithoutEvent>
-int invokeHook(DerivationEvent* event, WithEvent withEvent, WithoutEvent withoutEvent) {
-    if constexpr (!std::is_same_v<decltype(withEvent(*event)), NoHook>) {
+template<class WithScene, class WithEvent, class WithoutEvent>
+int invokeHook(DerivationEvent* event, WithScene withScene, WithEvent withEvent, WithoutEvent withoutEvent) {
+    if constexpr (!std::is_same_v<decltype(withScene(*event, event->scene())), NoHook>) {
+        if (event) withScene(*event, event->scene());
+        return 1;
+    } else if constexpr (!std::is_same_v<decltype(withEvent(*event)), NoHook>) {
         if (event) withEvent(*event);
         return 1;
     } else if constexpr (!std::is_same_v<decltype(withoutEvent()), NoHook>) {
@@ -848,13 +914,21 @@ int invokeHook(DerivationEvent* event, WithEvent withEvent, WithoutEvent without
 )cpp";
     for (const char* name : hookNames) {
         output << "namespace { template<class... Args> NoHook " << name << "(const Args&...) { return {}; } }\n"
-               << "LPY_EXPORT int lpy_hook_" << name << "(void* context, std::size_t iteration, std::size_t size, "
-               << "void (*group)(void*, std::size_t) noexcept, void (*forward)(void*, bool) noexcept, "
-               << "void (*stop)(void*) noexcept) noexcept {\n"
-               << "    DerivationEvent event{iteration, size, context, group, forward, stop};\n"
-               << "    try { return invokeHook(context ? &event : nullptr, "
-               << "[](auto& value) { return " << name << "(value); }, "
-               << "[]{ return " << name << "(); }); } catch (...) { return -1; }\n}\n";
+               << "LPY_EXPORT int lpy_hook_" << name
+               << "(void* context, std::size_t iteration, const HookAccess* access) noexcept {\n"
+               << "    auto withEvent = [](auto& value) { return " << name << "(value); };\n"
+               << "    auto withScene = [](auto& value, auto scene) { return ";
+        if (std::string_view(name) == "EndEach" || std::string_view(name) == "End")
+            output << name << "(value, scene)";
+        else
+            output << "NoHook{}";
+        output << "; };\n"
+               << "    auto withoutEvent = [] { return " << name << "(); };\n"
+               << "    try {\n"
+               << "        if (!context) return invokeHook(nullptr, withScene, withEvent, withoutEvent);\n"
+               << "        DerivationEvent event{iteration, access->tree.size(context), {context, access->tree}, context, *access};\n"
+               << "        return invokeHook(&event, withScene, withEvent, withoutEvent);\n"
+               << "    } catch (...) { return -1; }\n}\n";
     }
     output << "namespace lpy::cpp { namespace {\n";
     writeTypedModules(output, model);
@@ -987,7 +1061,7 @@ public:
 
     CompiledHook hook(const char* name) {
         const auto function = resolve<CompiledHook>(std::string("lpy_hook_") + name);
-        return function(nullptr, 0, 0, nullptr, nullptr, nullptr) ? function : nullptr;
+        return function(nullptr, 0, nullptr) ? function : nullptr;
     }
 
     CompiledAxiom axiom() { return resolve<CompiledAxiom>("lpy_axiom"); }
@@ -1189,6 +1263,85 @@ CaptureView moduleCaptureView(const core::ParamModule& module)
     };
     return view;
 }
+
+struct HookState {
+    LsysContext& context;
+    const core::AxialTree& input;
+    core::AxialTree* editable;
+    const LsysContext::SceneProvider& renderScene;
+    Production production;
+    std::optional<PGL::ScenePtr> snapshot;
+};
+
+const HookAccess hookAccess{
+    {
+        [](void* event) noexcept { return static_cast<HookState*>(event)->input.size(); },
+        [](void* event, std::size_t index, CaptureView* view) noexcept {
+            auto& state = *static_cast<HookState*>(event);
+            if (index >= state.input.size()) return false;
+            *view = moduleCaptureView(state.input[index]);
+            return true;
+        },
+        [](void* event, std::size_t index) noexcept {
+            auto& state = *static_cast<HookState*>(event);
+            if (!state.editable || index >= state.input.size()) return false;
+            try {
+                state.editable->erase(state.input.begin() + index);
+                return true;
+            } catch (...) {
+                state.production.error = std::current_exception();
+                return false;
+            }
+        },
+        [](void* event, std::size_t index, bool replace, const char* name, std::size_t length,
+           const ScalarView* args, std::size_t count, const void* original, const RecordView* record) noexcept {
+            auto& state = *static_cast<HookState*>(event);
+            // Use the rule producer so native records and library ownership survive edits.
+            emitModule(&state.production, name, length, args, count, original, record);
+            if (state.production.error) return false;
+            const auto production = std::exchange(state.production.modules, {});
+            const auto* module = production.single();
+            if (!state.editable || !module || index > state.input.size() || (replace && index == state.input.size()))
+                return false;
+            try {
+                if (replace) (*state.editable)[index] = *module;
+                else state.editable->insertAt(index, *module);
+                return true;
+            } catch (...) {
+                state.production.error = std::current_exception();
+                return false;
+            }
+        }
+    },
+    {
+        [](void* event) noexcept -> const void* {
+            auto& state = *static_cast<HookState*>(event);
+            if (!state.renderScene) return nullptr;
+            try {
+                if (!state.snapshot) state.snapshot.emplace(state.renderScene());
+                return state.snapshot->get();
+            } catch (...) {
+                state.production.error = std::current_exception();
+                return nullptr;
+            }
+        },
+        [](const void* scene) noexcept -> std::size_t { return static_cast<const PGL::Scene*>(scene)->size(); },
+        [](const void* scene, std::size_t index, std::uint32_t* id) noexcept {
+            const auto& shapes = *static_cast<const PGL::Scene*>(scene);
+            if (index >= shapes.size()) return false;
+            const auto shape = shapes.getAt(index);
+            const auto* concrete = dynamic_cast<const PGL::Shape*>(shape.get());
+            if (!concrete) return false;
+            *id = concrete->getId();
+            return true;
+        }
+    },
+    [](void* event, std::size_t group) noexcept { static_cast<HookState*>(event)->context.useGroup(group); },
+    [](void* event, bool forward) noexcept {
+        static_cast<HookState*>(event)->context.setDirection(forward ? core::eForward : core::eBackward);
+    },
+    [](void* event) noexcept { static_cast<HookState*>(event)->context.stop(); }
+};
 
 CaptureView captureView(const MatchValue& argument, CaptureStorage& storage)
 {
@@ -1427,30 +1580,22 @@ public:
     }
 
     void publish() {
-        std::array<CompiledHook, std::size(hookNames)> hooks{};
-        bool hasHooks = false;
+        decltype(context.hooks_) hooks;
         for (std::size_t index = 0; index < hooks.size(); ++index) {
-            hooks[index] = compiled->hook(hookNames[index]);
-            hasHooks |= hooks[index] != nullptr;
-        }
-        context.replaceLoadedDeclarations(declarations, aliases, std::move(attributes));
-        if (hasHooks) {
-            context.hooks_ = [compiled = compiled, hooks, filename = filename]
-                (DerivationHook hook, LsysContext& active, const core::AxialTree& source) {
-                const auto index = static_cast<std::size_t>(hook);
-                if (!hooks[index]) return;
-                const auto status = hooks[index](
-                    &active, active.getIterationNb(), source.size(),
-                    [](void* context, std::size_t group) noexcept { static_cast<LsysContext*>(context)->useGroup(group); },
-                    [](void* context, bool forward) noexcept {
-                        static_cast<LsysContext*>(context)->setDirection(forward ? core::eForward : core::eBackward);
-                    },
-                    [](void* context) noexcept { static_cast<LsysContext*>(context)->stop(); }
-                );
+            const auto hook = compiled->hook(hookNames[index]);
+            if (!hook) continue;
+            hooks[index] = [compiled = compiled, bindings = bindings, hook, index, filename = filename]
+                (LsysContext& active, const core::AxialTree& source, core::AxialTree* editable,
+                 const LsysContext::SceneProvider& scene) {
+                HookState event{active, source, editable, scene, {{}, {}, *bindings, nullptr, compiled}, {}};
+                const auto status = hook(&event, active.getIterationNb(), &hookAccess);
+                if (event.production.error) std::rethrow_exception(event.production.error);
                 if (status < 0)
                     throw std::runtime_error(filename + ": exception in C++ " + hookNames[index]);
             };
         }
+        context.replaceLoadedDeclarations(declarations, aliases, std::move(attributes));
+        context.hooks_ = std::move(hooks);
     }
 
 private:
@@ -1543,7 +1688,15 @@ core::AxialTree Lsystem::derive(const core::AxialTree& source, std::size_t itera
     core::ContextMaintainer<LsysContext> scope(&context_);
     context_.enableEarlyReturn(false);
     auto result = deriveWithCallbacks(*this, context_, source, 0, iterations, false,
-        [this](DerivationHook hook, core::AxialTree& tree) { context_.runHook(hook, tree); },
+        [this](DerivationHook hook, core::AxialTree& tree, bool displayFrame) {
+            if (!context_.hasHook(hook)) return;
+            if (hook == DerivationHook::EndEach || hook == DerivationHook::End) {
+                const auto input = tree;
+                context_.runHook(hook, tree, [&] {
+                    return core::render::callbackScene(displayFrame, [&] { return sceneInterpretation(input); });
+                });
+            } else context_.runHook(hook, tree);
+        },
         [](core::AxialTree&, std::size_t) {},
         [](core::AxialTree&, std::size_t) { return true; },
         [this] { return IterationControl{getDirection(), getGroup()}; });

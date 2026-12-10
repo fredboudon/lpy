@@ -517,7 +517,7 @@ Lsystem::__derive( size_t starting_iter ,
         if (index + 1 < nb_iter && __context.isSelectionRequested()) __plot(source, true);
         return true;
     };
-    const auto dispatch = [&](core::DerivationHook hook, core::AxialTree& source) {
+    const auto dispatch = [&](core::DerivationHook hook, core::AxialTree& source, bool) {
         switch (hook) {
         case core::DerivationHook::Start: __apply_pre_process(source, false); break;
         case core::DerivationHook::StartEach: __apply_pre_process(source, true); break;
@@ -589,9 +589,8 @@ Lsystem::__apply_post_process(core::AxialTree& workstring, bool endeach)
 				break;
 		case 2:
 				// if a frame should be displayed, representation is computed
-				if(__context.isFrameDisplayed()) {
-					rep = __sceneInterpretation(workstring);
-				}
+				rep = core::render::callbackScene(__context.isFrameDisplayed(),
+                    [&] { return __sceneInterpretation(workstring); });
 				result = endeach ? __context.endEach(workstring,rep) : __context.end(workstring,rep);
 				break;
 	}

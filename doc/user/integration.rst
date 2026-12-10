@@ -227,6 +227,25 @@ Group and direction changes made in ``StartEach`` apply to that step.
 ``PostDraw`` runs after a successful call to the plotter. A callback exception
 reports the callback name and the model filename.
 
+Use ``event.tree`` to inspect the live chain. Reading a module returns a copy.
+Write it back with ``replace(index, module)`` after modifying its fields.
+``insert(index, module)``, ``erase(index)`` and ``append(module)`` edit the chain
+directly. Derivation callbacks edit the working chain. Interpretation
+callbacks edit the interpretation copy. ``PostDraw`` sees a read-only chain.
+
+.. code-block:: cpp
+
+    void EndEach(DerivationEvent& event, const HookScene& scene) {
+        if (scene && !scene.empty()) event.tree.append("F", {1.0});
+    }
+
+``EndEach`` and ``End`` can take a ``HookScene`` as a second argument or request
+it through ``event.scene()``. The scene represents the chain at callback
+entry and is available for a displayed frame. A missing scene converts to
+``false``. The view exposes ``size()``, ``shapeId(index)`` and a borrowed PlantGL
+scene pointer through ``nativeHandle()``. Scene and tree views are valid only
+during the callback.
+
 Graphical Parameters Manipulation
 =====================================
 
