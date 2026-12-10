@@ -32,7 +32,7 @@
 #include "../core/lsystembuilder.h"
 #include "../core/parsing/syntax_tree.h"
 #include "plot/interpretation.h"
-#include "../core/render/axialtree.h"
+#include "../core/render/plot.h"
 #include "plot/plot.h"
 #include "../core/tracker.h"
 #include <QtCore/QThread>
@@ -597,8 +597,7 @@ Lsystem::__apply_post_process(core::AxialTree& workstring, bool endeach)
 		case 2:
 				// if a frame should be displayed, representation is computed
 				if(__context.isFrameDisplayed()) {
-					__turtle_interpretation(workstring,__context.turtle,__context.pyturtle());
-					rep = __context.turtle.getScene();
+					rep = __sceneInterpretation(workstring);
 				}
 				result = endeach ? __context.endEach(workstring,rep) : __context.end(workstring,rep);
 				break;
@@ -641,9 +640,15 @@ Lsystem::turtle_interpretation( core::AxialTree& workstring, PGL::Turtle& t )
 ScenePtr Lsystem::sceneInterpretation( core::AxialTree& workstring )
 {
   ACQUIRE_RESSOURCE
-  __turtle_interpretation(workstring,__context.turtle,__context.pyturtle());
-  return __context.turtle.getScene();
+  return __sceneInterpretation(workstring);
   RELEASE_RESSOURCE
+}
+
+ScenePtr Lsystem::__sceneInterpretation(core::AxialTree& source)
+{
+    return core::render::makeScene(__context.turtle, [&](PglTurtle& turtle) {
+        __turtle_interpretation(source, turtle, __context.pyturtle());
+    });
 }
 
 void Lsystem::stepInterpretation(core::AxialTree& wstring)
@@ -686,16 +691,11 @@ core::AxialTree Lsystem::__interpretWithTurtle(core::AxialTree& source, PGL::Tur
 
 void
 Lsystem::__plot( core::AxialTree& workstring, bool checkLastComputedScene){
-	ScenePtr result;
-	if (checkLastComputedScene) {
-		result = __lastcomputedscene;
-	}
-	if (is_null_ptr(result)) {
-		__turtle_interpretation(workstring,__context.turtle,__context.pyturtle());
-		result = __context.turtle.getScene();
-	}
-    lpy::python::plot(result);
-	__context.postDraw();
+    core::render::plotScene([&] {
+        if (checkLastComputedScene && !is_null_ptr(__lastcomputedscene)) return __lastcomputedscene;
+        return __sceneInterpretation(workstring);
+    });
+    __context.postDraw();
 }
 
 // #include <plantgl/gui/viewer/pglapplication.h>

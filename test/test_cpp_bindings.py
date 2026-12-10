@@ -2291,6 +2291,7 @@ MoveTo(p) --> MoveTo(p)
         def plot(self, scene):
             rendered.append([shape.id for shape in scene])
 
+    python.context().setPostDraw(lambda: rendered.append("PostDraw"))
     lpy.registerPlotter(Plotter())
     try:
         native.plot(tree)
@@ -2299,7 +2300,7 @@ MoveTo(p) --> MoveTo(p)
         lpy.plot(tree, PglTurtle())
     finally:
         lpy.cleanPlotter()
-    assert rendered == [[1, 3]] * 4
+    assert rendered == [[1, 3], [1, 3], "PostDraw", [1, 3], [1, 3]]
 
 
 def test_direct_turtle_queries_update_borrowed_fields():

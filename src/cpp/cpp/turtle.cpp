@@ -169,16 +169,15 @@ PGL::ScenePtr Lsystem::sceneInterpretation(const core::AxialTree& source) const
     PGL::PglTurtle turtle;
     auto error = [](const std::string& message) { throw std::invalid_argument(message); };
     const auto rules = selectInterpretationRules(getGroup());
-    if (working.empty() || rules.empty())
-        return core::render::scene(working, turtle, nativeTurtleAdapter, error);
-
-    core::render::TreeInterpreter interpreter(turtle, nativeTurtleAdapter, error);
-    interpretTree(working, &rules, interpreter, interpretationMaxDepth(), false);
-    return turtle.getScene();
+    return core::render::makeScene(turtle, [&](PGL::PglTurtle& target) {
+        core::render::TreeInterpreter interpreter(target, nativeTurtleAdapter, error);
+        if (working.empty() || rules.empty()) interpreter.run(working);
+        else interpretTree(working, &rules, interpreter, interpretationMaxDepth(), false);
+    });
 }
 
 void Lsystem::plot(const core::AxialTree& source) const {
-    core::render::plot(sceneInterpretation(source));
+    core::render::plotScene([&] { return sceneInterpretation(source); });
 }
 
 } // namespace lpy::cpp

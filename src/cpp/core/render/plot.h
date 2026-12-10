@@ -11,6 +11,17 @@ LPY_API void registerPglPlotFunction(PlotFunction function);
 LPY_API void cleanPglPlotFunction();
 LPY_API void plot(const PGL::ScenePtr& scene);
 
+template<class Interpret>
+PGL::ScenePtr makeScene(PGL::PglTurtle& turtle, Interpret interpret) {
+    interpret(turtle);
+    return turtle.getScene();
+}
+
+template<class SceneProvider>
+void plotScene(SceneProvider scene) {
+    plot(scene());
+}
+
 typedef std::vector<uint_t> (*GetSelectFunction)();
 typedef void (*SaveImageFunction)(const std::string&, const std::string&);
 typedef uint_t (*WaitSelectFunction)(const std::string&);

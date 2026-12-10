@@ -104,23 +104,25 @@ void saveImage(const std::string& fname, const std::string& format)
 
 
 PGL::ScenePtr scene(AxialTree& tree, PGL::PglTurtle& turtle, const TurtleAdapter& adapter, TreeInterpreter::Error error) {
-    TreeInterpreter(turtle, adapter, error).run(tree);
-    return turtle.getScene();
+    return makeScene(turtle, [&](PGL::PglTurtle& target) {
+        TreeInterpreter(target, adapter, error).run(tree);
+    });
 }
 
 PGL::ScenePtr scene(AxialTree& tree, const StringMatching& matching, PGL::PglTurtle& turtle,
                     const TurtleAdapter& adapter, TreeInterpreter::Error error) {
-    TreeInterpreter(turtle, adapter, error).run(tree, matching);
-    return turtle.getScene();
+    return makeScene(turtle, [&](PGL::PglTurtle& target) {
+        TreeInterpreter(target, adapter, error).run(tree, matching);
+    });
 }
 
 void plot(AxialTree& tree, PGL::PglTurtle& turtle, const TurtleAdapter& adapter, TreeInterpreter::Error error) {
-    plot(scene(tree, turtle, adapter, error));
+    plotScene([&] { return scene(tree, turtle, adapter, error); });
 }
 
 void plot(AxialTree& tree, const StringMatching& matching, PGL::PglTurtle& turtle,
           const TurtleAdapter& adapter, TreeInterpreter::Error error) {
-    plot(scene(tree, matching, turtle, adapter, error));
+    plotScene([&] { return scene(tree, matching, turtle, adapter, error); });
 }
 
 } // namespace lpy::core::render

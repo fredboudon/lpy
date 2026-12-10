@@ -227,6 +227,7 @@ protected:
  Lsystem& operator=(const Lsystem& lsys);
 
  core::AxialTree __homomorphism(core::AxialTree& workstring);
+ PGL(ScenePtr) __sceneInterpretation(core::AxialTree& source);
  void __plot(core::AxialTree& workstring, bool checkLastComputedScene =  false);
  void __turtle_interpretation(core::AxialTree& workstring, PGL::Turtle& t, boost::python::object pyturtle = boost::python::object());
  core::AxialTree __derive( size_t starting_iter ,
