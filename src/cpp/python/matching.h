@@ -76,7 +76,7 @@ public:
     static bool compatible_classes(const core::ModuleClassPtr& module,
                              const core::ModuleClassPtr& pattern) ;
 
-    static bool module_match(const ParamModule& module,
+    static bool module_match(const core::ParamModule& module,
                              const PatternModule& pattern,
                              ArgList& params) ;
 
@@ -125,15 +125,15 @@ public:
 
 class LPY_API MatchingImplementation : public MatchingEngine {
 public:
-    static bool simple_module_matching(const ParamModule& module,
+    static bool simple_module_matching(const core::ParamModule& module,
                                        const PatternModule& pattern,
                                        ArgList& l);
 
-    static bool module_matching_with_star(const ParamModule& module,
+    static bool module_matching_with_star(const core::ParamModule& module,
                                           const PatternModule& pattern,
                                           ArgList& l);
 
-    static bool module_matching_with_star_and_valueconstraints(const ParamModule& module,
+    static bool module_matching_with_star_and_valueconstraints(const core::ParamModule& module,
                                           const PatternModule& pattern,
                                           ArgList& l);
 

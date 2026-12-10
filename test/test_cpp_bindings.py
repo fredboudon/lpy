@@ -1041,6 +1041,46 @@ endlsystem
     ]
 
 
+@pytest.mark.parametrize(
+    "loader, suffix, host, error, message",
+    [
+        (lpy.Lsystem, ".lpy", "def check(n): raise ValueError('bad capture')", ValueError, "bad capture"),
+        (LsystemCpp, ".lcpp", "bool check(double) { throw 42; }", RuntimeError, "exception in C\\+\\+ pattern constraint"),
+    ],
+)
+def test_pattern_constraint_propagates_exception(tmp_path, loader, suffix, host, error, message):
+    model = tmp_path / ("throwing-constraint" + suffix)
+    model.write_text(host + """
+Axiom: A(1,2)
+production:
+A(first, n if check(n)):
+    produce B
+A(first, n):
+    produce C
+endlsystem
+""")
+    system = loader(str(model))
+    with pytest.raises(error, match=message):
+        system.derive()
+
+
+def test_python_literal_comparison_propagates_exception():
+    system = lpy.Lsystem()
+    system.set("""
+class Value:
+    def __eq__(self, other):
+        raise ValueError("comparison failed")
+
+Axiom: A(Value())
+production:
+A(1):
+    produce B
+endlsystem
+""")
+    with pytest.raises(ValueError, match="comparison failed"):
+        system.derive()
+
+
 @pytest.mark.parametrize("loader, suffix", [(lpy.Lsystem, ".lpy"), (LsystemCpp, ".lcpp")])
 def test_pattern_argument_reports_missing_constraint_expression(tmp_path, loader, suffix):
     model = tmp_path / ("empty-pattern-condition" + suffix)

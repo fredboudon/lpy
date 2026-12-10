@@ -37,8 +37,7 @@
 namespace lpy::python {
 namespace {
 
-struct PythonMatching : ArgsCollector {
-    using Module = ParamModule;
+struct PythonMatching : ArgsCollector, core::ModuleArgumentReader<ParamModule::ParameterList> {
     using PatternModule = lpy::python::PatternModule;
     using PatternString = lpy::python::PatternString;
     using Iterator = AxialTree::const_iterator;
@@ -58,20 +57,25 @@ struct PythonMatching : ArgsCollector {
     static bp::object missing_value() { return bp::object(); }
 
     static bp::object single_positional_pack(const Module& module, bool includeName, bool constraints) {
-        if (!includeName && !constraints) return module.getPyArgs();
-        ArgList arguments;
-        if (includeName) append_arg(arguments, name_value(module));
-        append_modargs(arguments, module.getParameterList());
-        return toPyList(arguments);
+        if (!includeName && !constraints) return positional_values(module, 0, module.size());
+        ArgList packed;
+        if (includeName) append_arg(packed, name_value(module));
+        append_modargs(packed, arguments(module));
+        return toPyList(packed);
     }
     static bp::list positional_values(const Module& module, std::size_t first, std::size_t last) {
-        return module.getSlice(first, last);
+        bp::list result;
+        const auto& values = arguments(module);
+        for (auto index = first; index < last; ++index) result.append(values.at(index));
+        return result;
     }
 
     static bp::dict keyword_values(const Module& module, std::size_t from, bool includeName) {
         bp::dict arguments;
         if (includeName) arguments["name"] = name_value(module);
-        module.getNamedParameters(arguments, from);
+        module.forEachNamedParameter<ParameterList>([&](const std::string& name, const bp::object& value) {
+            arguments[name] = value;
+        }, from);
         return arguments;
     }
 
@@ -116,7 +120,7 @@ bool MatchingEngine::isInheritanceModuleMatchingActivated()
 { return Engine::isInheritanceModuleMatchingActivated(); }
 
 bool MatchingEngine::module_match(
-    const ParamModule& module,
+    const core::ParamModule& module,
     const PatternModule& pattern,
     ArgList& params)
 {
@@ -187,7 +191,7 @@ bool MatchingEngine::compatible_classes(
 }
 
 bool MatchingImplementation::simple_module_matching(
-    const ParamModule& module,
+    const core::ParamModule& module,
     const PatternModule& pattern,
     ArgList& l)
 {
@@ -195,7 +199,7 @@ bool MatchingImplementation::simple_module_matching(
 }
 
 bool MatchingImplementation::module_matching_with_star(
-    const ParamModule& module,
+    const core::ParamModule& module,
     const PatternModule& pattern,
     ArgList& l)
 {
@@ -203,7 +207,7 @@ bool MatchingImplementation::module_matching_with_star(
 }
 
 bool MatchingImplementation::module_matching_with_star_and_valueconstraints(
-    const ParamModule& module,
+    const core::ParamModule& module,
     const PatternModule& pattern,
     ArgList& l)
 {

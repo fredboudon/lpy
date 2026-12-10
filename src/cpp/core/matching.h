@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #pragma once
 
+#include "module.h"
 #include "matching_tmpl.h"
 #include <algorithm>
 #include <iterator>
@@ -19,12 +20,25 @@ struct MatchingModes {
     };
 };
 
+template<class List>
+struct ModuleArgumentReader {
+    using Module = core::ParamModule;
+    using ParameterList = List;
+
+    static const ParameterList& arguments(const Module& module) {
+        return module.readArguments<ParameterList>();
+    }
+    static const typename ParameterList::value_type& argument_at(const Module& module, std::size_t index) {
+        return arguments(module).at(index);
+    }
+};
+
 // The backend supplies value conversions and language-specific capture objects.
 // Traversal, arity, argument positions and capture ordering are shared.
 template<class Backend>
 class MatchingEngine : public MatchingModes {
 public:
-    using Module = typename Backend::Module;
+    using Module = core::ParamModule;
     using PatternString = typename Backend::PatternString;
     using PatternIterator = typename PatternString::const_iterator;
     using ReversePatternIterator = typename PatternString::const_reverse_iterator;
@@ -55,7 +69,7 @@ public:
         const bool sameClass = inheritance_ ? module.isinstance(pattern.getClass()) : module.sameName(pattern);
         if (method == eMSimple) {
             if (!sameClass || module.size() != pattern.size()) return false;
-            Backend::append_modargs(captures, module.getParameterList());
+            Backend::append_modargs(captures, Backend::arguments(module));
             return true;
         }
 
@@ -88,7 +102,7 @@ public:
         }
         for (std::size_t index = 0; index < fixed; ++index) {
             const auto& variable = pattern.getAt(firstFixed + index);
-            const auto& value = module.getAt(index);
+            const auto& value = Backend::argument_at(module, index);
             if (constraints && !Backend::is_compatible(variable, value)) return false;
             if (!constraints || variable.isNamed()) Backend::append_arg_ref(matched, value);
         }

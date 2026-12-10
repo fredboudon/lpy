@@ -169,6 +169,7 @@ protected:
         return total > count ? total - count : 0;
     }
 
+public:
     template<class List>
     const List& readArguments() const {
         if (!arguments_) {
@@ -179,6 +180,17 @@ protected:
         return static_cast<const Arguments<List>&>(*arguments_).values;
     }
 
+    // fromIndex is relative to the declared names, after any unnamed arguments.
+    template<class List, class Visitor>
+    void forEachNamedParameter(Visitor&& visit, std::size_t fromIndex = 0) const {
+        const auto first = firstNamedParameter();
+        const auto& args = readArguments<List>();
+        for (const auto& [name, position] : getClass()->getParameterNameDict()) {
+            if (position >= fromIndex) visit(name, args.at(first + position));
+        }
+    }
+
+protected:
     template<class List>
     List& editArguments() {
         if (!arguments_) arguments_ = std::make_shared<Arguments<List>>();
@@ -227,14 +239,9 @@ public:
         setAt(getValidParameterPosition(name), value);
     }
 
-    // fromIndex is relative to the declared names, after any unnamed arguments.
     template<class Visitor>
     void forEachNamedParameter(Visitor&& visit, std::size_t fromIndex = 0) const {
-        const auto first = firstNamedParameter();
-        const auto& args = __constargs();
-        for (const auto& [name, position] : getClass()->getParameterNameDict()) {
-            if (position >= fromIndex) visit(name, args.at(first + position));
-        }
+        ParamModule::forEachNamedParameter<ParameterList>(std::forward<Visitor>(visit), fromIndex);
     }
 
 protected:

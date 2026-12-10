@@ -27,8 +27,7 @@ using core::ModuleFilter;
 
 namespace detail {
 
-struct NativeMatching {
-    using Module = ParamModule;
+struct NativeMatching : core::ModuleArgumentReader<ParamModule::ParameterList> {
     using PatternModule = cpp::PatternModule;
     using PatternString = cpp::PatternString;
     using Iterator = AxialTree::const_iterator;
@@ -66,19 +65,19 @@ struct NativeMatching {
         MatchValue::List values;
         values.reserve(module.size() + std::size_t(includeName));
         if (includeName) values.push_back(name_value(module));
-        append_modargs(values, module.getParameterList());
+        append_modargs(values, arguments(module));
         return {std::move(values)};
     }
     static MatchValue positional_values(const Module& module, std::size_t first, std::size_t last) {
         MatchValue::List values;
         values.reserve(last - first);
-        for (auto index = first; index < last; ++index) values.push_back({module.getAt(index)});
+        for (auto index = first; index < last; ++index) values.push_back({argument_at(module, index)});
         return {std::move(values)};
     }
     static MatchValue keyword_values(const Module& module, std::size_t from, bool includeName) {
         MatchValue::Keywords values;
         if (includeName) values.emplace("name", name_value(module));
-        module.forEachNamedParameter([&](const std::string& name, const PatternValue& value) {
+        module.forEachNamedParameter<ParameterList>([&](const std::string& name, const PatternValue& value) {
             values.insert_or_assign(name, MatchValue{value});
         }, from);
         return {std::move(values)};
@@ -128,7 +127,7 @@ struct NativeMatching {
     static void prepend_n_arg(Arguments& captures, std::size_t count, const MatchValue& value) {
         captures.insert(captures.begin(), count, value);
     }
-    static void append_modargs(Arguments& captures, const Module::ParameterList& values) {
+    static void append_modargs(Arguments& captures, const ParameterList& values) {
         for (const auto& value : values) append_arg_ref(captures, value);
     }
     static Arguments fusion_args(const std::vector<Arguments>& rows) {

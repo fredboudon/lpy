@@ -46,7 +46,8 @@ void matchParameters()
     pattern.append(PatternArgument::capture("**kwds"));
 
     MatchArguments captures;
-    assert(MatchingEngine::module_match(module, pattern, captures));
+    const LPY(core::ParamModule) stored = module;
+    assert(MatchingEngine::module_match(stored, pattern, captures));
     assert(captures.size() == 2);
     const auto& rest = std::get<MatchValue::List>(captures[0].value);
     assert(rest.size() == 1 && std::get<std::string>(std::get<PatternValue>(rest[0].value)) == "leaf");
@@ -68,6 +69,30 @@ void matchParameters()
     MatchingEngine::setInheritanceModuleMatchingActivated(true);
     assert(MatchingEngine::compatible_classes(module.getClass(), base.getClass()));
     MatchingEngine::setInheritanceModuleMatchingActivated(false);
+}
+
+void matchArgumentErrors()
+{
+    const LPY(core::ParamModule) stored = numbered("A", 1);
+    PatternModule pattern("A");
+    pattern.append(PatternArgument::constrainedCapture("x", [](const MatchValue&) -> bool {
+        throw std::domain_error("constraint failed");
+    }));
+    MatchArguments captures{MatchValue{PatternValue{std::int64_t{7}}}};
+    try {
+        MatchingEngine::module_match(stored, pattern, captures);
+        assert(false);
+    } catch (const std::domain_error& error) {
+        assert(std::string(error.what()) == "constraint failed");
+    }
+
+    LPY(core::ParamModuleWithArguments)<double> otherLayout("A");
+    otherLayout.append(1.0);
+    try {
+        MatchingEngine::module_match(otherLayout, pattern, captures);
+        assert(false);
+    } catch (const std::bad_cast&) {}
+    assert(captures.size() == 1 && integer(captures.front()) == 7);
 }
 
 void matchSubpatterns()
@@ -180,6 +205,7 @@ void matchFilteredAndScaledContext()
 int main()
 {
     matchParameters();
+    matchArgumentErrors();
     matchSubpatterns();
     matchAxialContext();
     matchFilteredAndScaledContext();
