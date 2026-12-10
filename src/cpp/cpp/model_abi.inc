@@ -16,7 +16,28 @@ LPY_MODEL_ABI(
         std::size_t textSize = 0;
     };
 
-    using Emit = void (*)(void*, const char*, std::size_t, const ScalarView*, std::size_t, const void*) noexcept;
+    struct FieldView {
+        ScalarView scalar;
+        const void* address = nullptr;
+        const void* type = nullptr;
+    };
+    struct RecordOps {
+        std::size_t count;
+        FieldView (*field)(const void*, std::size_t);
+        void* (*copy)(const void*);
+        void (*destroy)(void*) noexcept;
+        void (*write)(void*, std::size_t, ScalarView);
+        std::shared_ptr<void> clone(const void* value) const {
+            return std::shared_ptr<void>(copy(value), destroy);
+        }
+    };
+    struct RecordView {
+        const RecordOps* ops;
+        const ObjectView* owner;
+        void* transfer = nullptr;
+    };
+
+    using Emit = void (*)(void*, const char*, std::size_t, const ScalarView*, std::size_t, const void*, const RecordView*) noexcept;
     using EmitScalar = void (*)(void*, ScalarView) noexcept;
 
     enum class CaptureKind : std::uint8_t { Missing, Scalar, List, Keywords, Module, Iterator };
@@ -33,7 +54,7 @@ LPY_MODEL_ABI(
         const void* payload = nullptr;
         const void* (*copyPayload)(const void*) noexcept = nullptr;
         void (*deletePayload)(const void*) noexcept = nullptr;
-        ScalarView (*argumentAt)(const void*, std::size_t) noexcept = nullptr;
+        void (*argumentAt)(const void*, std::size_t, void*, void (*)(void*, ScalarView)) = nullptr;
         std::size_t position = 0;
         bool (*readIterator)(const void*, std::size_t, CaptureView*) noexcept = nullptr;
     };
@@ -51,7 +72,7 @@ LPY_MODEL_ABI(
 
     using ScalarValue = std::variant<bool, std::int64_t, std::uint64_t, double, std::string, ObjectValue>;
 
-    ScalarView viewScalar(const ScalarValue& value) noexcept {
+    inline ScalarView viewScalar(const ScalarValue& value) noexcept {
         return std::visit([](const auto& scalar) {
             ScalarView view;
             using Type = std::decay_t<decltype(scalar)>;
@@ -78,7 +99,7 @@ LPY_MODEL_ABI(
         }, value);
     }
 
-    ScalarValue readScalar(ScalarView view) {
+    inline ScalarValue readScalar(ScalarView view) {
         switch (view.kind) {
         case ScalarKind::Boolean: return view.boolean;
         case ScalarKind::Signed: return view.signedInteger;

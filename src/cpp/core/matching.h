@@ -28,7 +28,7 @@ struct ModuleArgumentReader {
     static const ParameterList& arguments(const Module& module) {
         return module.readArguments<ParameterList>();
     }
-    static const typename ParameterList::value_type& argument_at(const Module& module, std::size_t index) {
+    static decltype(auto) argument_at(const Module& module, std::size_t index) {
         return arguments(module).at(index);
     }
 };

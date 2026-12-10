@@ -223,8 +223,8 @@ public:
     using ParameterList = List;
 
     const ParameterList& getParameterList() const { return __constargs(); }
-    const Parameter& getAt(std::size_t index) const { return __constargs().at(index); }
-    Parameter& getAt(std::size_t index) { return __args().at(index); }
+    decltype(auto) getAt(std::size_t index) const { return __constargs().at(index); }
+    decltype(auto) getAt(std::size_t index) { return __args().at(index); }
     void setAt(std::size_t index, const Parameter& value) { getAt(index) = value; }
     void append(const Parameter& value) { __args().push_back(value); }
     void prepend(const Parameter& value) {

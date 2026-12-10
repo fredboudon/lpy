@@ -38,8 +38,10 @@ public:
     }
 
     std::string string(std::size_t index) const override {
-        if (index < size())
-            if (const auto* value = std::get_if<std::string>(&module_.readArguments<ParamModule::ParameterList>().at(index))) return *value;
+        if (index < size()) {
+            auto field = module_.readArguments<ParamModule::ParameterList>().at(index);
+            if (const auto* value = std::get_if<std::string>(&field)) return *value;
+        }
         invalidArgument(index, "a string");
     }
 
@@ -50,7 +52,7 @@ public:
         for (std::size_t i = 0; i < (count == 0 ? 3 : std::min<std::size_t>(count, 3)); ++i) {
             const auto value = static_cast<double>(vector[i]);
             if (count == 0) module_.editArguments<ParamModule::ParameterList>().push_back(value);
-            else module_.editArguments<ParamModule::ParameterList>().at(i) = value;
+            else module_.editArguments<ParamModule::ParameterList>().set(i, value);
         }
     }
 

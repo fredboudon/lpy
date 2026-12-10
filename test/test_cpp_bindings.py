@@ -684,7 +684,32 @@ endlsystem
     # A retained result can be released after the original model is replaced.
     system.setCode("Axiom: B\nproduction:\nB --> C\n")
     assert first[0].name == "A"
+    assert first[0].getParameter("length") == 2.5
     del first
+
+
+def test_typed_records_survive_makestring_and_module_reinsertion():
+    system = LsystemCpp()
+    system.setCode("""\
+module Recorded(std::int64_t value)
+Axiom: A
+production:
+A:
+    const auto sample = makestring(Recorded(7));
+    nsproduce(sample);
+    nsproduce(sample);
+$Recorded(m):
+    produce $m
+endlsystem
+""")
+    tree = system.derive(2)
+    assert [m.args for m in tree] == [[7], [7]]
+    first = tree[0]
+    first[0] = 3.5
+    assert first.args == [3]   # the int64 field is still typed after reinsertion
+    assert tree[1].args == [7]
+    del system
+    assert tree[0].args == [7]
 
 
 def test_module_aliases_share_classes_across_backends_and_follow_contexts(tmp_path):

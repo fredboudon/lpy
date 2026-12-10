@@ -51,9 +51,7 @@ void writeIntegerDirective(std::ostream& output, const std::string& symbol, cons
     output << "); return 0; } catch (...) { return -1; }\n}\n";
 }
 
-#define LPY_MODEL_ABI(...) __VA_ARGS__
-#include "model_abi.inc"
-#undef LPY_MODEL_ABI
+using namespace detail;
 
 #define LPY_MODEL_ABI(...) #__VA_ARGS__
 constexpr const char* modelAbi =
@@ -85,21 +83,15 @@ void writeTypedModules(std::ostream& output, const SourceModel& model)
         declaration << "};\n}\n";
         writeBlock(output, {signature.line, declaration.str()});
 
-        output << "template<class... Args> auto " << factory << "_args(Args&&... args) {\n"
-               << "    return lpy_typed_args<" << params << ">(std::tuple{";
-        for (std::size_t field = 0; field < module.parameters.size(); ++field) {
-            if (field) output << ", ";
-            output << '&' << params << "::" << module.parameters[field];
-        }
-        output << "}, std::forward<Args>(args)...);\n}\n"
+        output << "using " << factory << "_fields = TypedFields<" << params;
+        for (const auto& field : module.parameters) output << ", &" << params << "::" << field;
+        output << ">;\n"
                << "template<class... Args> LpyModule " << factory << "(std::string name, Args&&... args) {\n"
-               << "    auto values = " << factory << "_args(std::forward<Args>(args)...);\n"
-               << "    return {std::move(name), {std::make_move_iterator(values.begin()), "
-                  "std::make_move_iterator(values.end())}};\n}\n"
+               << "    return {std::move(name), LpyFields(" << factory << "_fields::make(std::forward<Args>(args)...))};\n}\n"
                << "template<class... Args> void " << factory
                << "_emit(Producer& producer, std::string_view name, Args&&... args) {\n"
-               << "    const auto values = " << factory << "_args(std::forward<Args>(args)...);\n"
-               << "    producer.append(name, values.data(), values.size());\n}\n"
+               << "    producer.appendOwned(name, &" << factory << "_fields::ops(), "
+               << factory << "_fields::allocate(std::forward<Args>(args)...));\n}\n"
                << "template<class Module> LpyModule " << factory << "_packed(Module module) {\n"
                << "    if (module.args.size() != " << module.parameters.size()
                << ") throw std::invalid_argument(\"Wrong number of typed module arguments\");\n"
@@ -123,6 +115,7 @@ void writeSource(std::ostream& output, const SourceModel& model)
 #include <iterator>
 #include <limits>
 #include <map>
+#include <optional>
 #include <stdexcept>
 #include <memory>
 #include <string>
@@ -239,9 +232,105 @@ private:
     ScalarValue value_;
 };
 
+struct LpyRecord {
+    ObjectValue owner;
+    const RecordOps* ops;
+    LpyScalar at(std::size_t i) const {
+        if (i >= ops->count) throw std::out_of_range("module argument index");
+        const auto field = ops->field(owner.view()->value, i);
+        if (field.type) return LpyScalar(ObjectValue::make(field.address, field.type, owner));
+        return LpyScalar(field.scalar);
+    }
+};
+
+// Model code can inspect or edit makestring results. Keep their record until
+// mutable vector access is requested; unmodified emissions share the record.
+class LpyFields {
+public:
+    using Values = std::vector<LpyScalar>;
+    LpyFields() = default;
+    LpyFields(std::initializer_list<LpyScalar> init) : values_(init) {}
+    explicit LpyFields(LpyRecord record) : record_(std::move(record)) {}
+    LpyFields(CaptureView capture, std::shared_ptr<const void> snapshot)
+        : capture_(capture), snapshot_(std::move(snapshot)) { capture_.payload = snapshot_.get(); }
+
+    std::size_t size() const {
+        if (record_) return record_->ops->count;
+        return snapshot_ ? capture_.count : values_.size();
+    }
+    bool empty() const { return size() == 0; }
+    LpyScalar operator[](std::size_t i) const {
+        if (record_) return record_->at(i);
+        if (!snapshot_) return values_[i];
+        LpyScalar field;
+        capture_.argumentAt(capture_.payload, i, &field, [](void* out, ScalarView scalar) {
+            *static_cast<LpyScalar*>(out) = LpyScalar(scalar);
+        });
+        return field;
+    }
+    LpyScalar& operator[](std::size_t i) { return edit()[i]; }
+    LpyScalar at(std::size_t i) const {
+        if (i >= size()) throw std::out_of_range("module argument index");
+        return (*this)[i];
+    }
+    LpyScalar& at(std::size_t i) { return edit().at(i); }
+    auto begin() { return edit().begin(); }
+    auto end() { return edit().end(); }
+    auto begin() const { return contiguous().begin(); }
+    auto end() const { return contiguous().end(); }
+    const LpyScalar* data() const { return contiguous().data(); }
+    LpyScalar* data() { return edit().data(); }
+    void push_back(const LpyScalar& value) { edit().push_back(value); }
+    template<class... Args> auto& emplace_back(Args&&... args) { return edit().emplace_back(std::forward<Args>(args)...); }
+    void clear() { edit().clear(); }
+    void pop_back() { edit().pop_back(); }
+    void resize(std::size_t n) { edit().resize(n); }
+    void reserve(std::size_t n) { edit().reserve(n); }
+    decltype(auto) front() const { return at(0); }
+    decltype(auto) back() const { return at(size() - 1); }
+    auto& front() { return edit().front(); }
+    auto& back() { return edit().back(); }
+    template<class... Args> auto insert(Args&&... args) { return edit().insert(std::forward<Args>(args)...); }
+    template<class... Args> auto erase(Args&&... args) { return edit().erase(std::forward<Args>(args)...); }
+    const auto& record() const { return record_; }
+    const RecordOps* editedLayout() const {
+        return edited_ && edited_->ops->count == size() ? edited_->ops : nullptr;
+    }
+    void* editedCopy() const {
+        auto ops = edited_->ops;
+        std::unique_ptr<void, void (*)(void*)> copy(ops->copy(edited_->owner.view()->value), ops->destroy);
+        for (std::size_t i = 0; i < size(); ++i) ops->write(copy.get(), i, values_[i].view());
+        return copy.release();
+    }
+    const void* original() const { return snapshot_.get(); }
+private:
+    const Values& contiguous() const {
+        if ((record_ || snapshot_) && values_.empty()) {
+            Values result;
+            result.reserve(size());
+            for (std::size_t i = 0; i < size(); ++i) result.push_back((*this)[i]);
+            values_ = std::move(result);
+        }
+        return values_;
+    }
+    Values& edit() {
+        contiguous();
+        snapshot_.reset();
+        if (record_) {
+            edited_ = std::move(record_);
+            record_.reset();
+        }
+        return values_;
+    }
+    mutable Values values_;
+    std::optional<LpyRecord> record_, edited_;
+    CaptureView capture_{};
+    std::shared_ptr<const void> snapshot_;
+};
+
 struct LpyModule {
     std::string name;
-    std::vector<LpyScalar> args;
+    LpyFields args;
     std::shared_ptr<const void> captured{};
 };
 using LpyString = std::vector<LpyModule>;
@@ -253,10 +342,8 @@ std::shared_ptr<const void> ownCapture(CaptureView view) {
 }
 
 LpyModule capturedModule(CaptureView view) {
-    LpyModule module{std::string(view.text, view.textSize), {}, ownCapture(view)};
-    module.args.reserve(view.count);
-    for (std::size_t i = 0; i < view.count; ++i) module.args.emplace_back(view.argumentAt(view.payload, i));
-    return module;
+    auto snapshot = ownCapture(view);
+    return {std::string(view.text, view.textSize), LpyFields(view, snapshot), snapshot};
 }
 
 class LpyIterator {
@@ -361,29 +448,67 @@ T lpy_typed_argument(Arg&& value) {
     else return T(std::forward<Arg>(value));
 }
 
-template<class T>
-constexpr bool lpy_scalar_field = std::is_arithmetic_v<T> || std::is_same_v<T, std::string>;
-
-template<class T>
-LpyScalar lpy_typed_field(const T& value, const std::shared_ptr<const void>& owner) {
-    if constexpr (lpy_scalar_field<T>) return LpyScalar(value);
-    else return LpyScalar(ObjectValue::make(&value, &lpy_object_type<T>, owner));
-}
-
-template<class Params, class... Fields, class... Args>
-auto lpy_typed_args(std::tuple<Fields Params::*...> fields, Args&&... args) {
-    static_assert(sizeof...(Fields) == sizeof...(Args), "Wrong number of typed module arguments");
-    if constexpr (sizeof...(Fields) == sizeof...(Args)) {
-        Params values{lpy_typed_argument<Fields>(std::forward<Args>(args))...};
-        using Result = std::array<LpyScalar, sizeof...(Fields)>;
-        if constexpr ((lpy_scalar_field<Fields> && ...)) {
-            return std::apply([&](auto... field) { return Result{LpyScalar(values.*field)...}; }, fields);
-        } else {
-            const auto owner = std::make_shared<const Params>(std::move(values));
-            return std::apply([&](auto... field) { return Result{lpy_typed_field((*owner).*field, owner)...}; }, fields);
-        }
+template<class Params, auto Field>
+FieldView lpy_read_field(const void* address) {
+    const auto& value = static_cast<const Params*>(address)->*Field;
+    using T = std::decay_t<decltype(value)>;
+    FieldView field{};
+    if constexpr (std::is_same_v<T, std::string>) {
+        field.scalar.kind = ScalarKind::Text;
+        field.scalar.text = value.data();
+        field.scalar.textSize = value.size();
+    } else if constexpr (std::is_arithmetic_v<T>) field.scalar = LpyScalar(value).view();
+    else {
+        field.address = &value;
+        field.type = &lpy_object_type<T>;
     }
+    return field;
 }
+
+template<class Params, auto Field>
+void lpy_write_field(void* address, ScalarView scalar) {
+    auto& value = static_cast<Params*>(address)->*Field;
+    using T = std::decay_t<decltype(value)>;
+    if constexpr (std::is_assignable_v<decltype(value), T> && std::is_copy_constructible_v<T>)
+        value = LpyScalar(scalar).template cast<T>();
+    else throw std::invalid_argument("C++ module field is not assignable");
+}
+
+template<class Params, auto... Fields>
+struct TypedFields {
+    static const RecordOps& ops() {
+        static const RecordOps table{
+        sizeof...(Fields),
+        [](const void* payload, std::size_t index) {
+            static constexpr std::array<FieldView (*)(const void*), sizeof...(Fields)> readers{
+                &lpy_read_field<Params, Fields>...};
+            return readers.at(index)(payload);
+        },
+        [](const void* payload) -> void* {
+            if constexpr (std::is_copy_constructible_v<Params>) return new Params(*static_cast<const Params*>(payload));
+            else throw std::invalid_argument("C++ module fields cannot be copied for mutation");
+        },
+        [](void* payload) noexcept { delete static_cast<Params*>(payload); },
+        [](void* payload, std::size_t index, ScalarView scalar) {
+            static constexpr std::array<void (*)(void*, ScalarView), sizeof...(Fields)> writers{
+                &lpy_write_field<Params, Fields>...};
+            writers.at(index)(payload, scalar);
+        }
+    };
+        return table;
+    }
+
+    template<class... Args>
+    static Params* allocate(Args&&... args) {
+        return new Params{lpy_typed_argument<std::decay_t<decltype(std::declval<Params>().*Fields)>>(
+            std::forward<Args>(args))...};
+    }
+    template<class... Args>
+    static LpyRecord make(Args&&... args) {
+        std::shared_ptr<Params> record(allocate(std::forward<Args>(args)...));
+        return {ObjectValue::make(record.get(), &lpy_object_type<Params>, record), &ops()};
+    }
+};
 
 const LpyModule& lpy_reinsert(const LpyModule& module) { return module; }
 const LpyModule& lpy_reinsert(const LpyCapture& capture) { return capture.module(); }
@@ -504,14 +629,39 @@ struct Producer {
         append(name, arguments.begin(), arguments.size());
     }
     void operator()(const LpyModule& module) {
+        if (module.args.record()) {
+            appendRecord(module.name, *module.args.record());
+            return;
+        }
+        if (auto* ops = module.args.editedLayout()) {
+            appendOwned(module.name, ops, module.args.editedCopy());
+            return;
+        }
+        if (module.args.original()) {
+            applied = true;
+            emit(output, module.name.data(), module.name.size(), nullptr, 0, module.args.original(), nullptr);
+            return;
+        }
         append(module.name, module.args.data(), module.args.size(), module.captured.get());
+    }
+
+    void appendOwned(std::string_view name, const RecordOps* ops, void* payload) {
+        applied = true;
+        RecordView view{ops, nullptr, payload};
+        emit(output, name.data(), name.size(), nullptr, 0, nullptr, &view);
+    }
+
+    void appendRecord(std::string_view name, const LpyRecord& record) {
+        applied = true;
+        RecordView view{record.ops, record.owner.view()};
+        emit(output, name.data(), name.size(), nullptr, 0, nullptr, &view);
     }
 
     void append(std::string_view name, const LpyScalar* arguments, std::size_t count, const void* captured = nullptr) {
         applied = true;
         if (count <= 1) {
             const auto view = count ? arguments->view() : ScalarView{};
-            emit(output, name.data(), name.size(), &view, count, captured);
+            emit(output, name.data(), name.size(), &view, count, captured, nullptr);
             return;
         }
         std::array<ScalarView, 4> inlineViews;
@@ -522,7 +672,7 @@ struct Producer {
             views = overflow.data();
         }
         for (std::size_t i = 0; i < count; ++i) views[i] = arguments[i].view();
-        emit(output, name.data(), name.size(), views, count, captured);
+        emit(output, name.data(), name.size(), views, count, captured, nullptr);
     }
 };
 }
@@ -753,15 +903,31 @@ struct Production {
 };
 
 void emitModule(void* output, const char* name, std::size_t length,
-                const ScalarView* values, std::size_t count, const void* captured) noexcept
+                const ScalarView* values, std::size_t count, const void* captured, const RecordView* record) noexcept
 {
     auto& production = *static_cast<Production*>(output);
+    std::unique_ptr<void, void (*)(void*)> transferred(record ? record->transfer : nullptr,
+        record ? record->ops->destroy : nullptr);
     if (production.error) return;
     try {
         const auto* original = static_cast<const core::ParamModule*>(captured);
         const std::string spelling = length ? std::string(name, length) : std::string{};
         ParamModule module(original && spelling == original->name() ? original->getClass()
                                                                     : production.modulesByName.getClass(spelling));
+        if (original && !values && !record) {
+            module = ParamModule(*original);
+            if (spelling != original->name())
+                static_cast<core::Module&>(module) = core::Module(production.modulesByName.getClass(spelling));
+        }
+        if (transferred) {
+            auto owned = NativeArguments::Record::adopt(*record->ops, transferred.release(), production.model);
+            module.editArguments<NativeArguments>() = NativeArguments(std::move(owned));
+        } else if (record) {
+            auto retain = std::make_shared<ObjectValue>(ObjectValue::share(*record->owner));
+            auto payload = std::shared_ptr<void>(retain, const_cast<void*>(record->owner->value));
+            module.editArguments<NativeArguments>() = NativeArguments(NativeArguments::Record(
+                *record->ops, std::move(payload), production.model));
+        }
         for (std::size_t index = 0; index < count; ++index) {
             const auto view = values[index];
             if (view.kind == ScalarKind::Object && view.object && !view.object->modelBound) {
@@ -816,14 +982,15 @@ CaptureView moduleCaptureView(const core::ParamModule& module)
 {
     CaptureView view;
     view.kind = CaptureKind::Module;
-    view.count = module.readArguments<ParamModule::ParameterList>().size();
+    view.count = module.size();
     view.text = module.name().data();
     view.textSize = module.name().size();
     view.payload = &module;
     view.copyPayload = copyCapturePayload<core::ParamModule>;
     view.deletePayload = deleteCapturePayload<core::ParamModule>;
-    view.argumentAt = [](const void* payload, std::size_t index) noexcept {
-        return viewScalar(static_cast<const core::ParamModule*>(payload)->readArguments<ParamModule::ParameterList>()[index]);
+    view.argumentAt = [](const void* payload, std::size_t index, void* output, void (*receive)(void*, ScalarView)) {
+        const auto field = static_cast<const core::ParamModule*>(payload)->readArguments<NativeArguments>().at(index);
+        receive(output, viewScalar(field));
     };
     return view;
 }

@@ -16,7 +16,18 @@ public:
     ParameterRecord(const Descriptor& descriptor, std::shared_ptr<void> value,
                     std::shared_ptr<const void> library)
         : descriptor_(&descriptor), library_(std::move(library)),
-          value_(own(std::move(value), library_)) {}
+          value_(own(std::move(value), library_)), external_(true) {}
+
+    // Adopt a fresh allocation from a model without introducing another owner.
+    static ParameterRecord adopt(const Descriptor& descriptor, void* value, std::shared_ptr<const void> library) {
+        ParameterRecord result;
+        result.descriptor_ = &descriptor;
+        result.library_ = library;
+        result.value_ = std::shared_ptr<void>(value, [destroy = descriptor.destroy, library = std::move(library)](void* p) {
+            destroy(p);
+        });
+        return result;
+    }
 
     explicit operator bool() const { return bool(value_); }
     const Descriptor& descriptor() const { return *descriptor_; }
@@ -24,9 +35,10 @@ public:
     const std::shared_ptr<void>& owner() const { return value_; }
 
     void* writable() {
-        if (!value_.unique()) {
+        if (external_ || !value_.unique()) {
             auto copy = descriptor().clone(data());
             value_ = own(std::move(copy), library_);
+            external_ = false;
         }
         return value_.get();
     }
@@ -47,6 +59,7 @@ private:
     const Descriptor* descriptor_ = nullptr;
     std::shared_ptr<const void> library_;
     std::shared_ptr<void> value_;
+    bool external_ = false;
 };
 
 } // namespace lpy::core
