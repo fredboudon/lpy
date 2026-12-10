@@ -2,6 +2,7 @@
 #pragma once
 
 #include "../axialtree.h"
+#include "../lsyscontext.h"
 #include "../stringmatching.h"
 #include "turtle.h"
 
@@ -32,8 +33,11 @@ public:
     void incId(std::size_t count) { turtle.incId(count); }
     bool earlyReturn() const { return false; }
     template<class Args> void parameters(Args&) const {}
-    AxialTree init(const AxialTree&) { begin(); return {}; }
-    AxialTree finalize(const AxialTree&) { turtle.setNoId(); return {}; }
+    AxialTree lifecycle(DerivationHook hook, const AxialTree&) {
+        if (hook == DerivationHook::StartInterpretation) begin();
+        else turtle.setNoId();
+        return {};
+    }
 
     void commands(AxialTree& tree) {
         // Preserve borrowed module views for turtle queries.

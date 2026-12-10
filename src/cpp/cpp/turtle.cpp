@@ -167,14 +167,10 @@ struct ModelInterpreter : core::render::TreeInterpreter {
     ModelInterpreter(PGL::PglTurtle& turtle, LsysContext& context, Error error)
         : TreeInterpreter(turtle, nativeTurtleAdapter, error), context(context) {}
 
-    core::AxialTree init(const core::AxialTree& source) {
-        begin();
-        context.runHook(DerivationHook::StartInterpretation, source);
-        return {};
-    }
-    core::AxialTree finalize(const core::AxialTree& source) {
-        turtle.setNoId();
-        context.runHook(DerivationHook::EndInterpretation, source);
+    core::AxialTree lifecycle(DerivationHook hook, const core::AxialTree& source) {
+        if (hook == DerivationHook::StartInterpretation) begin();
+        else turtle.setNoId();
+        context.runHook(hook, source);
         return {};
     }
 
@@ -197,9 +193,9 @@ PGL::ScenePtr Lsystem::sceneInterpretation(const core::AxialTree& source) const
 }
 
 void Lsystem::plot(const core::AxialTree& source) const {
-    core::render::plotScene([&] { return sceneInterpretation(source); }, [&] {
+    core::render::plotScene([&] { return sceneInterpretation(source); }, [&](DerivationHook hook) {
         core::ContextMaintainer<LsysContext> scope(&context_);
-        context_.runHook(DerivationHook::PostDraw, source);
+        context_.runHook(hook, source);
     });
 }
 

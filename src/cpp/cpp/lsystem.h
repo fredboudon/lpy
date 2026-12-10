@@ -2,7 +2,7 @@
 #pragma once
 
 #include "lsysrule.h"
-#include "../core/lsystem.h"
+#include "../core/ruleexecution.h"
 #include <plantgl/scenegraph/scene/scene.h>
 
 namespace lpy {
@@ -10,8 +10,8 @@ namespace core::syntax { struct SourceDocument; }
 
 namespace cpp {
 
-class Lsystem : public core::Lsystem<LsysRule> {
-    using Base = core::Lsystem<LsysRule>;
+class Lsystem : public core::RuleExecution<LsysRule> {
+    using Base = core::RuleExecution<LsysRule>;
 
 public:
     LPY_API Lsystem();
@@ -61,12 +61,8 @@ public:
     }
     core::AxialTree interpret(const core::AxialTree& source) const {
         core::ContextMaintainer<LsysContext> scope(&context_);
-        if (source.empty()) return source;
-        const auto rules = selectInterpretationRules(getGroup());
-        context_.runHook(DerivationHook::StartInterpretation, source);
-        auto output = rewriteRecursively(source, rules, interpretationMaxDepth());
-        context_.runHook(DerivationHook::EndInterpretation, source);
-        return output;
+        return interpretString(source, selectInterpretationRules(getGroup()),
+            [this](DerivationHook hook, const core::AxialTree& input) { context_.runHook(hook, input); });
     }
     LPY_API void plot(const core::AxialTree& source) const;
     LPY_API PGL::ScenePtr sceneInterpretation(const core::AxialTree& source) const;

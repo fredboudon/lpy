@@ -2,6 +2,7 @@
 #pragma once
 
 #include "axialtree.h"
+#include "../lsyscontext.h"
 #include <plantgl/scenegraph/scene/scene.h>
 
 namespace lpy::core::render {
@@ -17,10 +18,10 @@ PGL::ScenePtr makeScene(PGL::PglTurtle& turtle, Interpret interpret) {
     return turtle.getScene();
 }
 
-template<class SceneProvider, class PostDraw = void (*)()>
-void plotScene(SceneProvider scene, PostDraw postDraw = +[] {}) {
+template<class SceneProvider, class PostDraw = void (*)(DerivationHook)>
+void plotScene(SceneProvider scene, PostDraw postDraw = +[](DerivationHook) {}) {
     plot(scene());
-    postDraw();
+    postDraw(DerivationHook::PostDraw);
 }
 
 typedef std::vector<uint_t> (*GetSelectFunction)();

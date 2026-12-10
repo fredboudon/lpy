@@ -1542,18 +1542,11 @@ private:
 core::AxialTree Lsystem::derive(const core::AxialTree& source, std::size_t iterations) {
     core::ContextMaintainer<LsysContext> scope(&context_);
     context_.enableEarlyReturn(false);
-    auto result = deriveWithCallbacks(context_, source, 0, iterations, false,
-        [this](core::AxialTree& input) { context_.runHook(DerivationHook::Start, input); },
-        [this](core::AxialTree& input, std::size_t index) {
-            context_.setIterationNb(index + 1);
-            context_.runHook(DerivationHook::StartEach, input);
-            return IterationControl{getDirection(), getGroup()};
-        },
-        [this](core::AxialTree& output, std::size_t) {
-            context_.runHook(DerivationHook::EndEach, output);
-            return !context_.isEarlyReturnEnabled();
-        },
-        [this](core::AxialTree& output) { context_.runHook(DerivationHook::End, output); });
+    auto result = deriveWithCallbacks(*this, context_, source, 0, iterations, false,
+        [this](DerivationHook hook, core::AxialTree& tree) { context_.runHook(hook, tree); },
+        [](core::AxialTree&, std::size_t) {},
+        [](core::AxialTree&, std::size_t) { return true; },
+        [this] { return IterationControl{getDirection(), getGroup()}; });
     context_.enableEarlyReturn(false);
     return result;
 }

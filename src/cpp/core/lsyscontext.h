@@ -9,12 +9,15 @@
 namespace lpy::core {
 
 class LsysContextWithProduction;
-template<class Rule> class Lsystem;
+class Lsystem;
+
+enum class DerivationHook { Start, End, StartEach, EndEach, PostDraw, StartInterpretation, EndInterpretation };
 
 class LPY_API LsysContext {
-    template<class> friend class Lsystem;
+    friend class Lsystem;
 public:
     virtual ~LsysContext() = 0;
+    virtual void onDerivationHook(DerivationHook, AxialTree&) {}
 
     static constexpr int DEFAULT_OPTIMIZATION_LEVEL = 1;
     bool return_if_no_matching = true;

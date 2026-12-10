@@ -234,11 +234,27 @@ void detach_debugger_during_step()
     assert((system.derive(2) == AxialTree{numbered("DbgC", 1)}));
     assert(completed == 1 && !system.getDebugger());
 }
+
+void derive_with_polymorphic_core()
+{
+    LPY(core::Lsystem) system;
+    system.addRule(rename("CoreA", "CoreB"));
+    using Hook = lpy::core::DerivationHook;
+    struct Context : lpy::cpp::LsysContext {
+        void onDerivationHook(Hook hook, AxialTree&) override { calls.push_back(hook); }
+        std::vector<Hook> calls;
+    } context;
+    system.addRule(rename("CoreB", "CoreC"), lpy::core::Lsystem::eDecomposition);
+    const auto result = system.derive(context, AxialTree{numbered("CoreA", 2)}, 1);
+    assert(result == AxialTree{numbered("CoreC", 2)});
+    assert((context.calls == std::vector<Hook>{Hook::Start, Hook::StartEach, Hook::EndEach, Hook::End}));
+}
 } // namespace
 
 int main()
 {
-    static_assert(std::is_abstract_v<LPY(core::Lsystem)<LsysRule>>);
+    static_assert(std::is_base_of_v<LPY(core::Lsystem), Lsystem>);
+    derive_with_polymorphic_core();
     static_assert(std::is_same_v<decltype(std::declval<Lsystem&>().derive()), LPY(core::AxialTree)>);
     {
         Lsystem system;

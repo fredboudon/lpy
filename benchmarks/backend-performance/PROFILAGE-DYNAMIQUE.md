@@ -109,3 +109,18 @@ Six paires comparent le parent `b36bdc9` au nettoyage de `Lsystem`, en inversant
 | C++ dynamique | 371,52 | 366,13 | −1,48 % | 1/6 |
 
 Les temps sont les médianes des médianes de processus. Aucun ralentissement systématique ne ressort sur ces modèles de production. Le chronométrage couvre la dérivation seule. [240 mesures individuelles](test-perf-lsystem-cleanup.csv)
+
+## Coût du Lsystem non template avec les rappels déjà installés
+
+La référence est `bd3f253`, qui contient déjà les rappels Python et C++. Quatre paires isolent le passage à un `core::Lsystem` non template. Six nouvelles paires évaluent ensuite le correctif complet face à la même référence. L’ordre avant/après alterne dans chaque série. Chaque processus vérifie la chaîne dérivée et la chaîne interprétée, puis mesure cinq dérivations de 100 itérations après échauffement. Les builds et les corps C++ sont compilés avec `-O2`.
+
+Les profils CPU de quatre secondes par modèle, collectés avant correction, situent le travail dans le matching, la réécriture et, pour le modèle dynamique, l’exécution des règles et les allocations. Le prélèvement ne montre pas de point chaud dominant dans les rappels. Dans le parcours homogène par défaut, une règle statique sans contexte peut appliquer sa production précalculée sans installer la portée réservée aux requêtes de correspondance. Les parcours spécifiques au débogueur, aux règles dynamiques et au matching imbriqué gardent cette portée.
+
+| Série | Modèle | Référence (ms) | Variante (ms) | Écart médian par paire | Paires plus lentes |
+| --- | --- | ---: | ---: | ---: | ---: |
+| Isolation | C++ statique | 79,35 | 81,14 | 1,82 % | 4/4 |
+| Isolation | C++ dynamique | 368,27 | 380,22 | 3,25 % | 4/4 |
+| Optimisé | C++ statique | 77,79 | 74,89 | −3,60 % | 0/6 |
+| Optimisé | C++ dynamique | 380,31 | 370,91 | −1,66 % | 1/6 |
+
+Les temps sont les médianes des médianes par processus. Les empreintes des chaînes concordent dans les deux séries. [200 mesures individuelles](test-perf-lsystem-homogeneous-hooks.csv)

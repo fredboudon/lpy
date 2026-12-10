@@ -1,0 +1,266 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+#pragma once
+
+#include "lsystem.h"
+#include "debugger.h"
+
+namespace lpy::core {
+
+// Typed captures, matching and debugger callbacks stay in the execution engine.
+template<class Rule>
+class RuleExecution : public Lsystem {
+    friend class Lsystem;
+public:
+    using Arguments = typename Rule::Arguments;
+    using RuleMap = RulePtrMap<Rule>;
+    using Debugger = core::Debugger<Rule>;
+
+    bool hasDebugger() const { return bool(debugger_); }
+    void clearDebugger() { debugger_.reset(); }
+
+    const Rule& productionRule(std::size_t index, std::size_t group) const {
+        return backendRule(productionRuleBase(index, group));
+    }
+    const Rule& decompositionRule(std::size_t index, std::size_t group) const {
+        return backendRule(*rules_.at(group).getGroup(eDecomposition).at(index));
+    }
+    const Rule& interpretationRule(std::size_t index, std::size_t group) const {
+        return backendRule(*rules_.at(group).getGroup(eInterpretation).at(index));
+    }
+    struct ApplyRule {
+        bool operator()(const Rule& rule, String& destination, const Arguments& captures,
+                        Iterator, Iterator, eDirection direction) const {
+            return rule.applyTo(destination, captures, nullptr, direction);
+        }
+    };
+
+    template<class Apply = ApplyRule, class Identity = IgnoreIdentity>
+    static RewriteResult rewriteRange(const String& source, const RuleMap& rules, std::size_t offset,
+                                      std::size_t length, eDirection direction, bool skipCuts, int bracketMapping,
+                                      Apply apply = {}, Identity identity = {}) {
+        const auto rewrite = [&](auto mixed) {
+            return rewriteRangeImpl(source, offset, length, direction, skipCuts, bracketMapping,
+                [&](String& output, Iterator current, Iterator& next, IteratorMap* map, const auto& accept) {
+                    return rewriteAt<decltype(mixed)::value>(source, rules, output, current, next, map,
+                                                             direction, accept, apply);
+                }, identity);
+        };
+        return rules.hasForeignRules() ? rewrite(std::true_type{}) : rewrite(std::false_type{});
+    }
+
+protected:
+    static const Rule& backendRule(const LsysRule& rule) { return dynamic_cast<const Rule&>(rule); }
+    static Rule& backendRule(LsysRule& rule) { return dynamic_cast<Rule&>(rule); }
+    void setDebugger(std::shared_ptr<Debugger> debugger) { debugger_ = std::move(debugger); }
+    std::shared_ptr<Debugger> getDebugger() const { return debugger_; }
+
+    virtual void prepareProductionQueries(String&) {}
+    virtual bool parallelProductionEnabled() const { return false; }
+    virtual RewriteResult parallelProduction(String&, const RuleMap&, eDirection) {
+        throw std::logic_error("Parallel production is unavailable");
+    }
+
+    template<class Visitor>
+    void forEachBackendRule(Visitor visit) const {
+        for (const auto& group : rules_) {
+            for (auto type : {eProduction, eDecomposition, eInterpretation}) {
+                for (const auto& owned : group.getGroup(type)) {
+                    if (auto* rule = dynamic_cast<Rule*>(owned.get())) visit(*rule);
+                }
+            }
+        }
+    }
+
+    Rule& registerRule(const Rule& rule, eRuleType type, std::size_t group) {
+        auto owned = rule.clone();
+        Rule& registered = backendRule(*owned);
+        storeRule(std::move(owned), type, group);
+        return registered;
+    }
+
+    RuleMap selectRules(eRuleType type, std::size_t group, eDirection direction, bool* hasQuery = nullptr) const {
+        const auto selected = selectCandidates(type, group, direction, hasQuery);
+        return selected.empty() ? RuleMap{} : RuleMap(selected, direction);
+    }
+
+    RuleMap selectInterpretationRules(std::size_t group) const {
+        return selectRules(eInterpretation, group, eForward);
+    }
+
+    static RewriteResult recursiveStep(const String& source, const RuleMap& rules, std::size_t depth) {
+        RewriteResult result;
+        struct CollectModules {
+            void interpret(const core::ParamModule&) const {}
+            void parameters(Arguments&) const {}
+            void incId(std::size_t) const {}
+            bool earlyReturn() const { return false; }
+        } collect;
+        result.matched = traverseRecursively(source, rules, depth, collect, &result.output, false);
+        return result;
+    }
+
+    String rewriteRecursively(const String& source, const RuleMap& rules, std::size_t depth) const {
+        return rules.empty() ? source : recursiveStep(source, rules, depth).output;
+    }
+
+    template<class Dispatch>
+    String interpretString(const String& source, const RuleMap& rules, Dispatch dispatch) const {
+        if (source.empty()) return source;
+        dispatch(DerivationHook::StartInterpretation, source);
+        auto output = rewriteRecursively(source, rules, interpretationMaxDepth());
+        dispatch(DerivationHook::EndInterpretation, source);
+        return output;
+    }
+
+    String decomposeString(const String& source, std::size_t group) const {
+        return rewriteRecursively(source, selectRules(eDecomposition, group, eForward), decompositionDepth_);
+    }
+
+    void setDecomposedAxiom(const String& axiom, std::size_t group) {
+        axiom_ = decomposeString(axiom, group);
+    }
+
+    template<class Source, class Interpreter>
+    static bool traverseRecursively(Source& source, const RuleMap& rules, std::size_t depth,
+                                    Interpreter& interpreter, String* output, bool withId = true) {
+        const auto attempt = [&](const String& input, String& production, Iterator position, Iterator& next,
+                                 const auto& accept) {
+            const auto apply = [&](const Rule& rule, String& destination, Arguments& arguments,
+                                   Iterator, Iterator, eDirection direction) {
+                interpreter.parameters(arguments);
+                return rule.applyTo(destination, arguments, nullptr, direction);
+            };
+            return rewriteAt(input, rules, production, position, next, nullptr, eForward, accept, apply);
+        };
+        return Lsystem::traverseRecursively(source, depth, interpreter, output, attempt, withId);
+    }
+
+    template<class Interpreter>
+    static String interpretTree(String& source, const RuleMap* rules, Interpreter& interpreter,
+                                std::size_t depth, bool collect) {
+        String output;
+        if (source.empty()) return output;
+        auto initial = interpreter.lifecycle(DerivationHook::StartInterpretation, source);
+        for (auto& module : initial) interpreter.interpret(module);
+        if (collect) output.append(initial);
+        interpreter.start();
+        if (rules) {
+            traverseRecursively(source, *rules, depth, interpreter, collect ? &output : nullptr);
+        } else {
+            interpreter.commands(source);
+            if (collect) output.append(source);
+            // Direct interpretation finishes the turtle before EndInterpretation.
+            interpreter.stop();
+        }
+        auto final = interpreter.lifecycle(DerivationHook::EndInterpretation, source);
+        if (!rules && collect) output.append(final);
+        for (auto& module : final) interpreter.interpret(module);
+        if (rules) {
+            interpreter.stop();
+            if (collect) output.append(final);
+        }
+        return output;
+    }
+
+    enum class RuleAttempt { Applied, Declined, IgnoredError };
+
+    template<class Execute>
+    static RewriteResult debugRewrite(const String& source, const RuleMap& rules, eDirection direction,
+                                      Debugger& debugger, Execute execute) {
+        if (source.empty()) return {source, false};
+        const typename Debugger::StepScope active(debugger, source);
+        debugger.begin(source, direction);
+        const auto apply = [&](const Rule& rule, String& destination, const Arguments& captures,
+                               Iterator position, Iterator next, eDirection dir) {
+            const auto first = dir == eForward ? position : next == source.end() ? source.begin() : std::next(next);
+            const auto last = dir == eForward ? next : std::next(position);
+            std::size_t length = 0;
+            const auto attempt = execute(rule, destination, captures, first, last, &length, dir);
+            if (attempt != RuleAttempt::IgnoredError && debugger.shouldStop(first, last, &rule)) {
+                if (attempt == RuleAttempt::Applied)
+                    debugger.total_match(first, last, destination, length, &rule, captures);
+                else debugger.partial_match(first, last, destination, &rule, captures);
+            }
+            return attempt == RuleAttempt::Applied;
+        };
+        const auto identity = [&](Iterator position, const String& destination) {
+            if (debugger.shouldStop(position)) debugger.identity(position, destination);
+        };
+        auto result = rewriteRange(source, rules, 0, source.size(), direction, true, 1, apply, identity);
+        debugger.end(result.output);
+        return result;
+    }
+
+    template<class Context>
+    String partialRewrite(Context& context, const String& source, std::size_t offset, std::size_t length) const {
+        ContextMaintainer<Context> scope(&context);
+        const IterationControl state{context.getDirection(), context.getGroup()};
+        const auto production = selectRules(eProduction, state.group, state.direction);
+        auto result = rewriteRange(source, production, offset, length, state.direction, false, 1);
+        return decomposeString(result.output, state.group);
+    }
+
+    // Called with the rule exception active.
+    virtual RuleAttempt recoverProductionError(Debugger& debugger, Iterator first, Iterator last,
+            String& output, const Rule& rule, const Arguments& captures, eDirection) {
+        if (!debugger.error_match(first, last, output, &rule, captures)) throw;
+        return RuleAttempt::IgnoredError;
+    }
+
+    template<class Context>
+    RewriteResult stepProduction(Context& context, String& source, const RuleMap& rules,
+                                 bool query, eDirection direction) {
+        ContextMaintainer<Context> scope(&context);
+        // A callback may detach or replace the debugger during this step.
+        const auto debugger = getDebugger();
+        const bool parallel = !debugger && parallelProductionEnabled();
+        if (query && !source.empty()) prepareProductionQueries(source);
+        if (debugger) {
+            const auto execute = [&](const Rule& rule, String& output, const Arguments& captures,
+                                     Iterator first, Iterator last, std::size_t* length, eDirection dir) {
+                try {
+                    return rule.applyTo(output, captures, length, dir) ? RuleAttempt::Applied : RuleAttempt::Declined;
+                } catch (...) {
+                    return recoverProductionError(*debugger, first, last, output, rule, captures, dir);
+                }
+            };
+            return debugRewrite(source, rules, direction, *debugger, execute);
+        }
+        if (parallel) return parallelProduction(source, rules, direction);
+        return rewriteRange(source, rules, 0, source.size(), direction, true, context.brackectMappingOptimLevel());
+    }
+
+    bool inheritanceEnabled() const { return Rule::Matching::isInheritanceModuleMatchingActivated(); }
+
+private:
+    std::shared_ptr<Debugger> debugger_;
+
+    // Decomposition and interpretation groups contain only host rules.
+    template<bool Mixed = false, class Accept, class Apply>
+    static bool rewriteAt(const String& source, const RuleMap& rules, String& destination, Iterator current,
+                          Iterator& next, IteratorMap* map, eDirection direction, Accept accept, Apply apply) {
+        return rules.template anyCandidate<Mixed>(current->getClassId(), [&](const Rule& rule) {
+            auto candidate = current;
+            constexpr bool staticProductionOnly = !Mixed && std::is_same_v<Apply, ApplyRule>;
+            if (rule.template matchAndApply<staticProductionOnly>(source, current, destination, candidate, map, direction,
+                                    [&](Arguments& captures) {
+                                        return accept(candidate) &&
+                                               apply(rule, destination, captures, current, candidate, direction);
+                                    })) {
+                next = candidate;
+                return true;
+            }
+            return false;
+        }, [&](const LsysRule& rule) {
+            if constexpr (!std::is_same_v<Apply, ApplyRule>)
+                throw std::logic_error("This rule callback requires rules from the host backend");
+            auto candidate = current;
+            if (!rule.rewriteProduction(source, current, destination, candidate, map, direction, accept))
+                return false;
+            next = candidate;
+            return true;
+        });
+    }
+};
+
+} // namespace core

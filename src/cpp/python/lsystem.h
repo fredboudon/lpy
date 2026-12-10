@@ -32,7 +32,7 @@
 #define __PGL_LSYSTEM_H__
 
 #include "lsysrule.h"
-#include "../core/lsystem.h"
+#include "../core/ruleexecution.h"
 #include "lsyscontext.h"
 #include <QtCore/QMutex>
 
@@ -44,8 +44,8 @@ namespace lpy::python {
 
 /*---------------------------------------------------------------------------*/
 
-class LPY_API Lsystem : public core::Lsystem<LsysRule> {
-  using Base = core::Lsystem<LsysRule>;
+class LPY_API Lsystem : public core::RuleExecution<LsysRule> {
+  using Base = core::RuleExecution<LsysRule>;
 public:
   /** Constructor and Destructor */
   Lsystem();

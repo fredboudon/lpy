@@ -15,7 +15,7 @@ namespace lpy::core {
 template<class Rule, class Filter>
 class LsystemBuilder : private LsystemRuleTypes {
 public:
-    explicit LsystemBuilder(Lsystem<Rule>& system) : system_(system) {}
+    explicit LsystemBuilder(Lsystem& system) : system_(system) {}
 
     template<class Backend>
     void build(const syntax::SyntaxTree& tree, Backend& backend) {
@@ -49,7 +49,7 @@ public:
         backend.finish(*this);
     }
 
-    void setAxiom(const typename Lsystem<Rule>::String& axiom) { system_.setAxiom(axiom); }
+    void setAxiom(const Lsystem::String& axiom) { system_.setAxiom(axiom); }
 
     void setNumericSetting(syntax::NumericSetting setting, std::size_t value) {
         switch (setting) {
@@ -70,7 +70,7 @@ public:
         const char prefix = type == eDecomposition ? 'd' : type == eInterpretation ? 'h' : 'p';
         auto rule = prepare(system_.nbRules(type, group), group, prefix);
         rule.consider(filter);
-        return system_.registerRule(rule, type, group);
+        return dynamic_cast<Rule&>(system_.storeRule(rule.clone(), type, group));
     }
 
 private:
@@ -121,7 +121,7 @@ private:
         backend.ruleAdded(node, rule);
     }
 
-    Lsystem<Rule>& system_;
+    Lsystem& system_;
     std::vector<std::size_t> groups_;
     std::vector<Filter> filters_;
 };

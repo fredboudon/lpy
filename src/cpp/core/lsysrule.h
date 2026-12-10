@@ -202,9 +202,17 @@ public:
         return true;
     }
 
-    template<class Apply>
+    template<bool StaticProductionOnly = false, class Apply>
     bool matchAndApply(const String& source, Iterator position, const String& destination,
                        Iterator& end, IteratorMap* map, eDirection direction, Apply apply) const {
+        if constexpr (StaticProductionOnly) {
+            // The default executor ignores captures when inserting a static production.
+            // Retain the usual scope for nested matching and for rules with contexts.
+            if (static_ && !activeMatch_ && isContextFree()) {
+                Arguments captures;
+                return match(source, position, destination, end, captures, map, direction) && apply(captures);
+            }
+        }
         MatchScope scope(*this);
         Arguments captures;
         if (!match(source, position, destination, end, captures, map, direction))

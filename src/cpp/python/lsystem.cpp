@@ -370,7 +370,7 @@ Lsystem::RuleAttempt Lsystem::recoverProductionError(Base::Debugger& debugger, I
 }
 
 namespace {
-using PythonDerivation = LPY(core::Lsystem)<LsysRule>;
+using PythonDerivation = LPY(core::RuleExecution)<LsysRule>;
 
 PythonDerivation::RewriteResult partialStep(size_t begin, size_t length, const core::AxialTree& source,
                                             const RulePtrMap& rules, eDirection direction)
@@ -410,11 +410,11 @@ struct TurtleInterpreter : core::render::TreeInterpreter {
     TurtleInterpreter(Turtle& turtle, boost::python::object pyturtle, LsysContext& context)
         : TreeInterpreter(turtle, pythonTurtleAdapter, LsysError), pyturtle(pyturtle), context(context) {}
 
-    core::AxialTree init(const core::AxialTree& source) {
-        begin();
-        return context.startInterpretation(pyturtle, source);
-    }
-    core::AxialTree finalize(const core::AxialTree& source) {
+    core::AxialTree lifecycle(core::DerivationHook hook, const core::AxialTree& source) {
+        if (hook == core::DerivationHook::StartInterpretation) {
+            begin();
+            return context.startInterpretation(pyturtle, source);
+        }
         turtle.setNoId();
         return context.endInterpretation(pyturtle, source);
     }
@@ -489,41 +489,49 @@ Lsystem::__derive( size_t starting_iter ,
                     const core::AxialTree& wstring,
                     bool previouslyinterpreted){
   __context.frameDisplay(true);
-      const auto before = [&](core::AxialTree& source, size_t index) {
-          if (__context.isSelectionAlwaysRequired() || __context.isSelectionRequested()) {
-              std::vector<uint_t> selected;
-              if (__context.isSelectionRequested()) {
-                  selected.push_back(waitSelection(__context.getSelectionMessage()));
-                  __context.selectionAquired();
-              } else selected = getSelection();
-              const auto size = source.size();
-              std::sort(selected.begin(), selected.end());
-              size_t added = 0;
-              for (const auto position : selected) {
-                  if (position < size) source.insertAt(position + added++, ParamModule("X"));
-              }
-          }
-          __lastcomputedscene = ScenePtr();
-          __context.frameDisplay(index == nb_iter - 1);
-          __context.setIterationNb(starting_iter + index + 1);
-          __apply_pre_process(source, true);
-          const auto direction = getDirection();
-          const auto group = __context.getGroup();
-          if (group > nbGroups()) LsysWarning("Group not valid.");
-          __currentGroup = group;
-          return IterationControl{direction, group};
-      };
-      const auto after = [&](core::AxialTree& source, size_t index) {
-          if (__context.hasEndEachFunction()) __lastcomputedscene = __apply_post_process(source);
-          if (isEarlyReturnEnabled()) return false;
-          if (index + 1 < nb_iter && __context.isSelectionRequested()) __plot(source, true);
-          return true;
-      };
-      return deriveWithCallbacks(__context, wstring, starting_iter, nb_iter, previouslyinterpreted,
-          [&](core::AxialTree& source) { __apply_pre_process(source, false); },
-          before, after, [&](core::AxialTree& source) {
-              if (__context.hasEndFunction()) __lastcomputedscene = __apply_post_process(source, false);
-          });
+    const auto before = [&](core::AxialTree& source, size_t index) {
+        if (__context.isSelectionAlwaysRequired() || __context.isSelectionRequested()) {
+            std::vector<uint_t> selected;
+            if (__context.isSelectionRequested()) {
+                selected.push_back(waitSelection(__context.getSelectionMessage()));
+                __context.selectionAquired();
+            } else selected = getSelection();
+            const auto size = source.size();
+            std::sort(selected.begin(), selected.end());
+            size_t added = 0;
+            for (const auto position : selected) {
+                if (position < size) source.insertAt(position + added++, ParamModule("X"));
+            }
+        }
+        __lastcomputedscene = ScenePtr();
+        __context.frameDisplay(index == nb_iter - 1);
+    };
+    const auto getState = [&] {
+        const auto direction = getDirection();
+        const auto group = __context.getGroup();
+        if (group > nbGroups()) LsysWarning("Group not valid.");
+        __currentGroup = group;
+        return IterationControl{direction, group};
+    };
+    const auto after = [&](core::AxialTree& source, size_t index) {
+        if (index + 1 < nb_iter && __context.isSelectionRequested()) __plot(source, true);
+        return true;
+    };
+    const auto dispatch = [&](core::DerivationHook hook, core::AxialTree& source) {
+        switch (hook) {
+        case core::DerivationHook::Start: __apply_pre_process(source, false); break;
+        case core::DerivationHook::StartEach: __apply_pre_process(source, true); break;
+        case core::DerivationHook::EndEach:
+            if (__context.hasEndEachFunction()) __lastcomputedscene = __apply_post_process(source);
+            break;
+        case core::DerivationHook::End:
+            if (__context.hasEndFunction()) __lastcomputedscene = __apply_post_process(source, false);
+            break;
+        default: break;
+        }
+    };
+    return deriveWithCallbacks(*this, __context, wstring, starting_iter, nb_iter, previouslyinterpreted,
+                               dispatch, before, after, getState);
 }
 
 core::AxialTree
@@ -679,7 +687,7 @@ Lsystem::__plot( core::AxialTree& workstring, bool checkLastComputedScene){
     core::render::plotScene([&] {
         if (checkLastComputedScene && !is_null_ptr(__lastcomputedscene)) return __lastcomputedscene;
         return __sceneInterpretation(workstring);
-    }, [&] { __context.postDraw(); });
+    }, [&](core::DerivationHook) { __context.postDraw(); });
 }
 
 // #include <plantgl/gui/viewer/pglapplication.h>

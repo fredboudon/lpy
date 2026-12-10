@@ -7,7 +7,7 @@
 
 namespace lpy::cpp {
 
-enum class DerivationHook { Start, End, StartEach, EndEach, PostDraw, StartInterpretation, EndInterpretation };
+using core::DerivationHook;
 
 class LsysContext : public core::LsysContextWithProduction {
 public:
@@ -28,6 +28,8 @@ public:
     }
 
     void undeclare(const std::string& name) { undeclareModule(name); }
+
+    void onDerivationHook(DerivationHook hook, core::AxialTree& source) override { runHook(hook, source); }
 
     void runHook(DerivationHook hook, const core::AxialTree& source) {
         if (hooks_) hooks_(hook, *this, source);
