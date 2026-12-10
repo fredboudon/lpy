@@ -30,8 +30,7 @@ struct ModuleBindings : bp::def_visitor<ModuleBindings<Module>> {
         return native_value(value, static_cast<Parameter*>(nullptr));
     }
     static bp::object field(const Module& module, std::size_t index) {
-        if constexpr (std::is_same_v<Module, ParamModule>) return python_field(module, index);
-        else return value_to_python(module.getAt(index));
+        return value_to_python(module.getAt(index));
     }
     static bp::list arguments(const Module& module) {
         bp::list values;
@@ -89,12 +88,8 @@ struct ModuleBindings : bp::def_visitor<ModuleBindings<Module>> {
 void export_cpp_modules()
 {
     using LPY(core::Module);
-    using LPY(cpp::ParamModule);
     using LPY(cpp::PatternModule);
 
-    bp::class_<ParamModule, bp::bases<Module>>("ParamModuleCpp", bp::init<const std::string&>())
-        .def(ModuleBindings<ParamModule>());
-    bp::scope().attr("MatchModuleCpp") = bp::scope().attr("ParamModuleCpp");
     bp::class_<PatternModule, bp::bases<Module>>("PatternModuleCpp", bp::init<const std::string&>())
         .def(ModuleBindings<PatternModule>())
         .def("getVarNames", +[](const PatternModule& pattern) { return python_list(pattern.getVarNames()); })

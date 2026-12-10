@@ -36,7 +36,7 @@ inline AxialTreeCpp module_string(const bp::object& object)
 {
     const bp::extract<const AxialTreeCpp&> sequence(object);
     if (sequence.check()) return sequence();
-    const bp::extract<const LPY(cpp::ParamModule)&> module(object);
+    const bp::extract<LPY(cpp::ParamModule)> module(object);
     if (module.check()) return {module()};
     return {iterable_items<LPY(cpp::ParamModule)>(object), bp::stl_input_iterator<LPY(cpp::ParamModule)>()};
 }

@@ -130,7 +130,7 @@ PY_MATCH_WRAPPER(rightmatch)
 AxialTree replacementTree(const object& value) {
     extract<tuple> args(value);
     if (args.check()) return AxialTree(ParamModule(args()));
-    extract<const core::ParamModule&> module(value);
+    extract<ParamModule> module(value);
     if (module.check()) return AxialTree(module());
     extract<const AxialTree&> tree(value);
     if (tree.check()) return tree();
@@ -228,7 +228,7 @@ void export_AxialTree() {
 	.def("__init__", make_constructor(+[](const list& modules) { return new AxialTree(axialTreeFromList(modules)); }))
 	.def("__init__", make_constructor(+[](const tuple& args) { return new AxialTree(ParamModule(args)); }))
     .def_pickle(AxialTreePickle())
-    .def(lstring_func<AxialTree>())
+    .def(lstring_func<AxialTree, true, ParamModule>())
 	.def("__str__", +[](const AxialTree& t) { return axialTreeString(t); })
 	.def("__repr__",+[](const AxialTree& t) { std::string text = "AxialTree(";
         for (const auto& module : t) text += ParamModule(module).repr();

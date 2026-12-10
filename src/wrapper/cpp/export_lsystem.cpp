@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #include "../export_api.h"
+#include "../module_factory.h"
 #include "export_cpp.h"
 #include "matching_conversions.h"
 #include "cpp/lsystem.h"
@@ -59,6 +60,11 @@ void export_cpp_lsystem()
 {
     auto system = bp::class_<Lsystem, boost::noncopyable>("LsystemCpp");
     system.def("__init__", bp::make_constructor(load_lsystem, bp::default_call_policies(), bp::arg("filename")))
+        .def("makeModule", lpy::python::wrapper::moduleFactory<Lsystem>([](Lsystem& system, const std::string& name, const bp::tuple& args) {
+            std::vector<ParameterValue> values;
+            for (bp::stl_input_iterator<bp::object> it(args), end; it != end; ++it) values.push_back(pattern_value(*it));
+            return system.makeModule(name, values);
+        }))
         .def("read", +[](Lsystem& system, const bp::object& filename) { system.read(filesystem_path(filename)); },
              bp::arg("filename"))
         .def("setCode", &Lsystem::setCode, bp::arg("code"), "Load and compile an L-system from source code.")

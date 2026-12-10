@@ -8,13 +8,12 @@ from openalea.lpy import (
     LsysContextCpp,
     LsysRuleCpp,
     LsystemCpp,
-    MatchModuleCpp,
     MatchingEngineCpp,
     Module,
     ModuleClass,
     ModuleClassTable,
     ModuleFilterCpp,
-    ParamModuleCpp,
+    ParamModule,
     PatternArgumentCpp,
     PatternModuleCpp,
     PatternStringCpp,
@@ -25,11 +24,11 @@ from openalea.lpy import (
 
 
 def test_cpp_modules_share_classes_and_preserve_typed_values():
-    for duplicate in ("ModuleCpp", "ModuleClassCpp", "ModuleClassTableCpp"):
+    system = LsystemCpp()
+    for duplicate in ("ModuleCpp", "ModuleClassCpp", "ModuleClassTableCpp", "ParamModuleCpp", "MatchModuleCpp"):
         assert not hasattr(lpy, duplicate)
 
-    assert MatchModuleCpp is ParamModuleCpp
-    module = ParamModuleCpp("CppBindingValues", [True, -(2**63), 2**64 - 1, 1.25, "é\0x"])
+    module = system.makeModule("CppBindingValues", True, -(2**63), 2**64 - 1, 1.25, "é\0x")
     assert module.args == [True, -(2**63), 2**64 - 1, 1.25, "é\0x"]
     assert [type(value) for value in module.args] == [bool, int, int, float, str]
     assert isinstance(module, Module)
@@ -37,7 +36,7 @@ def test_cpp_modules_share_classes_and_preserve_typed_values():
     assert isinstance(declared, ModuleClass)
     assert module.isinstance(declared)
 
-    copy = MatchModuleCpp(module)
+    copy = ParamModule(module)
     copy[-1] = "copy"
     del copy[0]
     copy.prepend(False)
@@ -60,10 +59,10 @@ def test_cpp_modules_share_classes_and_preserve_typed_values():
     packs = PatternModuleCpp(module.mclass, [PatternArgumentCpp.capture("*args"), PatternArgumentCpp.capture("**kwds")])
     assert MatchingEngineCpp.module_match(module, packs) == [[True, -(2**63), 2**64 - 1, 1.25], {"label": "updated"}]
 
-    numeric = ParamModuleCpp("CppBindingNumeric", [1.5, 2])
+    numeric = system.makeModule("CppBindingNumeric", 1.5, 2)
     assert numeric.args == [1.5, 2]
     assert [type(value) for value in numeric.args] == [float, int]
-    assert MatchModuleCpp(numeric).args == [1.5, 2]
+    assert ParamModule(numeric).args == [1.5, 2]
 
 
 @pytest.mark.parametrize(
@@ -97,22 +96,23 @@ ParserInput(value):
 def test_typed_param_module_round_trips_through_a_native_axial_tree_and_rule():
     system = LsystemCpp()
     values = [True, 2**53 + 1, 2**64 - 1, "é\0x"]
-    module = ParamModuleCpp("CppTypedAxiom", values)
+    module = system.makeModule("CppTypedAxiom", *values)
     pattern = PatternModuleCpp(module.mclass, [PatternArgumentCpp.capture("*values")])
     system.axiom = AxialTreeCpp(module)
-    system.addProductionRule(LsysRuleCpp(pattern, lambda captures: ParamModuleCpp(module.mclass, captures[0])))
+    system.addProductionRule(LsysRuleCpp(pattern, lambda captures: system.makeModule(module.mclass, *captures[0])))
 
     derived = system.derive(1)
     assert type(derived) is AxialTreeCpp
-    assert type(derived[0]) is ParamModuleCpp
+    assert type(derived[0]) is ParamModule
     assert derived[0].args == values
     assert [type(value) for value in derived[0].args] == [bool, int, int, str]
 
 
 def test_cpp_patterns_match_in_both_directions_and_keep_capture_positions():
-    a = MatchModuleCpp("CppBindingA", [1])
-    b = MatchModuleCpp("CppBindingA", [2])
-    c = MatchModuleCpp("CppBindingC", [3])
+    system = LsystemCpp()
+    a = system.makeModule("CppBindingA", 1)
+    b = system.makeModule("CppBindingA", 2)
+    c = system.makeModule("CppBindingC", 3)
     source = AxialTreeCpp((a, b, c))
     slot = PatternArgumentCpp.capture("value")
     assert isinstance(slot.getCapture(), PatternVariableCpp)
@@ -130,7 +130,7 @@ def test_cpp_patterns_match_in_both_directions_and_keep_capture_positions():
     exact = PatternModuleCpp(a.mclass, [PatternArgumentCpp.literal(1)])
     assert MatchingEngineCpp.module_match(a, exact) == []
     assert MatchingEngineCpp.module_match(b, exact) is None
-    assert MatchingEngineCpp.module_match(MatchModuleCpp(a.mclass, [True]), exact) is None
+    assert MatchingEngineCpp.module_match(system.makeModule(a.mclass, True), exact) is None
 
     copy = PatternStringCpp(pattern)
     copy.setUnnamedVariable(1)
@@ -141,9 +141,10 @@ def test_cpp_patterns_match_in_both_directions_and_keep_capture_positions():
 
 
 def test_cpp_axial_filter_and_native_capture_objects():
-    start = MatchModuleCpp("CppBindingRoot")
-    skip = MatchModuleCpp("CppBindingIgnored")
-    end = MatchModuleCpp("CppBindingEnd", [8])
+    system = LsystemCpp()
+    start = system.makeModule("CppBindingRoot")
+    skip = system.makeModule("CppBindingIgnored")
+    end = system.makeModule("CppBindingEnd", 8)
     source = AxialTreeCpp([start, skip, end])
 
     class IgnoreModule(ModuleFilterCpp):
@@ -156,7 +157,7 @@ def test_cpp_axial_filter_and_native_capture_objects():
     assert MatchingEngineCpp.right_match(source, pattern, 0) is None
     position, module = MatchingEngineCpp.right_match(source, pattern, 0, filter=IgnoreModule())
     assert isinstance(position, IteratorCaptureCpp) and position.position == 2
-    assert isinstance(module, MatchModuleCpp) and module.args == [8]
+    assert isinstance(module, ParamModule) and module.args == [8]
     assert MatchingEngineCpp.left_match(source, PatternStringCpp(PatternModuleCpp(start.mclass)), -1, IgnoreModule()) == []
 
 
@@ -171,7 +172,8 @@ def test_consider_filter_and_axial_navigation_are_shared_by_both_backends():
     assert lpy.ConsiderFilter.ignorePredefined().isConsidered("[")
 
     python_tree = lpy.AxialTreePython("F+f")
-    native_tree = AxialTreeCpp([ParamModuleCpp(name) for name in ("F", "+", "f")])
+    native_system = LsystemCpp()
+    native_tree = AxialTreeCpp([native_system.makeModule(name) for name in ("F", "+", "f")])
     for tree in (python_tree, native_tree):
         assert tree.direct_child(0, ignored) == 2
         assert tree.parent(2, ignored) == 0
@@ -185,9 +187,9 @@ def test_consider_filter_and_axial_navigation_are_shared_by_both_backends():
     python_system.axiom = python_tree
     python_system.addProductionRule("F < f --> F", filter=ignored)
 
-    native_system = LsystemCpp()
     native_system.axiom = native_tree
-    rule = LsysRuleCpp(PatternModuleCpp("f"), lambda _: ParamModuleCpp("F"), left=PatternModuleCpp("F"))
+    forward = native_system.makeModule("F")
+    rule = LsysRuleCpp(PatternModuleCpp("f"), lambda _: forward, left=PatternModuleCpp("F"))
     rule.consider(ignored)
     native_system.addProductionRule(rule)
     for system in (python_system, native_system):
@@ -216,7 +218,8 @@ def test_cpp_context_manages_declarations_and_restores_python_context():
     python_context = LsysContext()
     python_context.makeCurrent()
     try:
-        context = LsysContextCpp()
+        system = LsystemCpp()
+        context = system.context()
         module_class = context.declare("CppScopedModule", ("weight",))
         context.declareAlias("CppScopedAlias", module_class)
         assert context.isDeclared(module_class)
@@ -227,7 +230,7 @@ def test_cpp_context_manages_declarations_and_restores_python_context():
                 active.group = 2
                 assert LsysContextCpp.current().getGroup() == 2
                 assert ModuleClassTable.get().find("CppScopedAlias").id == module_class.id
-                active.nproduce(MatchModuleCpp(module_class, [5]))
+                active.nproduce(system.makeModule(module_class, 5))
                 assert active.get_nproduction()[0].args == [5]
                 active.reset_nproduction()
                 assert not active.get_nproduction()
@@ -284,12 +287,13 @@ SharedContextMetadata:
 
 
 def test_cpp_rule_wraps_captures_contexts_and_a_python_callable():
+    system = LsystemCpp()
     value = PatternArgumentCpp.capture("value")
     item = PatternModuleCpp("CppRuleInput", [value])
     left = PatternModuleCpp("CppRuleLeft", [PatternArgumentCpp.capture("left")])
-    result = MatchModuleCpp("CppRuleOutput", [7])
+    result = system.makeModule("CppRuleOutput", 7)
     rule = LsysRuleCpp(item, lambda captures: result if sum(captures) == 7 else None, left=left)
-    source = AxialTreeCpp([MatchModuleCpp("CppRuleLeft", [5]), MatchModuleCpp("CppRuleInput", [2])])
+    source = AxialTreeCpp([system.makeModule("CppRuleLeft", 5), system.makeModule("CppRuleInput", 2)])
     assert rule.parameterNames() == ["left", "value"]
     assert rule.match(source, start=1) == (2, [5, 2])
     assert rule.reverse_match(source) == (0, [5, 2])
@@ -305,7 +309,7 @@ def test_cpp_rule_wraps_captures_contexts_and_a_python_callable():
 def test_cpp_lsystem_derives_decomposes_and_interprets_with_its_context():
     system = LsystemCpp()
     system.filename = "models/native.lcpp"
-    system.axiom = [MatchModuleCpp("CppEngineInput", [4])]
+    system.axiom = [system.makeModule("CppEngineInput", 4)]
     system.derivationLength = 1
     system.context().backward()
     system.context().group = 1
@@ -316,19 +320,19 @@ def test_cpp_lsystem_derives_decomposes_and_interprets_with_its_context():
         context = LsysContextCpp.current()
         assert context.getIterationNb() == 1
         assert context.getGroup() == 1
-        nproduceCpp(MatchModuleCpp("CppEngineBefore", [captures[0]]))
-        return [MatchModuleCpp("CppEngineMid", [captures[0] + 1])]
+        nproduceCpp(system.makeModule("CppEngineBefore", captures[0]))
+        return [system.makeModule("CppEngineMid", captures[0] + 1)]
 
     system.addProductionRule(
         LsysRuleCpp(PatternModuleCpp("CppEngineInput", [PatternArgumentCpp.capture("value")]), produce), group=1
     )
     system.addDecompositionRule(
         LsysRuleCpp(PatternModuleCpp("CppEngineMid", [PatternArgumentCpp.capture("value")]),
-                    lambda captures: MatchModuleCpp("CppEngineDone", captures))
+                    lambda captures: system.makeModule("CppEngineDone", *captures))
     )
     system.addInterpretationRule(
         LsysRuleCpp(PatternModuleCpp("CppEngineDone", [PatternArgumentCpp.capture("value")]),
-                    lambda captures: MatchModuleCpp("CppEngineDrawing", captures))
+                    lambda captures: system.makeModule("CppEngineDrawing", *captures))
     )
     assert system.nbProductionRules(1) == 1
     assert system.productionRule(-1, -1).parameterNames() == ["value"]
@@ -338,7 +342,7 @@ def test_cpp_lsystem_derives_decomposes_and_interprets_with_its_context():
             ("CppEngineBefore", [4]), ("CppEngineDone", [5]),
         ]
     assert [module.name for module in system.interpret(generated)] == ["CppEngineBefore", "CppEngineDrawing"]
-    assert system.decompose([MatchModuleCpp("CppEngineMid", [8])])[0].name == "CppEngineDone"
+    assert system.decompose([system.makeModule("CppEngineMid", 8)])[0].name == "CppEngineDone"
     assert LsysContextCpp.current() is None
     context = system.context()
     del system
@@ -352,12 +356,12 @@ def test_cpp_lsystem_owns_rule_callbacks_and_filters_after_copying_a_rule():
 
     item = PatternModuleCpp("CppRuleCentre")
     right = PatternModuleCpp("CppRuleRight")
-    rule = LsysRuleCpp(item, lambda captures: MatchModuleCpp("CppRuleMatched"), right=right)
+    rule = LsysRuleCpp(item, lambda captures: LsystemCpp().makeModule("CppRuleMatched"), right=right)
     rule.consider(IgnoreModule())
     system = LsystemCpp()
     system.addProductionRule(rule)
     del rule
-    source = [MatchModuleCpp(name) for name in ("CppRuleCentre", "CppRuleIgnored", "CppRuleRight")]
+    source = [system.makeModule(name) for name in ("CppRuleCentre", "CppRuleIgnored", "CppRuleRight")]
     assert [module.name for module in system.derive(source, 1)] == [
         "CppRuleMatched", "CppRuleIgnored", "CppRuleRight",
     ]
@@ -365,16 +369,16 @@ def test_cpp_lsystem_owns_rule_callbacks_and_filters_after_copying_a_rule():
 
 def test_cpp_rule_body_failure_leaves_the_context_reusable():
     system = LsystemCpp()
-    system.axiom = MatchModuleCpp("CppRuleRetry")
+    system.axiom = system.makeModule("CppRuleRetry")
     failed = False
 
     def body(captures):
         nonlocal failed
         if not failed:
             failed = True
-            nproduceCpp(MatchModuleCpp("CppRuleDiscarded"))
+            nproduceCpp(system.makeModule("CppRuleDiscarded"))
             raise ValueError("rule failed")
-        return (module for module in [MatchModuleCpp("CppRuleRetried")])
+        return (module for module in [system.makeModule("CppRuleRetried")])
 
     system.addProductionRule(LsysRuleCpp(PatternModuleCpp("CppRuleRetry"), body))
     with pytest.raises(ValueError, match="rule failed"):
@@ -419,10 +423,10 @@ double grow(double value) { return value + 1; }
     assert [(m.name, m.args) for m in system.axiom] == [("A", [1.5]), ("X", [])]
     assert system.nbProductionRules() == 1
     assert [(m.name, m.args) for m in system.derive()] == [("A", [7.5]), ("X", [])]
-    assert [(m.name, m.args) for m in system.derive([MatchModuleCpp("A", [-1])], 1)] == [
+    assert [(m.name, m.args) for m in system.derive([system.makeModule("A", -1)], 1)] == [
         ("A", [-1]),
     ]
-    assert len(system.derive([MatchModuleCpp("A", [11])], 1)) == 0
+    assert len(system.derive([system.makeModule("A", 11)], 1)) == 0
 
     # A copy of the native rule also keeps its compiled body callable.
     rule = system.productionRule()
@@ -442,7 +446,7 @@ A(x):
     produce A(undeclared_identifier)
 """)
     system = LsystemCpp()
-    system.axiom = [MatchModuleCpp("X")]
+    system.axiom = [system.makeModule("X")]
     with pytest.raises(RuntimeError, match=r"(?s)invalid\.lcpp.*C\+\+ compilation failed.*undeclared_identifier"):
         system.read(str(model))
     assert [m.name for m in system.derive()] == ["X"]
@@ -1342,7 +1346,7 @@ B:
 endlsystem
 """)
     system = LsystemCpp(str(model))
-    source = AxialTreeCpp([MatchModuleCpp("SavedModule", [True, "value", 2**64 - 1, 0.5]), MatchModuleCpp("B")])
+    source = AxialTreeCpp([system.makeModule("SavedModule", True, "value", 2**64 - 1, 0.5), system.makeModule("B")])
     result = system.derive(source, 1)
     assert len(result) == 1
     assert result[0].mclass.id == source[0].mclass.id
@@ -1494,7 +1498,7 @@ A > ?I(cursor) B(n):
     "tree_type, module_type, pattern_type, context_type",
     [
         (lpy.AxialTreePython, lpy.ParamModule, lpy.PatternModule, lpy.LsysContext),
-        (AxialTreeCpp, ParamModuleCpp, PatternModuleCpp, LsysContextCpp),
+        (AxialTreeCpp, lambda name: LsystemCpp().makeModule(name), PatternModuleCpp, LsysContextCpp),
     ],
 )
 def test_shared_tree_search_and_empty_production(tree_type, module_type, pattern_type, context_type):
@@ -1529,18 +1533,19 @@ def test_tree_module_access_retains_backend_semantics():
     iterated[1] = 3
     assert tree[0][1] == 3
 
-    native = AxialTreeCpp([ParamModuleCpp("A", [1, "leaf"])])
+    native = AxialTreeCpp([LsystemCpp().makeModule("A", 1, "leaf")])
     copied = native[0]
-    assert type(copied) is type(next(iter(native))) is ParamModuleCpp
+    assert type(copied) is type(next(iter(native))) is ParamModule
     copied[0] = 2
     assert native[0].args == [1, "leaf"]
 
 
 def test_axial_tree_backend_names_and_copy_on_write():
+    system = LsystemCpp()
     assert lpy.AxialTreePython is lpy.AxialTree
     assert lpy.AxialTreePython.__name__ == "AxialTreePython"
     assert not hasattr(lpy, "ModuleStringCpp")
-    original = AxialTreeCpp([MatchModuleCpp("["), MatchModuleCpp("F", [2]), MatchModuleCpp("]")])
+    original = AxialTreeCpp([system.makeModule("["), system.makeModule("F", 2), system.makeModule("]")])
     modified = AxialTreeCpp(original)
     del modified[-1]
     assert not modified.wellBracketed()
@@ -2145,3 +2150,58 @@ endlsystem
         ("A", [False, 2**53 + 1, "leaf"]),
         ("A", [True, 2**53, "leaf"]),
     ]
+
+
+def test_module_factory_uses_the_owning_model_signature():
+    python = lpy.Lsystem()
+    native = LsystemCpp()
+    python.setCode("module FactoryValue(x), FactoryAlias = FactoryValue\nAxiom: FactoryValue(None)\n")
+    rule = "production:\nFactoryValue(x) --> FactoryValue(x)\n"
+    native.setCode("module FactoryValue(int x), FactoryAlias = FactoryValue\nAxiom: FactoryValue(1)\n" + rule)
+
+    token = object()
+    py_value = python.makeModule("FactoryAlias", token)
+    cpp_value = native.makeModule("FactoryAlias", 3.75)
+    for system, module in ((python, py_value), (native, cpp_value)):
+        assert type(module) is type(system.axiom[0]) is type(next(iter(system.axiom))) is ParamModule
+        assert module.name == "FactoryValue"
+    assert py_value.getParameter("x") is token
+    assert cpp_value.getParameter("x") == 3
+    with pytest.raises(ValueError):
+        native.makeModule("FactoryValue")
+    with pytest.raises((ValueError, TypeError)):
+        native.makeModule("FactoryValue", object())
+
+    native.setCode('module FactoryValue(std::string x)\nAxiom: FactoryValue("new")\n' + rule)
+    assert native.makeModule("FactoryValue", "text").args == ["text"]
+    cpp_value.setParameter("x", 4.5)
+    assert cpp_value.args == [4]
+    assert python.makeModule("FactoryValue", token)[0] is token
+
+
+def test_empty_module_retains_its_backend_after_leaving_the_system():
+    token = object()
+    py_module = lpy.Lsystem().makeModule("EmptyFactoryModule")
+    native_module = LsystemCpp().makeModule("EmptyFactoryModule")
+    py_module.append(token)
+    assert py_module[0] is token
+    with pytest.raises(TypeError):
+        native_module.append(token)
+    native_module.append(7)
+    assert native_module.args == [7]
+
+
+def test_shared_module_crosses_tree_bindings_with_convertible_arguments():
+    native_module = LsystemCpp().makeModule("A", 2)
+    python_tree = lpy.AxialTreePython([native_module])
+    assert str(python_tree) == "A(2)"
+    replaced = lpy.AxialTreePython("A").replace("A", native_module)
+    assert str(replaced) == "A(2)"
+    token = object()
+    replaced[0].append(token)
+    assert replaced[0][-1] is token
+    native_tree = AxialTreeCpp([ParamModule("A", 3)])
+    assert type(native_tree[0]) is ParamModule
+    assert native_tree[0].args == [3]
+    with pytest.raises(TypeError):
+        AxialTreeCpp([replaced[0]])

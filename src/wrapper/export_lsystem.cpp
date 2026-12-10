@@ -29,6 +29,7 @@
  */
 
 #include "export_api.h"
+#include "module_factory.h"
 #include "python/lsystem.h"
 #include <plantgl/python/export_list.h>
 using namespace boost::python;
@@ -118,6 +119,10 @@ void export_Lsystem(){
   
   class_<Lsystem,boost::noncopyable>
 	  ("Lsystem", init<optional<std::string,boost::python::dict> >("Lsystem([filename])", args("filename","globals")))
+    .def("makeModule", moduleFactory<Lsystem>([](Lsystem& system, const std::string& name, const tuple& values) {
+        ContextMaintainer scope(system.context());
+        return ParamModule(core::ModuleClassTable::get().getClass(name), values);
+    }))
 	.enable_pickling()
 	.add_property("axiom",&lsys_axiom,(void(Lsystem::*)(const core::AxialTree&))&Lsystem::setAxiom)
 	.def(lpy::python::wrapper::SystemBindings<Lsystem>())

@@ -201,6 +201,11 @@ protected:
 
 public:
     template<class List>
+    bool hasArgumentLayout() const {
+        return arguments_ && (&arguments_->layout == &Arguments<List>::layout || arguments_->layout.type == typeid(List));
+    }
+
+    template<class List>
     const List& readArguments() const {
         if (!arguments_) {
             static const List empty;

@@ -159,8 +159,14 @@ the production rules, then uses ``LsystemCpp.sceneInterpretation()`` to apply
 the interpretation rules and render the turtle commands directly in PlantGL.
 The C++ derivation returns an ``AxialTreeCpp``.
 The Python tree type is exported as ``AxialTreePython`` and also available
-as ``AxialTree``. An ``AxialTreeCpp`` contains ``ParamModuleCpp`` modules,
-whose numeric, boolean and string arguments are accessible from Python.
+as ``AxialTree``. Both trees return instances of the same Python class,
+``ParamModule``. Use ``system.makeModule(name, *values)`` to create a module
+with the storage and declarations of that system. For example, given the
+C++ declaration ``module Segment(double length)``,
+``system.makeModule("Segment", 2).getParameter("length")`` returns ``2.0``.
+The Python backend accepts arbitrary Python objects. For C++ models, the
+factory accepts numeric, boolean and string arguments. Fields of model-defined
+C++ types can be constructed inside the model.
 A typed declaration such as ``module A(double length, Position pos, double diameter)``
 stores the three values in a generated C++ structure. A rule can read a
 model-defined field with ``const Position& p = pos.as<Position>();``. The tree

@@ -103,7 +103,12 @@ void writeTypedModules(std::ostream& output, const SourceModel& model)
                << "    return " << factory << "(std::move(module.name)";
         for (std::size_t field = 0; field < module.parameters.size(); ++field)
             output << ", module.args[" << field << ']';
-        output << ");\n}\n";
+        output << ");\n}\n"
+               << "LPY_EXPORT int " << factory << "_external(void* out, Emit emit, const char* name, "
+                  "std::size_t length, const ScalarView* args, std::size_t count) noexcept {\n"
+               << "    Producer producer{out, emit};\n"
+               << "    return " << factory << "_fields::external(producer, {name, length}, args, count, "
+               << "std::make_index_sequence<" << module.parameters.size() << ">{});\n}\n";
     }
 }
 
@@ -600,6 +605,16 @@ struct TypedFields {
             producer.appendInline(name, &ops(), &payload);
         } else producer.appendOwned(name, &ops(), new Params(construct(std::forward<Values>(args)...)));
     }
+    template<class ProducerType, std::size_t... I>
+    static int external(ProducerType& producer, std::string_view name, const ScalarView* args,
+                        std::size_t count, std::index_sequence<I...>) noexcept {
+        if (count != sizeof...(Fields)) return 1;
+        if constexpr (((std::is_arithmetic_v<std::decay_t<decltype(std::declval<Params>().*Fields)>> ||
+                        std::is_same_v<std::decay_t<decltype(std::declval<Params>().*Fields)>, std::string>) && ...)) {
+            try { emit(producer, name, LpyScalar(args[I])...); return 0; }
+            catch (...) { return 2; }
+        } else return 2;
+    }
     template<class... Args>
     static LpyRecord make(Args&&... args) {
         auto record = std::make_shared<Params>(construct(std::forward<Args>(args)...));
@@ -915,6 +930,11 @@ public:
         return resolve<CompiledBody>(ruleSymbol(index));
     }
 
+    using ExternalFactory = int (*)(void*, Emit, const char*, std::size_t, const ScalarView*, std::size_t) noexcept;
+    ExternalFactory moduleFactory(std::size_t index) {
+        return resolve<ExternalFactory>(detail::typedModuleSymbol(index) + "_external");
+    }
+
     CompiledAxiom axiom() { return resolve<CompiledAxiom>("lpy_axiom"); }
 
     ParameterValue fixedValue(std::size_t index, std::size_t line)
@@ -990,6 +1010,13 @@ struct ModuleBindings {
         return core::ModuleClassTable::get().getClass(name);
     }
 };
+
+ParamModule dynamicModule(const core::ModuleClassPtr& type, const std::vector<ParameterValue>& values) {
+    ParamModule module(type);
+    module.editArguments<NativeArguments>();
+    for (const auto& value : values) module.append(value);
+    return module;
+}
 
 struct StagedMetadata {
     core::ModuleClassPtr type;
@@ -1250,6 +1277,26 @@ public:
         return modules;
     }
 
+    ModuleFactory moduleFactory() const {
+        std::unordered_map<const core::ModuleClass*, CompiledModel::ExternalFactory> factories;
+        for (const auto& [name, index] : source.typedModuleIndices)
+            factories.emplace(bindings->getClass(name).get(), compiled->moduleFactory(index));
+        return [compiled = compiled, bindings = bindings, factories = std::move(factories)]
+               (const std::string& name, const std::vector<ParameterValue>& values) {
+            const auto type = bindings->getClass(name);
+            const auto found = factories.find(type.get());
+            if (found == factories.end()) return dynamicModule(type, values);
+            std::vector<ScalarView> views;
+            for (const auto& value : values) views.push_back(viewScalar(value));
+            Production output{{}, {}, *bindings, nullptr, compiled};
+            int status = found->second(&output, emitModule, name.data(), name.size(), views.data(), views.size());
+            if (output.error) std::rethrow_exception(output.error);
+            if (status == 1) throw std::invalid_argument("Wrong number of arguments for module '" + name + "'");
+            if (status != 0) throw std::invalid_argument("Cannot convert arguments to the declared fields of '" + name + "'");
+            return ParamModule(*output.modules.single());
+        };
+    }
+
     void finishBindings()
     {
         for (const auto& tokens : source.queries) bindings->queries.push_back(buildPattern(tokens));
@@ -1435,6 +1482,12 @@ void Lsystem::setCode(const std::string& code)
     }
 }
 
+ParamModule Lsystem::makeModule(const std::string& name, const std::vector<ParameterValue>& values) const {
+    core::ContextMaintainer<LsysContext> scope(&context_);
+    if (moduleFactory_) return moduleFactory_(name, values);
+    return dynamicModule(core::ModuleClassTable::get().getClass(name), values);
+}
+
 void Lsystem::loadDocument(const core::syntax::SourceDocument& document, const std::string& filename)
 {
     const auto label = filename.empty() ? std::string("<string>") : filename;
@@ -1443,8 +1496,10 @@ void Lsystem::loadDocument(const core::syntax::SourceDocument& document, const s
     loaded.setFilename(filename);
     SourceBuilder::Builder(loaded).build(document.tree, backend);
     loaded.ruleRevision_ = ruleRevision_ + 1;
+    auto factory = backend.moduleFactory();
     Base::operator=(loaded);
     backend.publish();
+    moduleFactory_ = std::move(factory);
 }
 
 } // namespace lpy::cpp

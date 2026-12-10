@@ -58,7 +58,7 @@ MatchValue from_capture(const bp::object& object)
             captures.emplace(bp::extract<std::string>(*it)(), from_capture(mapping[*it]));
         return {std::move(captures)};
     }
-    const bp::extract<const ParamModule&> module(object);
+    const bp::extract<ParamModule> module(object);
     if (module.check()) return {module()};
     const bp::extract<const IteratorCapture&> iterator(object);
     if (iterator.check()) return {iterator()};

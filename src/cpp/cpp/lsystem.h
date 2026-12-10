@@ -19,6 +19,8 @@ public:
     LPY_API void read(const std::string& filename);
     LPY_API void setCode(const std::string& code);
 
+    LPY_API ParamModule makeModule(const std::string& name, const std::vector<ParameterValue>& values) const;
+
     void addRule(LsysRule rule, eRuleType type = eProduction, std::size_t group = 0) {
         rule.setGroupId(group);
         registerRule(std::move(rule), type, group);
@@ -44,6 +46,7 @@ public:
     void clear() {
         clearDerivation();
         context_.clear();
+        moduleFactory_ = {};
     }
 
     core::AxialTree derive() { return derive(getAxiom(), derivationLength()); }
@@ -94,6 +97,8 @@ public:
     void clearDebugger() { debugger_.reset(); }
 
 private:
+    using ModuleFactory = std::function<ParamModule(const std::string&, const std::vector<ParameterValue>&)>;
+    ModuleFactory moduleFactory_;
     class SourceBuilder;
     void loadDocument(const core::syntax::SourceDocument& document, const std::string& filename);
 
