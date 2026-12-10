@@ -30,7 +30,7 @@
 
 
 #include "module.h"
-#include "../render/turtle.h"
+#include "../core/render/axialtree.h"
 
 namespace lpy::python {
 namespace {
@@ -70,11 +70,17 @@ private:
 
 } // namespace
 
-void interpretTreeModule(core::ParamModule& stored, PGL::Turtle& turtle)
+const core::render::TurtleAdapter pythonTurtleAdapter{
+    [](core::ParamModule& stored, PGL::Turtle& turtle) {
+        ParamModule module(stored);
+        module.interpret(turtle);
+        stored = module;
+    }
+};
+
+void interpretTreeModule(core::ParamModule& module, PGL::Turtle& turtle)
 {
-    ParamModule module(stored);
-    module.interpret(turtle);
-    stored = module;
+    core::render::TreeInterpreter(turtle, pythonTurtleAdapter, LsysError).interpret(module);
 }
 
 void initializeModuleClasses()

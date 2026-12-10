@@ -2241,3 +2241,73 @@ def test_axial_tree_passes_between_derivation_backends():
     assert cpp.derive(1)[0].args == [2]
     with pytest.raises(TypeError):
         cpp.derive(AxialTree([ParamModule("F", object())]), 1)
+
+
+def test_mixed_tree_display_uses_each_modules_fields():
+    class Label:
+        def __str__(self):
+            return "visible"
+
+        def __repr__(self):
+            return "<label>"
+
+    native = LsystemCpp()
+    python = lpy.Lsystem()
+    tree = AxialTree([python.makeModule("A", Label()), native.makeModule("B", "a'b", True, 2**64 - 1)])
+    assert str(tree) == "A(visible)B(a'b,True,18446744073709551615)"
+    assert repr(tree) == """AxialTree(A(<label>)B("a'b",True,18446744073709551615))"""
+    assert tree.str_slice(0, 1) == str(tree[0])
+
+
+def test_render_mixed_tree_with_backend_specific_fields():
+    from openalea.plantgl.all import BoundingBox, PglTurtle, Vector3
+
+    native = LsystemCpp()
+    native.setCode("""\
+struct Point { double z; };
+std::array<double, 3> lpy_turtle_coordinates(const Point& p) { return {0, 0, p.z}; }
+module MoveTo(Point p)
+Axiom: MoveTo(Point{5})
+production:
+MoveTo(p) --> MoveTo(p)
+""")
+    python = lpy.Lsystem()
+    tree = AxialTree([native.axiom[0], python.makeModule("F", 2),
+                      python.makeModule("MoveTo", Vector3(0, 0, 11)), native.makeModule("F", 3)])
+    assert str(tree[0]) == f"{tree[0].name}(<C++ object>)"
+    turtle = PglTurtle()
+    lpy.turtle_interpretation(tree, turtle)
+    for scene in (native.sceneInterpretation(tree), python.sceneInterpretation(tree), turtle.getScene()):
+        assert [shape.id for shape in scene] == [1, 3]
+        bounds = [BoundingBox(shape.geometry) for shape in scene]
+        assert [box.lowerLeftCorner.z for box in bounds] == pytest.approx([5, 11])
+        assert [box.upperRightCorner.z for box in bounds] == pytest.approx([7, 14])
+    assert len(python.sceneInterpretation(AxialTree())) == len(native.sceneInterpretation(AxialTree())) == 0
+
+    rendered = []
+
+    class Plotter:
+        def plot(self, scene):
+            rendered.append([shape.id for shape in scene])
+
+    lpy.registerPlotter(Plotter())
+    try:
+        native.plot(tree)
+        python.plot(tree)
+        lpy.plot(tree)
+    finally:
+        lpy.cleanPlotter()
+    assert rendered == [[1, 3]] * 3
+
+
+def test_direct_turtle_queries_update_borrowed_fields():
+    from openalea.plantgl.all import PglTurtle
+
+    native = LsystemCpp()
+    python = lpy.Lsystem()
+    tree = AxialTree([python.makeModule("F", 2), native.makeModule("GetPos", 0, 0, 0),
+                      python.makeModule("F", 3), python.makeModule("GetPos", 0, 0, 0)])
+    native_position, python_position = tree[1], tree[3]
+    lpy.turtle_interpretation(tree, PglTurtle())
+    assert native_position.args == pytest.approx([0, 0, 2])
+    assert python_position.args == pytest.approx([0, 0, 5])

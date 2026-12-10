@@ -61,6 +61,19 @@ template<class Parameter>
 using ModuleParameterList = std::conditional_t<std::is_same_v<Parameter, boost::python::object>,
     boost::container::small_vector<Parameter, 1>, std::vector<Parameter>>;
 
+LPY_API std::string formatField(const core::ParamModule&, std::size_t, const core::render::TextFormat&, bool);
+extern LPY_API const core::render::TurtleAdapter pythonTurtleAdapter;
+} // namespace lpy::python
+
+namespace lpy::core {
+template<> struct ArgumentPresentation<python::ModuleParameterList<boost::python::object>> {
+    static constexpr auto turtle = &python::pythonTurtleAdapter;
+    static constexpr auto format = &python::formatField;
+};
+}
+
+namespace lpy::python {
+
 template<class Parameter>
 class AbstractParamModule : public core::ParamModuleWithArguments<Parameter, ModuleParameterList<Parameter>> {
     using Storage = core::ParamModuleWithArguments<Parameter, ModuleParameterList<Parameter>>;
@@ -123,17 +136,13 @@ public:
     inline void delSliceItemAt(int i, int j)
 	{ size_t ri, rj; getValidIndices(i,j,ri,rj) ; return delSlice(ri,rj);  }
 
-	virtual std::string str() const {
-		std::string st = name();
-		if(!empty())st +='('+strArg()+')';
-		return st;
-	}
+    std::string str() const override {
+        return this->format([&](std::size_t i) { return boost::python::extract<std::string>(boost::python::str(getAt(i)))(); });
+    }
 
-    virtual std::string repr() const {
-		std::string st = name();
-		if(!empty())st +='('+reprArg()+')';
-		return st;
-	}
+    std::string repr() const override {
+        return this->format([&](std::size_t i) { return boost::python::extract<std::string>(getFunctionRepr()(getAt(i)))(); });
+    }
 
 	inline boost::python::tuple toTuple() const {
 		boost::python::tuple res(name());

@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #include "cpp/lsystem.h"
+#include "core/render/text.h"
 
 #include <cassert>
 #include <type_traits>
@@ -172,6 +173,12 @@ int main()
 {
     static_assert(std::is_abstract_v<LPY(core::Lsystem)<LsysRule>>);
     static_assert(std::is_same_v<decltype(std::declval<Lsystem&>().derive()), LPY(core::AxialTree)>);
+    {
+        Lsystem system;
+        AxialTree commands{numbered("F", 3)};
+        assert(lpy::core::render::formatTree(commands) == "F(3)");
+        assert(system.sceneInterpretation(commands)->size() == 1);
+    }
     derive_and_decompose();
     prioritize_group_and_fall_back_after_decline();
     derive_with_new_contexts();

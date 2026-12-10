@@ -89,6 +89,10 @@ public:
         traverseInterpretation(working, rules, interpretationMaxDepth(), interpreter, &output, false);
         return output;
     }
+    bool hasActiveInterpretationRules() const {
+        return !selectRules(eInterpretation, getGroup(), eForward).empty();
+    }
+    LPY_API void plot(const core::AxialTree& source) const;
     LPY_API PGL::ScenePtr sceneInterpretation(const core::AxialTree& source) const;
 
     void setDebugger(std::shared_ptr<Debugger> debugger) { debugger_ = std::move(debugger); }

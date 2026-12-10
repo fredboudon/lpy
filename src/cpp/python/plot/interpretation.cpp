@@ -34,7 +34,7 @@
 #include "interpretation.h"
 #include "../lsyscontext.h"
 #include "../../core/tracker.h"
-#include "../../render/turtle.h"
+#include "../../core/render/axialtree.h"
 #include <sstream>
 
 namespace lpy::python {
@@ -108,39 +108,28 @@ std::string helpTurtle() {
 
 /*---------------------------------------------------------------------------*/
 
-void turtle_interpretation(core::AxialTree& tree, Turtle& turtle){
-  turtle.start();
-  turtle.setId(0);
-  turtle_do_interpretation(tree, turtle);
+namespace {
+core::render::TreeInterpreter interpreter(Turtle& turtle) {
+    return {turtle, pythonTurtleAdapter, LsysError};
+}
 }
 
-void turtle_do_interpretation(core::AxialTree& tree, Turtle& turtle){
-  turtle_partial_interpretation(tree,turtle);
-  
-  turtle.stop();
-  if (!turtle.emptyStack()){
-      printf("Turtle stack size : %lu\n",turtle.getStack().size());
-      LsysError("Ill-formed string: unmatched brackets");
-  }
+void turtle_interpretation(core::AxialTree& tree, Turtle& turtle) {
+    interpreter(turtle).run(tree);
 }
 
-void turtle_partial_interpretation(core::AxialTree& tree, Turtle& turtle){
-  core::render::interpretCommands(tree, turtle, [&](core::ParamModule& module) { interpretTreeModule(module, turtle); });
+void turtle_do_interpretation(core::AxialTree& tree, Turtle& turtle) {
+    auto visitor = interpreter(turtle);
+    visitor.commands(tree);
+    visitor.stop();
 }
 
-void turtle_interpretation(core::AxialTree& tree, Turtle& turtle, const core::StringMatching& matching){
-  turtle.start();
-  core::StringMatching::const_iterator _iditer = matching.begin();
-  turtle.setId(*_iditer);
-  for(core::AxialTree::iterator _it = tree.begin();_it != tree.end(); ++_it,++_iditer){
-        interpretTreeModule(*_it, turtle);
-        if(turtle.getId() != Shape::NOID)turtle.setId(*_iditer);
-  }
-  turtle.stop();
-  if (!turtle.emptyStack()){
-      printf("Turtle stack size : %lu\n",turtle.getStack().size());
-	LsysError("Ill-formed string: unmatched brackets");
-  }
+void turtle_partial_interpretation(core::AxialTree& tree, Turtle& turtle) {
+    interpreter(turtle).commands(tree);
+}
+
+void turtle_interpretation(core::AxialTree& tree, Turtle& turtle, const core::StringMatching& matching) {
+    interpreter(turtle).run(tree, matching);
 }
 
 /*---------------------------------------------------------------------------*/

@@ -8,8 +8,6 @@
 
 namespace lpy::python::wrapper {
 
-std::string formatModule(const core::ParamModule& module, bool repr);
-
 // Keep homogeneous trees on the native path. Convert only foreign modules at
 // a backend boundary, preserving the original tree and any borrowed fields.
 template<class BackendModule, class Tree, class Operation>

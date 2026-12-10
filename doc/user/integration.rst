@@ -157,6 +157,9 @@ with ``LsystemCpp``. Keep both files in the same directory. LPy uses a C++17
 compiler to compile the rule bodies when it loads the model. The script runs
 the production rules, then uses ``LsystemCpp.sceneInterpretation()`` to apply
 the interpretation rules and render the turtle commands directly in PlantGL.
+Calling ``system.plot(tree)`` sends that scene to the registered LPy plotter.
+For an already interpreted tree, ``generateScene(tree)`` and ``plot(tree)``
+read each module's own parameter storage, including mixed Python and C++ trees.
 Both backends return an ``AxialTree``. Indexing and iteration give writable
 ``ParamModule`` objects. For example, ``tree[0][0] = 2`` updates the first
 argument in the tree. Copies have independent values. After a structural

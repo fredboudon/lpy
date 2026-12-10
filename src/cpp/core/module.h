@@ -86,10 +86,21 @@ struct ArgumentNames {
     static constexpr ParameterNamesView (*get)(const List&) = nullptr;
 };
 
+namespace render { struct TurtleAdapter; struct TextFormat; }
+class ParamModule;
+using FormatField = std::string (*)(const ParamModule&, std::size_t, const render::TextFormat&, bool);
+template<class List>
+struct ArgumentPresentation {
+    static constexpr const render::TurtleAdapter* turtle = nullptr;
+    static constexpr FormatField format = nullptr;
+};
+
 class ParamModule : public Module {
     struct ArgumentBlock;
     struct ArgumentLayout {
         const std::type_info& type;
+        const render::TurtleAdapter* turtle;
+        FormatField format;
         ParameterNamesView (*names)(const ArgumentBlock&);
         std::size_t (*size)(const ArgumentBlock&) noexcept;
         std::shared_ptr<ArgumentBlock> (*clone)(const ArgumentBlock&);
@@ -108,7 +119,7 @@ class ParamModule : public Module {
         List values;
 
         static inline const ArgumentLayout layout{
-            typeid(List),
+            typeid(List), ArgumentPresentation<List>::turtle, ArgumentPresentation<List>::format,
             []() -> ParameterNamesView (*)(const ArgumentBlock&) {
                 if constexpr (ArgumentNames<List>::get != nullptr)
                     return [](const ArgumentBlock& block) { return ArgumentNames<List>::get(static_cast<const Arguments&>(block).values); };
@@ -132,6 +143,28 @@ class ParamModule : public Module {
 
 public:
     using Module::Module;
+
+    const render::TurtleAdapter* turtleAdapter() const {
+        return arguments_ ? arguments_->layout.turtle : nullptr;
+    }
+    std::string formatField(std::size_t index, const render::TextFormat& format, bool repr) const {
+        if (!arguments_ || !arguments_->layout.format) throw std::logic_error("No field formatter for " + name());
+        return arguments_->layout.format(*this, index, format, repr);
+    }
+    template<class FormatArgument>
+    std::string format(FormatArgument argument) const {
+        auto result = name();
+        const auto count = size();
+        if (count) {
+            result += '(';
+            for (std::size_t i = 0; i < count; ++i) {
+                if (i) result += ',';
+                result += argument(i);
+            }
+            result += ')';
+        }
+        return result;
+    }
 
     std::size_t size() const { return arguments_ ? arguments_->layout.size(*arguments_) : 0; }
     bool empty() const { return size() == 0; }

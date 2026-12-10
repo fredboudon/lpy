@@ -191,12 +191,6 @@ NodeModule py_node(AxialTree * lstring, int i)
 
 namespace {
 
-std::string formatModules(Cursor first, Cursor last, bool repr = false) {
-    std::string result;
-    for (; first != last; ++first) result += formatModule(*first, repr);
-    return result;
-}
-
 struct AxialTreePickle : pickle_suite {
     static tuple getstate(const AxialTree& tree)
     {
@@ -239,10 +233,10 @@ void export_AxialTree() {
         return new AxialTree(ParamModule(args)); }))
     .def_pickle(AxialTreePickle())
     .def(lstring_func<AxialTree>())
-    .def("__str__", +[](const AxialTree& t) { return formatModules(t.begin(), t.end()); })
-    .def("__repr__", +[](const AxialTree& t) { return "AxialTree(" + formatModules(t.begin(), t.end(), true) + ")"; })
+    .def("__str__", +[](const AxialTree& t) { return axialTreeString(t); })
+    .def("__repr__", +[](const AxialTree& t) { return axialTreeString(t.begin(), t.end(), true); })
     .def("str_slice", +[](const AxialTree& t, int i, int j) { const auto range = t.iterators(i, j);
-        return formatModules(range.first, range.second); })
+        return axialTreeString(range.first, range.second); })
     .def("toAxialTree", +[](const AxialTree& t) {
         return withTreeArguments<ParamModule>(t, [](const auto& tree) { return tree; });
     }, "Copy the tree with Python argument storage.")

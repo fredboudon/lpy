@@ -297,6 +297,33 @@ protected:
         }
     }
 
+    template<class Interpreter>
+    static String interpretTree(String& source, const RuleMap* rules, Interpreter& interpreter,
+                                std::size_t depth, bool collect) {
+        String output;
+        if (source.empty()) return output;
+        auto initial = interpreter.init(source);
+        for (auto& module : initial) interpreter.interpret(module);
+        if (collect) output.append(initial);
+        interpreter.start();
+        if (rules) {
+            traverseInterpretation(source, *rules, depth, interpreter, collect ? &output : nullptr);
+        } else {
+            interpreter.commands(source);
+            if (collect) output.append(source);
+            // Direct interpretation finishes the turtle before EndInterpretation.
+            interpreter.stop();
+        }
+        auto final = interpreter.finalize(source);
+        if (!rules && collect) output.append(final);
+        for (auto& module : final) interpreter.interpret(module);
+        if (rules) {
+            interpreter.stop();
+            if (collect) output.append(final);
+        }
+        return output;
+    }
+
     enum class RuleAttempt { Applied, Declined, IgnoredError };
 
     template<class Execute>

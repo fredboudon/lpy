@@ -113,18 +113,6 @@ public:
         const auto names = getParameterNames();
         for (auto i = from; i < names.size(); ++i) result[names[i]] = getParameter(names[i]);
     }
-    std::string format(bool repr) const {
-        if (!nativeStorage()) return repr ? ParamModule::repr() : ParamModule::str();
-        if (empty()) return name();
-        list parts;
-        for (std::size_t i = 0; i < size(); ++i) {
-            if (readArguments<native::NativeArguments>().field(i).scalar.kind == native::detail::ScalarKind::Object)
-                parts.append("<C++ object>");
-            else if (repr) parts.append(getFunctionRepr()(field(i)));
-            else parts.append(bp::str(field(i)));
-        }
-        return name() + "(" + extract<std::string>(bp::str(",").join(parts))() + ")";
-    }
 private:
     list getSliceItemAtUnchecked(std::size_t first, std::size_t last) const {
         list result;
@@ -173,10 +161,6 @@ struct ModuleConverter {
 };
 }
 
-std::string formatModule(const core::ParamModule& module, bool repr) {
-    return BoundModule(module).format(repr);
-}
-
 void export_Module(){
 
 	class_<PackedArgs> ("PackedArgs", init<boost::python::object>("PackedArgs"));
@@ -217,8 +201,8 @@ void export_Module(){
     .def("__init__", make_constructor(&makeParameterModule<Name, Obj, Obj, Obj>))
     .def("__init__", make_constructor(&makeParameterModule<Name, Obj, Obj, Obj, Obj>))
     .def("__init__", make_constructor(&makeParameterModule<Name, Obj, Obj, Obj, Obj, Obj>))
-    .def("__str__", +[](const Stored& m) { return formatModule(m, false); })
-    .def("__repr__", +[](const Stored& m) { return formatModule(m, true); })
+    .def("__str__", +[](const Stored& m) { return moduleString(m, false); })
+    .def("__repr__", +[](const Stored& m) { return moduleString(m, true); })
     .def(module_func<BoundModule, Stored>())
     .def("getParameterNames", +[](const Stored& m) { return bindings::python_list(m.getParameterNames()); })
     .def("getNamedParameters", +[](const Stored& m, std::size_t from) {

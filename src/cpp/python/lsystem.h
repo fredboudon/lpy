@@ -106,6 +106,9 @@ public:
   inline void turtle_interpretation( core::AxialTree& workstring)
   { turtle_interpretation(workstring,__context.envturtle); }
   void turtle_interpretation( core::AxialTree& workstring, PGL::Turtle& t );
+  bool hasActiveInterpretationRules() const {
+    return !selectRules(eInterpretation, __currentGroup, eForward).empty();
+  }
   PGL(ScenePtr) sceneInterpretation( core::AxialTree& workstring );
 
   core::AxialTree interpret(core::AxialTree& workstring);
@@ -272,9 +275,6 @@ protected:
                                 boost::python::object& pyturtle,
                                 size_t maxdepth);
 
- template<class Interpreter>
- core::AxialTree __interpretWithRules(core::AxialTree& source, const RulePtrMap& rules, Interpreter& interpreter,
-                               size_t depth, bool collect);
  core::AxialTree __interpretWithTurtle(core::AxialTree& source, PGL::Turtle& turtle, boost::python::object pyturtle,
                                 bool collect);
 

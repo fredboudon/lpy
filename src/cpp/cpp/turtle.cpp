@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #include "lsystem.h"
-#include "../render/turtle.h"
+#include "../core/render/axialtree.h"
+#include "../core/render/text.h"
+#include "../core/render/plot.h"
 #include <cmath>
 #include <iostream>
 
@@ -133,19 +135,27 @@ private:
     core::ParamModule& module_;
 };
 
-struct NativeTurtleInterpreter {
-    PGL::Turtle& turtle;
+} // namespace
 
-    void interpret(core::ParamModule& module) const {
+std::string formatField(const core::ParamModule& module, std::size_t index, const core::render::TextFormat& format, bool repr) {
+    const auto value = module.readArguments<NativeArguments>().field(index).scalar;
+    switch (value.kind) {
+    case detail::ScalarKind::Boolean: return format.boolean(value.boolean, repr);
+    case detail::ScalarKind::Signed: return format.integer(value.signedInteger, repr);
+    case detail::ScalarKind::Unsigned: return format.unsignedInteger(value.unsignedInteger, repr);
+    case detail::ScalarKind::Real: return format.real(value.real, repr);
+    case detail::ScalarKind::Text: return format.text({value.text, value.textSize}, repr);
+    case detail::ScalarKind::Object: return "<C++ object>";
+    }
+    throw std::logic_error("Unknown native field type");
+}
+
+const core::render::TurtleAdapter nativeTurtleAdapter{
+    [](core::ParamModule& module, PGL::Turtle& turtle) {
         NativeTurtleArguments arguments(module);
         core::render::interpretModule(arguments, turtle);
     }
-    void parameters(MatchArguments&) const {}
-    void incId(std::size_t count) const { turtle.incId(count); }
-    bool earlyReturn() const { return false; }
 };
-
-} // namespace
 
 Lsystem::Lsystem()
 {
@@ -157,18 +167,16 @@ PGL::ScenePtr Lsystem::sceneInterpretation(const core::AxialTree& source) const
     core::ContextMaintainer<LsysContext> scope(&context_);
     auto working = source;
     PGL::PglTurtle turtle;
-    turtle.start();
-    turtle.setId(0);
-    NativeTurtleInterpreter interpreter{turtle};
-
+    core::render::TreeInterpreter interpreter(turtle, nativeTurtleAdapter,
+        [](const std::string& message) { throw std::invalid_argument(message); });
     const auto rules = selectRules(eInterpretation, getGroup(), eForward);
-    if (rules.empty()) {
-        core::render::interpretCommands(working, turtle, [&](core::ParamModule& module) { interpreter.interpret(module); });
-    } else traverseInterpretation(working, rules, interpretationMaxDepth(), interpreter, nullptr);
-
-    turtle.stop();
-    if (!turtle.emptyStack()) throw std::invalid_argument("Ill-formed string in interpretation: unmatched brackets");
+    if (working.empty()) interpreter.run(working);
+    else interpretTree(working, rules.empty() ? nullptr : &rules, interpreter, interpretationMaxDepth(), false);
     return turtle.getScene();
+}
+
+void Lsystem::plot(const core::AxialTree& source) const {
+    core::render::plot(sceneInterpretation(source));
 }
 
 } // namespace lpy::cpp

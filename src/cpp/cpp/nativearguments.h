@@ -187,9 +187,15 @@ private:
     std::vector<detail::DynamicScalar> dynamic_;
 };
 
+LPY_API std::string formatField(const core::ParamModule&, std::size_t, const core::render::TextFormat&, bool);
+extern LPY_API const core::render::TurtleAdapter nativeTurtleAdapter;
 } // namespace lpy::cpp
 
 namespace lpy::core {
+template<> struct ArgumentPresentation<cpp::NativeArguments> {
+    static constexpr auto turtle = &cpp::nativeTurtleAdapter;
+    static constexpr auto format = &cpp::formatField;
+};
 template<> struct ArgumentNames<cpp::NativeArguments> {
     static constexpr auto get = +[](const cpp::NativeArguments& args) { return args.names(); };
 };

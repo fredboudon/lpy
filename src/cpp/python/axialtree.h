@@ -46,7 +46,8 @@ using core::AxialTree;
 
 LPY_API core::AxialTree parseAxialTree(const std::string& source);
 LPY_API core::AxialTree axialTreeFromList(const boost::python::list& modules);
-LPY_API std::string axialTreeString(core::AxialTree::const_iterator first, core::AxialTree::const_iterator last);
+LPY_API std::string moduleString(const core::ParamModule& module, bool repr = false);
+LPY_API std::string axialTreeString(core::AxialTree::const_iterator first, core::AxialTree::const_iterator last, bool repr = false);
 inline std::string axialTreeString(const core::AxialTree& tree) { return axialTreeString(tree.begin(), tree.end()); }
 
 } // namespace lpy::python

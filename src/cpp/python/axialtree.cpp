@@ -29,6 +29,7 @@
  */
 
 #include "axialtree.h"
+#include "../core/render/text.h"
 #include "patternstring.h"
 #include "lpy_parser.h"
 #include "../core/tracker.h"
@@ -66,10 +67,30 @@ core::AxialTree axialTreeFromList(const boost::python::list& modules) {
     return tree;
 }
 
-std::string axialTreeString(core::AxialTree::const_iterator first, core::AxialTree::const_iterator last) {
-    std::string text;
-    for (; first != last; ++first) text += ParamModule(*first).str();
-    return text;
+namespace {
+std::string pythonText(const object& value, bool repr) {
+    return extract<std::string>(repr ? getFunctionRepr()(value) : boost::python::str(value))();
+}
+
+template<class T>
+std::string scalarText(T value, bool repr) { return pythonText(object(value), repr); }
+
+const core::render::TextFormat pythonFormat{
+    scalarText<bool>, scalarText<std::int64_t>, scalarText<std::uint64_t>, scalarText<double>,
+    [](std::string_view value, bool repr) { return pythonText(object(std::string(value)), repr); }
+};
+}
+
+std::string formatField(const core::ParamModule& module, std::size_t index, const core::render::TextFormat&, bool repr) {
+    return pythonText(module.readArguments<ParamModule::ParameterList>().at(index), repr);
+}
+
+std::string moduleString(const core::ParamModule& module, bool repr) {
+    return core::render::formatModule(module, pythonFormat, repr);
+}
+
+std::string axialTreeString(core::AxialTree::const_iterator first, core::AxialTree::const_iterator last, bool repr) {
+    return core::render::formatTree(first, last, pythonFormat, repr);
 }
 
 } // namespace lpy::python

@@ -43,25 +43,6 @@ TOOLS_USING_NAMESPACE
 
 /*---------------------------------------------------------------------------*/
 
-static PlotFunction __PLOT = &PGLViewerApplication::display;
-
-void registerPglPlotFunction(PlotFunction func)
-{
-    __PLOT = func;
-}
-
-void cleanPglPlotFunction()
-{
-    __PLOT = &PGLViewerApplication::display;
-}
-
-void plot(const PGL(ScenePtr)& s)
-{
-    __PLOT(s);
-}
-
-/*---------------------------------------------------------------------------*/
-
 static GetSelectFunction __GETSELECT = &ViewerApplication::getSelection;
 
 void registerGetSelectionFunction(GetSelectFunction func)
@@ -163,8 +144,7 @@ void plot(core::AxialTree& tree){
 }
 
 void plot(core::AxialTree& tree, PglTurtle& turtle){
-  // PGLViewerApplication::display(scene(tree,turtle));
-  __PLOT(scene(tree,turtle));
+  core::render::plot(scene(tree,turtle));
 }
 
 void plot(core::AxialTree& tree,core::StringMatching& matching){
@@ -172,8 +152,7 @@ void plot(core::AxialTree& tree,core::StringMatching& matching){
 }
 
 void plot(core::AxialTree& tree,core::StringMatching& matching, PglTurtle& turtle){
-  // PGLViewerApplication::display(scene(tree,turtle));
-  __PLOT(scene(tree,matching,turtle));
+  core::render::plot(scene(tree,matching,turtle));
 }
 
 /*---------------------------------------------------------------------------*/

@@ -32,14 +32,17 @@ bp::stl_input_iterator<Value> iterable_items(const bp::object& object)
     return bp::stl_input_iterator<Value>(iterator);
 }
 
+template<class Module = ParamModule>
 inline core::AxialTree module_string(const bp::object& object)
 {
     const bp::extract<const core::AxialTree&> sequence(object);
-    if (sequence.check()) return python::wrapper::withTreeArguments<ParamModule>(sequence(),
-        [](const core::AxialTree& tree) { return tree; });
-    const bp::extract<LPY(cpp::ParamModule)> module(object);
+    if (sequence.check()) {
+        if constexpr (std::is_same_v<Module, core::ParamModule>) return sequence();
+        else return python::wrapper::withTreeArguments<Module>(sequence(), [](const core::AxialTree& tree) { return tree; });
+    }
+    const bp::extract<Module> module(object);
     if (module.check()) return {module()};
-    return {iterable_items<LPY(cpp::ParamModule)>(object), bp::stl_input_iterator<LPY(cpp::ParamModule)>()};
+    return {iterable_items<Module>(object), bp::stl_input_iterator<Module>()};
 }
 
 inline core::AxialTree::const_iterator starting_at(const core::AxialTree& source, Py_ssize_t index)

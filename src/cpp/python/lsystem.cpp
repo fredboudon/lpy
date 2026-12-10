@@ -32,6 +32,7 @@
 #include "../core/lsystembuilder.h"
 #include "../core/parsing/syntax_tree.h"
 #include "plot/interpretation.h"
+#include "../core/render/axialtree.h"
 #include "plot/plot.h"
 #include "../core/tracker.h"
 #include <QtCore/QThread>
@@ -559,125 +560,50 @@ core::AxialTree Lsystem::__recursiveSteps(core::AxialTree& source, const RulePtr
 }
 
 
-template<class Interpreter>
-core::AxialTree Lsystem::__interpretWithRules(core::AxialTree& source, const RulePtrMap& rules, Interpreter& interpreter,
-                                       size_t depth, bool collect)
-{
-    core::AxialTree output;
-    if (source.empty()) return output;
-    auto initial = interpreter.init(source);
-    for (auto& module : initial) interpreter.interpret(module);
-    if (collect) output += initial;
-    interpreter.start();
-    traverseInterpretation(source, rules, depth, interpreter, collect ? &output : nullptr);
-    auto final = interpreter.finalize(source);
-    for (auto& module : final) interpreter.interpret(module);
-    interpreter.stop();
-    if (collect) output += final;
-    return output;
-}
+struct TurtleInterpreter : core::render::TreeInterpreter {
+    TurtleInterpreter(Turtle& turtle, boost::python::object pyturtle, LsysContext& context)
+        : TreeInterpreter(turtle, pythonTurtleAdapter, LsysError), pyturtle(pyturtle), context(context) {}
 
-struct TurtleInterpreter {
-		TurtleInterpreter(Turtle& t, boost::python::object& pyt, LsysContext& c) : turtle(t), pyturtle(pyt), context(c)  {}
-		Turtle& turtle;
-        boost::python::object pyturtle;
-        LsysContext& context;
-
-		static inline bool earlyReturn() { return false; }
-
-        inline core::AxialTree init(const core::AxialTree& workingstring)
-        {
-          turtle.start();
-          turtle.setNoId();
-          return context.startInterpretation(pyturtle, workingstring);
-        }
-
-        inline core::AxialTree finalize(const core::AxialTree& workingstring)
-        {
-          turtle.setNoId();
-          return context.endInterpretation(pyturtle, workingstring);
-        }
-
-
-        inline void start()
-        { turtle.setId(0); }
-
-		inline void stop()
-		{ turtle.stop();
-		  if (!turtle.emptyStack()){
-			printf("Turtle stack size : %lu\n",turtle.getStack().size());
-			LsysError("Ill-formed string in interpretation: unmatched brackets");
-			}
-		}
-
-		inline void interpret(core::ParamModule& module){
-			  interpretTreeModule(module, turtle);
-		}
-		inline void incId(size_t nb = 1){
-              turtle.incId(nb);
-		}
-
-        inline void parameters(ArgList& args) {
-            if (context.turtle_in_interpretation)
-                args.push_front(pyturtle);
-        }
-	};
-
-struct TurtleStepInterpreter {
-		TurtleStepInterpreter(PglTurtle& t, boost::python::object& pyt, LsysContext& c) : turtle(t), pyturtle(pyt), context(c), timer(c.get_animation_timestep()) {}
-
-		PglTurtle& turtle;
+    core::AxialTree init(const core::AxialTree& source) {
+        begin();
+        return context.startInterpretation(pyturtle, source);
+    }
+    core::AxialTree finalize(const core::AxialTree& source) {
+        turtle.setNoId();
+        return context.endInterpretation(pyturtle, source);
+    }
+    void parameters(ArgList& args) {
+        if (context.turtle_in_interpretation) args.push_front(pyturtle);
+    }
+protected:
     boost::python::object pyturtle;
-		LsysContext& context;
-		PGL(Sequencer) timer;
+    LsysContext& context;
+};
 
-		inline bool earlyReturn() { return context.isEarlyReturnEnabled(); }
+struct TurtleStepInterpreter : TurtleInterpreter {
+    TurtleStepInterpreter(PglTurtle& turtle, boost::python::object pyturtle, LsysContext& context)
+        : TurtleInterpreter(turtle, pyturtle, context), viewerTurtle(turtle), timer(context.get_animation_timestep()) {}
 
-        inline core::AxialTree init(const core::AxialTree& workingstring)
-        { turtle.start(); turtle.setNoId(); return context.startInterpretation(pyturtle, workingstring); }
-
-        inline core::AxialTree finalize(const core::AxialTree& workingstring)
-        { turtle.setNoId(); return context.endInterpretation(pyturtle, workingstring); }
-
-		inline void start()
-		{ turtle.setId(0); context.enableEarlyReturn(false); }
-
-		inline void stop()
-		{
-			if(!context.isEarlyReturnEnabled()){
-				turtle.stop();
-				if (!turtle.emptyStack()){
-					printf("Turtle stack size : %lu\n",turtle.getStack().size());
-					LsysError("Ill-formed string in interpretation: unmatched brackets");
-				}
-				else {
-					timer.touch();
-					lpy::python::plot(turtle.getScene());
-					displayMessage("");
-				}
-			}
-			else { turtle.reset(); }
-		}
-
-		inline void interpret(core::ParamModule& module){
-			 interpretTreeModule(module, turtle);
-			 timer.touch();
-			 if (module.getClass() && module.getClass()->isPredefined()){
-				lpy::python::plot(turtle.partialView());
-			 }
-			 displayMessage(ParamModule(module).str());
-			 timer.setTimeStep(context.get_animation_timestep());
-		}
-
-		inline void incId(size_t nb = 1){
-              turtle.incId(nb);
-		}
-
-        inline void parameters(ArgList& args) {
-            if (context.turtle_in_interpretation)
-                args.push_front(pyturtle);
-        }
-	};
+    bool earlyReturn() const { return context.isEarlyReturnEnabled(); }
+    void start() { TurtleInterpreter::start(); context.enableEarlyReturn(false); }
+    void stop() {
+        if (earlyReturn()) { turtle.reset(); return; }
+        TurtleInterpreter::stop();
+        timer.touch();
+        lpy::python::plot(viewerTurtle.getScene());
+        displayMessage("");
+    }
+    void interpret(core::ParamModule& module) {
+        TurtleInterpreter::interpret(module);
+        timer.touch();
+        if (module.getClass()->isPredefined()) lpy::python::plot(viewerTurtle.partialView());
+        displayMessage(moduleString(module));
+        timer.setTimeStep(context.get_animation_timestep());
+    }
+private:
+    PglTurtle& viewerTurtle;
+    PGL(Sequencer) timer;
+};
 void
 Lsystem::__recursiveStepInterpretation(core::AxialTree& workingstring,
 				                const RulePtrMap& ruleset,
@@ -689,7 +615,7 @@ Lsystem::__recursiveStepInterpretation(core::AxialTree& workingstring,
 
 
 	TurtleStepInterpreter i(t,pyturtle,__context);
-    __interpretWithRules(workingstring, ruleset, i, maxdepth, false);
+    interpretTree(workingstring, &ruleset, i, maxdepth, false);
 }
 
 
@@ -901,30 +827,16 @@ void Lsystem::__turtle_interpretation(core::AxialTree& source, PGL::Turtle& turt
 core::AxialTree Lsystem::__interpretWithTurtle(core::AxialTree& source, PGL::Turtle& turtle, boost::python::object pyturtle,
                                        bool collect)
 {
-    if (source.empty()) return {};
+    if (source.empty()) {
+        if (!collect) lpy::python::turtle_interpretation(source, turtle);
+        return {};
+    }
     if (pyturtle == boost::python::object()) pyturtle = boost::python::object(boost::cref(turtle));
     const auto rules = __getRules(eInterpretation, __currentGroup, eForward);
-    if (!rules.empty()) {
-        ContextMaintainer context(&__context);
-        TurtleInterpreter interpreter(turtle, pyturtle, __context);
-        return __interpretWithRules(source, rules, interpreter, interpretationDepth_, collect);
-    }
-
-    // Direct turtle interpretation finishes the turtle before EndInterpretation.
-    turtle.start();
-    turtle.setNoId();
-    auto initial = __context.startInterpretation(pyturtle, source);
-    for (auto& module : initial) interpretTreeModule(module, turtle);
-    turtle.setId(0);
-    turtle_do_interpretation(source, turtle);
-    turtle.setNoId();
-    auto final = __context.endInterpretation(pyturtle, source);
-    if (collect) {
-        initial += source;
-        initial += final;
-    }
-    for (auto& module : final) interpretTreeModule(module, turtle);
-    return collect ? initial : core::AxialTree{};
+    TurtleInterpreter interpreter(turtle, pyturtle, __context);
+    if (rules.empty()) return interpretTree(source, nullptr, interpreter, interpretationDepth_, collect);
+    ContextMaintainer context(&__context);
+    return interpretTree(source, &rules, interpreter, interpretationDepth_, collect);
 }
 
 void

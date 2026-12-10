@@ -1,0 +1,64 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+#pragma once
+
+#include "../axialtree.h"
+#include "../stringmatching.h"
+#include "turtle.h"
+
+namespace lpy::core::render {
+
+// A storage layout supplies this adapter once, independently of the L-system
+// that owns the turtle. Modules without a block use the caller's default.
+struct TurtleAdapter {
+    void (*apply)(ParamModule&, PGL::Turtle&);
+};
+
+class TreeInterpreter {
+public:
+    using Error = void (*)(const std::string&);
+    TreeInterpreter(PGL::Turtle& turtle, const TurtleAdapter& fallback, Error error)
+        : turtle(turtle), fallback_(fallback), error_(error) {}
+
+    void interpret(ParamModule& module) const {
+        const auto* adapter = module.turtleAdapter();
+        (adapter ? *adapter : fallback_).apply(module, turtle);
+    }
+    void begin() { turtle.start(); turtle.setNoId(); }
+    void start() { turtle.setId(0); }
+    void stop() {
+        turtle.stop();
+        if (!turtle.emptyStack()) error_("Ill-formed string in interpretation: unmatched brackets");
+    }
+    void incId(std::size_t count) { turtle.incId(count); }
+    bool earlyReturn() const { return false; }
+    template<class Args> void parameters(Args&) const {}
+    AxialTree init(const AxialTree&) { begin(); return {}; }
+    AxialTree finalize(const AxialTree&) { turtle.setNoId(); return {}; }
+
+    void commands(AxialTree& tree) {
+        // Preserve borrowed module views for turtle queries.
+        auto modules = tree.borrowModules();
+        interpretCommands(*modules, turtle, [&](ParamModule& module) { interpret(module); });
+    }
+    void run(AxialTree& tree) { begin(); start(); commands(tree); stop(); }
+
+    void run(AxialTree& tree, const StringMatching& matching) {
+        begin();
+        auto id = matching.begin();
+        turtle.setId(*id);
+        auto modules = tree.borrowModules();
+        visitCommands(*modules, [&](ParamModule& module) { interpret(module); }, [&] {
+            if (turtle.getId() != PGL::Shape::NOID) turtle.setId(*id);
+            ++id;
+        });
+        stop();
+    }
+
+protected:
+    PGL::Turtle& turtle;
+private:
+    const TurtleAdapter& fallback_;
+    Error error_;
+};
+
+} // namespace lpy::core::render

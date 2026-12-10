@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #pragma once
 
-#include "../core/moduleclass.h"
+#include "../moduleclass.h"
 #include <plantgl/algo/modelling/pglturtle.h>
 #include <variant>
 
@@ -65,13 +65,17 @@ void initializeModuleClasses();
 void clearModuleClasses();
 void interpretModule(TurtleArguments& arguments, PGL::Turtle& turtle);
 
-template<class String, class Interpret>
-void interpretCommands(String& source, PGL::Turtle& turtle, Interpret interpret)
-{
+template<class String, class Interpret, class Advance>
+void visitCommands(String& source, Interpret interpret, Advance advance) {
     for (auto& module : source) {
         interpret(module);
-        if (turtle.getId() != PGL::Shape::NOID) turtle.incId();
+        advance();
     }
+}
+
+template<class String, class Interpret>
+void interpretCommands(String& source, PGL::Turtle& turtle, Interpret interpret) {
+    visitCommands(source, interpret, [&] { if (turtle.getId() != PGL::Shape::NOID) turtle.incId(); });
 }
 
 } // namespace lpy::core::render

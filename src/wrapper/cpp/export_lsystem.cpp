@@ -44,6 +44,11 @@ core::AxialTree simulate(Lsystem& system, const bp::object& iterations)
     return system.interpret(system.derive(count));
 }
 
+core::AxialTree renderingInput(const Lsystem& system, const bp::object& source)
+{
+    return system.hasActiveInterpretationRules() ? module_string(source) : module_string<core::ParamModule>(source);
+}
+
 template<Lsystem::eRuleType Type>
 LsysRule rule_at(const Lsystem& system, Py_ssize_t position, Py_ssize_t group)
 {
@@ -90,8 +95,11 @@ void export_cpp_lsystem()
             return system.interpret(module_string(source));
         }, bp::arg("source"))
         .def("sceneInterpretation", +[](const Lsystem& system, const bp::object& source) {
-            return system.sceneInterpretation(module_string(source));
-        }, bp::arg("source"), "Interpret a C++ module string directly as a PlantGL scene.")
+            return system.sceneInterpretation(renderingInput(system, source));
+        }, bp::arg("source"), "Interpret a module string directly as a PlantGL scene.")
+        .def("plot", +[](const Lsystem& system, const bp::object& source) {
+            system.plot(renderingInput(system, source));
+        }, bp::arg("source"))
         .def("decompose", +[](const Lsystem& system, const bp::object& source) {
             return system.decompose(module_string(source));
         }, bp::arg("source"))
