@@ -29,7 +29,10 @@ public:
     using RuleMap = RulePtrMap<Rule>;
     using Debugger = core::Debugger<Rule>;
 
-    virtual ~Lsystem() = default;
+    virtual ~Lsystem() = 0;
+
+    bool hasDebugger() const { return bool(debugger_); }
+    void clearDebugger() { debugger_.reset(); }
 
     const String& getAxiom() const { return axiom_; }
     void setAxiom(const String& axiom) { axiom_ = axiom; }
@@ -167,7 +170,9 @@ protected:
         std::size_t group;
     };
 
-    virtual std::shared_ptr<Debugger> productionDebugger() const = 0;
+    void setDebugger(std::shared_ptr<Debugger> debugger) { debugger_ = std::move(debugger); }
+    std::shared_ptr<Debugger> getDebugger() const { return debugger_; }
+
     virtual void prepareProductionQueries(String&) {}
     virtual bool parallelProductionEnabled() const { return false; }
     virtual RewriteResult parallelProduction(String&, const RuleMap&, eDirection) {
@@ -381,7 +386,8 @@ protected:
     RewriteResult stepProduction(Context& context, String& source, const RuleMap& rules,
                                  bool query, eDirection direction) {
         ContextMaintainer<Context> scope(&context);
-        auto debugger = productionDebugger();
+        // A callback may detach or replace the debugger during this step.
+        const auto debugger = getDebugger();
         const bool parallel = !debugger && parallelProductionEnabled();
         if (query && !source.empty()) prepareProductionQueries(source);
         if (debugger) {
@@ -449,6 +455,7 @@ protected:
     std::size_t ruleRevision_ = 0;
 
 private:
+    std::shared_ptr<Debugger> debugger_;
     std::string filename_;
 
     template<class Accept, class Apply>
@@ -468,5 +475,8 @@ private:
         return false;
     }
 };
+
+template<class Rule>
+Lsystem<Rule>::~Lsystem() = default;
 
 } // namespace core

@@ -212,9 +212,7 @@ public:
    typedef RCPtr<Debugger> DebuggerPtr;
 
    void setDebugger(DebuggerPtr debugger, boost::python::object owner = {});
-   inline DebuggerPtr getDebugger() const { return DebuggerPtr(__debugger.get()); }
-   inline bool hasDebugger() const { return bool(__debugger); }
-   void clearDebugger() { setDebugger(DebuggerPtr()); }
+   DebuggerPtr getDebugger() const { return DebuggerPtr(dynamic_cast<Debugger*>(Base::getDebugger().get())); }
 
    pgl_hash_map_string<std::string> get_rule_fonction_table() const;
 
@@ -270,8 +268,6 @@ protected:
   RuleGroup& __group(size_t group) ;
   const RuleGroup& __group(size_t group) const;
 
-  std::shared_ptr<Debugger> __debugger;
-  std::shared_ptr<Base::Debugger> productionDebugger() const override { return __debugger; }
   void prepareProductionQueries(core::AxialTree& source) override;
   bool parallelProductionEnabled() const override { return __context.multicoreProcessing(); }
   RewriteResult parallelProduction(core::AxialTree& source, const RulePtrMap& rules, eDirection direction) override;

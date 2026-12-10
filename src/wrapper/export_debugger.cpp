@@ -149,6 +149,7 @@ typedef RCPtr<PyLpyDebugger> PyLpyDebuggerPtr;
 BOOST_INITIALIZE_WRAPPER_FIX(PyLpyDebugger)
 
 void export_Debugger(){
+    bp::register_ptr_to_python<Lsystem::DebuggerPtr>();
 
 	class_<PyLpyDebugger,PyLpyDebuggerPtr,boost::noncopyable>
 	("LpyDebugger", init<>("LpyDebugger()"))

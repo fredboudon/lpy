@@ -141,6 +141,7 @@ Lsystem::~Lsystem()
  DecTracker(Lsystem)
  clear();
  if(isCurrent())done();
+ clearDebugger();
  PRINT_RESSOURCE("delete")
 }
 
@@ -448,12 +449,12 @@ pgl_hash_map_string<std::string> Lsystem::get_rule_fonction_table() const
 void Lsystem::setDebugger(DebuggerPtr debugger, boost::python::object owner)
 {
     if (!debugger) {
-        __debugger.reset();
+        clearDebugger();
         return;
     }
     // A step can outlive registration if a callback detaches the debugger.
     auto lifetime = std::make_shared<std::pair<DebuggerPtr, boost::python::object>>(debugger, std::move(owner));
-    __debugger = {lifetime, &*debugger};
+    Base::setDebugger({lifetime, &*debugger});
 }
 
 void Lsystem::prepareProductionQueries(core::AxialTree& source)

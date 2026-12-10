@@ -93,6 +93,15 @@ object lsys_setCode(Lsystem * lsys, const std::string& code,
 }
 
 
+bp::object py_get_debugger(const Lsystem& system)
+{
+    const auto debugger = system.getDebugger();
+    if (!debugger) return bp::object();
+    if (auto* owner = bp::detail::wrapper_base_::owner(debugger.get()))
+        return bp::object(bp::handle<>(bp::borrowed(owner)));
+    return bp::object(debugger);
+}
+
 void py_set_debugger(Lsystem* lsys, const bp::object& owner)
 {
     if (owner.is_none()) lsys->clearDebugger();
@@ -209,7 +218,7 @@ void export_Lsystem(){
     .def("isRunning",   &Lsystem::isRunning, "Tell whether self is performing an action")
     .def("forceRelease",&Lsystem::forceRelease, "Force release of running state in case of violent ending. Not recommended. Use with care.")
     .def("setDebugger",&py_set_debugger)
-    .def("getDebugger",&Lsystem::getDebugger)
+    .def("getDebugger",&py_get_debugger)
     .def("hasDebugger",&Lsystem::hasDebugger)
     .def("clearDebugger",&Lsystem::clearDebugger)
 	.def("get_rule_fonction_table",&py_get_rule_fonction_table)

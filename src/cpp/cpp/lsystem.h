@@ -79,10 +79,8 @@ public:
     LPY_API void plot(const core::AxialTree& source) const;
     LPY_API PGL::ScenePtr sceneInterpretation(const core::AxialTree& source) const;
 
-    void setDebugger(std::shared_ptr<Debugger> debugger) { debugger_ = std::move(debugger); }
-    std::shared_ptr<Debugger> getDebugger() const { return debugger_; }
-    bool hasDebugger() const { return bool(debugger_); }
-    void clearDebugger() { debugger_.reset(); }
+    using Base::getDebugger;
+    using Base::setDebugger;
 
 private:
     using ModuleFactory = std::function<ParamModule(const std::string&, const std::vector<ParameterValue>&)>;
@@ -90,10 +88,7 @@ private:
     class SourceBuilder;
     void loadDocument(const core::syntax::SourceDocument& document, const std::string& filename);
 
-    std::shared_ptr<Debugger> productionDebugger() const override { return debugger_; }
-
     mutable LsysContext context_;
-    std::shared_ptr<Debugger> debugger_;
 };
 
 } // namespace cpp

@@ -138,6 +138,7 @@ void debug_using_stable_positions()
         using Iterator = AxialTree::const_iterator;
         std::vector<std::size_t> matched;
         std::size_t failures = 0;
+        bool ignoreError = true;
         void total_match(Iterator first, Iterator last, const AxialTree&, std::size_t length,
                          const LsysRule*, MatchArguments) override {
             assert(sourcePosition(last) == sourcePosition(first) + 1 && length == 1);
@@ -146,7 +147,7 @@ void debug_using_stable_positions()
         bool error_match(Iterator, Iterator, const AxialTree&, const LsysRule*, MatchArguments) override {
             assert(std::current_exception());
             ++failures;
-            return true;
+            return ignoreError;
         }
     };
 
@@ -162,10 +163,44 @@ void debug_using_stable_positions()
     system.setDebugger(debugger);
     for (const auto direction : {LPY(core::eForward), LPY(core::eBackward)}) {
         system.setDirection(direction);
+        debugger->ignoreError = true;
         assert((system.derive(1) == AxialTree{numbered("DbgB", 1), numbered("DbgB", 2)}));
+        debugger->ignoreError = false;
+        try {
+            system.derive(1);
+            assert(false && "rule exception should propagate");
+        } catch (const std::runtime_error& error) {
+            assert(std::string(error.what()) == "rule declined through an exception");
+        }
     }
     assert((debugger->matched == std::vector<std::size_t>{1, 1}));
-    assert(debugger->failures == 4);
+    assert(debugger->failures == 6);
+}
+
+void detach_debugger_during_step()
+{
+    struct Probe : Lsystem::Debugger {
+        Lsystem& system;
+        int& completed;
+        Probe(Lsystem& system, int& completed) : system(system), completed(completed) {}
+        void begin(const AxialTree&, LPY(core::eDirection)) override {
+            assert(system.getDebugger().get() == this);
+            system.clearDebugger();
+        }
+        void end(const AxialTree& result) override {
+            assert(!system.hasDebugger());
+            assert((result == AxialTree{numbered("DbgB", 1)}));
+            ++completed;
+        }
+    };
+    Lsystem system;
+    system.setAxiom({numbered("DbgA", 1)});
+    system.addProductionRule(rename("DbgA", "DbgB"));
+    system.addProductionRule(rename("DbgB", "DbgC"));
+    int completed = 0;
+    system.setDebugger(std::make_shared<Probe>(system, completed));
+    assert((system.derive(2) == AxialTree{numbered("DbgC", 1)}));
+    assert(completed == 1 && !system.getDebugger());
 }
 } // namespace
 
@@ -185,4 +220,5 @@ int main()
     enforce_partial_bounds_and_forward_cut();
     share_metadata_and_interpretation();
     debug_using_stable_positions();
+    detach_debugger_during_step();
 }

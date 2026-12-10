@@ -106,12 +106,15 @@ def test_detaching_debugger_in_begin_finishes_current_step():
     class DetachingDebugger(LpyDebugger):
         def begin(self, source, direction):
             events.append(str(source))
+            assert system.getDebugger() is self
             system.clearDebugger()
+            assert not system.hasDebugger() and system.getDebugger() is None
 
         def end(self, result):
             events.append(str(result))
 
     system.setDebugger(DetachingDebugger())
+    assert system.hasDebugger()
     assert str(system.derive(2)) == "C"
     assert events == ["A", "B"]
 
