@@ -708,8 +708,48 @@ endlsystem
     first[0] = 3.5
     assert first.args == [3]   # the int64 field is still typed after reinsertion
     assert tree[1].args == [7]
+    first.prepend("extra")
+    assert first.getParameter("value") == 3
+    assert first.getNamedParameters() == {"value": 3}
     del system
     assert tree[0].args == [7]
+
+
+def test_move_only_field_is_borrowed_by_the_next_rule():
+    system = LsystemCpp()
+    system.setCode("""\
+using Owner = std::unique_ptr<int>;
+module Owned(Owner p), Answer(int value)
+Axiom: Owned(std::make_unique<int>(42))
+production:
+Owned(p):
+    const int value = *p.as<Owner>();
+    produce Answer(value)
+endlsystem
+""")
+    source = system.axiom
+    assert system.derive(source, 1)[0].args == [42]
+    assert system.derive(source, 1)[0].args == [42]
+
+
+def test_dynamic_module_owns_arbitrary_native_fields_without_a_signature():
+    system = LsystemCpp()
+    system.setCode("""\
+struct Point { int x; };
+module Loose, Answer(int value)
+Axiom: Loose(Point{9}, "leaf")
+production:
+Loose(p, text):
+    produce Answer(p.as<Point>().x + text.text().size())
+endlsystem
+""")
+    source = system.axiom
+    assert source[0][1] == "leaf"
+    assert system.derive(source, 1)[0].args == [13]
+    module = source[0]
+    module.prepend(False)
+    del module[0]
+    assert system.derive(AxialTreeCpp([module]), 1)[0].args == [13]
 
 
 def test_module_aliases_share_classes_across_backends_and_follow_contexts(tmp_path):
@@ -1922,6 +1962,7 @@ void lpy_set_turtle_coordinates(Position& p, const std::array<double, 3>& coords
     last_z = p.z;
 }
 module MoveTo(Position point), GetPos(Position point), F(double length)
+module RecordedCoordinates(double original, double observed)
 Axiom: MoveTo(Position{2, 3, 4}) F(2) GetPos(Position{0, 0, 0})
 production:
 GetPos(p):
@@ -1929,6 +1970,8 @@ GetPos(p):
 endlsystem
 """)
     tree = system.axiom
+    assert tree[1].getParameter("length") == 2
+    assert tree[2].getParameterNames() == ["point"]
     scene = system.sceneInterpretation(tree)
     assert len(scene) == 1
     bounds = BoundingBox(scene[0].geometry)

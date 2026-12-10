@@ -43,6 +43,10 @@ struct NativeMatching : core::ModuleArgumentReader<ParamModule::ParameterList> {
         const auto* capture = argument.getCapture();
         return capture && capture->isKwds();
     }
+    static bool ignores_value(const PatternArgument& argument) {
+        const auto* capture = argument.getCapture();
+        return capture && !capture->isNamed() && !argument.getConstraint();
+    }
     static bool has_condition(const PatternArgument& argument) {
         return argument.getValue() || argument.getConstraint();
     }

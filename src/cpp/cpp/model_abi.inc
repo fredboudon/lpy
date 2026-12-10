@@ -22,8 +22,11 @@ LPY_MODEL_ABI(
         const void* type = nullptr;
         const CoordinateAccess* coordinates = nullptr;
     };
+    constexpr std::size_t inlineRecordBytes = 2 * sizeof(std::uint64_t);
     struct RecordOps {
         std::size_t count;
+        const char* const* names;
+        void (*copyInline)(void*, const void*) noexcept;
         FieldView (*field)(const void*, std::size_t);
         void* (*copy)(const void*);
         void (*destroy)(void*) noexcept;
@@ -36,6 +39,7 @@ LPY_MODEL_ABI(
         const RecordOps* ops;
         const ObjectView* owner;
         void* transfer = nullptr;
+        const void* inlineSource = nullptr;
     };
 
     using Emit = void (*)(void*, const char*, std::size_t, const ScalarView*, std::size_t, const void*, const RecordView*) noexcept;
@@ -71,46 +75,29 @@ LPY_MODEL_ABI(
     using BindKeywords = bool (*)(void*, const char*, std::size_t, std::size_t,
                                   const KeywordName*, std::size_t, std::size_t*) noexcept;
 
-    using ScalarValue = std::variant<bool, std::int64_t, std::uint64_t, double, std::string, ObjectValue>;
-
-    inline ScalarView viewScalar(const ScalarValue& value) noexcept {
-        return std::visit([](const auto& scalar) {
-            ScalarView view;
-            using Type = std::decay_t<decltype(scalar)>;
-            if constexpr (std::is_same_v<Type, bool>) {
-                view.kind = ScalarKind::Boolean;
-                view.boolean = scalar;
-            } else if constexpr (std::is_same_v<Type, std::int64_t>) {
-                view.kind = ScalarKind::Signed;
-                view.signedInteger = scalar;
-            } else if constexpr (std::is_same_v<Type, std::uint64_t>) {
-                view.kind = ScalarKind::Unsigned;
-                view.unsignedInteger = scalar;
-            } else if constexpr (std::is_same_v<Type, double>) {
-                view.real = scalar;
-            } else if constexpr (std::is_same_v<Type, std::string>) {
-                view.kind = ScalarKind::Text;
-                view.text = scalar.data();
-                view.textSize = scalar.size();
-            } else {
-                view.kind = ScalarKind::Object;
-                view.object = scalar.view();
-            }
-            return view;
-        }, value);
-    }
-
-    inline ScalarValue readScalar(ScalarView view) {
-        switch (view.kind) {
-        case ScalarKind::Boolean: return view.boolean;
-        case ScalarKind::Signed: return view.signedInteger;
-        case ScalarKind::Unsigned: return view.unsignedInteger;
-        case ScalarKind::Real: return view.real;
-        case ScalarKind::Text: return std::string(view.text, view.textSize);
-        case ScalarKind::Object:
-            if (view.object) return ObjectValue::share(*view.object);
-            break;
+    template<class T>
+    ScalarView scalarViewOf(const T& scalar) noexcept {
+        ScalarView view;
+        using Type = std::decay_t<decltype(scalar)>;
+        if constexpr (std::is_same_v<Type, bool>) {
+            view.kind = ScalarKind::Boolean;
+            view.boolean = scalar;
+        } else if constexpr (std::is_integral_v<Type> && std::is_signed_v<Type>) {
+            view.kind = ScalarKind::Signed;
+            view.signedInteger = scalar;
+        } else if constexpr (std::is_integral_v<Type>) {
+            view.kind = ScalarKind::Unsigned;
+            view.unsignedInteger = scalar;
+        } else if constexpr (std::is_floating_point_v<Type>) {
+            view.real = scalar;
+        } else if constexpr (std::is_same_v<Type, std::string>) {
+            view.kind = ScalarKind::Text;
+            view.text = scalar.data();
+            view.textSize = scalar.size();
+        } else {
+            view.kind = ScalarKind::Object;
+            view.object = scalar.view();
         }
-        throw std::invalid_argument("Invalid LPy scalar kind");
+        return view;
     }
 )

@@ -80,7 +80,6 @@ public:
         const bool constraints = method != eMWithStar;
         const auto patternSize = pattern.size();
         const auto moduleSize = module.size();
-        const auto named = module.getNamedParameterNb();
         const auto& last = pattern.getAt(patternSize - 1);
         const bool keywords = Backend::is_kwargs(last);
         const bool lastArgs = Backend::is_args(last);
@@ -92,6 +91,7 @@ public:
         const auto fixed = patternSize - firstFixed - std::size_t(positionalPack) - std::size_t(keywords);
 
         if (fixed > moduleSize || (!positionalPack && !keywords && fixed != moduleSize)) return false;
+        const auto named = keywords ? module.getNamedParameterNb() : 0;
         if (keywords && packsOnly && (named > moduleSize || (!positionalPack && named != moduleSize))) return false;
         const auto firstNamed = moduleSize - std::min(moduleSize, named);
         if (keywords && !positionalPack && fixed < firstNamed) return false;
@@ -102,6 +102,8 @@ public:
         }
         for (std::size_t index = 0; index < fixed; ++index) {
             const auto& variable = pattern.getAt(firstFixed + index);
+            // Static successors discard plain captures, but constraints still execute.
+            if (constraints && Backend::ignores_value(variable)) continue;
             const auto& value = Backend::argument_at(module, index);
             if (constraints && !Backend::is_compatible(variable, value)) return false;
             if (!constraints || variable.isNamed()) Backend::append_arg_ref(matched, value);

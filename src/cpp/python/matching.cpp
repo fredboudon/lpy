@@ -47,6 +47,7 @@ struct PythonMatching : ArgsCollector, core::ModuleArgumentReader<ParamModule::P
 
     static bool is_args(const LsysVar& variable) { return variable.isArgs(); }
     static bool is_kwargs(const LsysVar& variable) { return variable.isKwds(); }
+    static bool ignores_value(const LsysVar& variable) { return !variable.isNamed() && !variable.hasCondition(); }
     static bool has_condition(const LsysVar& variable) { return variable.hasCondition(); }
     static bool is_compatible(const LsysVar& variable, const bp::object& value) {
         return variable.isCompatible(value);

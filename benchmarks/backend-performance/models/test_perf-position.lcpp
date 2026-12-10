@@ -1,0 +1,19 @@
+struct Position { double x, y, z; };
+module Seed, A(double length, Position pos, double diameter)
+module Result(double x, double volume)
+Axiom: Seed
+derivation length: 100
+production:
+Seed:
+    const Position origin{0, 0, 0};
+    for (int i = 0; i < 1000; ++i) {
+        nproduce A(2.0, origin, 0.5)
+    }
+A(length, pos, diameter):
+    const auto& p = pos.as<Position>();
+    if (p.x == 98) {
+        produce Result(p.x, length * diameter)
+    }
+    const Position next{p.x + 1, p.y, p.z};
+    produce A(length, next, diameter)
+endlsystem

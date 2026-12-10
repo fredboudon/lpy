@@ -82,3 +82,17 @@ python benchmarks/backend-performance/run.py \
 Pour l’essai avec optimisation du code généré, faire pointer `CXX` vers un script exécutable qui appelle `/usr/bin/c++ -O2 "$@"`, puis relancer les mêmes cas.
 
 Les mesures par modèle sont dans [resultats.csv](resultats.csv).
+
+## Stockage des champs typés en C++
+
+Comparaison avec `34f0a94` sur macOS arm64, avec le noyau en Release (`-O3`) et les modèles C++ générés compilés avec `-O2`. Chaque temps est la médiane de dix dérivations de 100 itérations, en millisecondes. Deux processus par version effectuent chacun une dérivation de chauffe puis cinq dérivations chronométrées. L’ordre des versions est inversé au second passage. Le chargement, la compilation et l’interprétation sont hors chronométrage.
+
+| Modèle | Avant (ms) | Champs typés (ms) | Évolution du temps |
+|---|---:|---:|---:|
+| Python, règle statique | 166,7 | 159,0 | -4,6 % |
+| Python, capture réutilisée | 1718,7 | 1768,0 | +2,9 % |
+| C++, règle statique | 82,8 | 76,7 | -7,4 % |
+| C++, corps dynamique | 433,5 | 380,9 | -12,1 % |
+| C++, objet utilisateur `Position` | 53,5 | 45,9 | -14,2 % |
+
+Les quatre variantes de `test_perf` produisent 21 000 modules. Dans la variante Python avec capture, la règle `C(x) --> C(0)` est remplacée par `C(x): produce C(x)`. Le [modèle à trois champs](models/test_perf-position.lcpp) fait circuler `A(double length, Position pos, double diameter)` pendant la dérivation et se termine avec 1 000 modules `Result(98.0, 1.0)`. Pour chaque modèle, les empreintes des noms, arités et valeurs après dérivation et après interprétation concordent entre les deux versions.

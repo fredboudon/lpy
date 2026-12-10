@@ -76,10 +76,21 @@ private:
     ModuleClassPtr type_;
 };
 
+struct ParameterNamesView {
+    const char* const* names = nullptr;
+    std::size_t count = 0;
+};
+
+template<class List>
+struct ArgumentNames {
+    static constexpr ParameterNamesView (*get)(const List&) = nullptr;
+};
+
 class ParamModule : public Module {
     struct ArgumentBlock;
     struct ArgumentLayout {
         const std::type_info& type;
+        ParameterNamesView (*names)(const ArgumentBlock&);
         std::size_t (*size)(const ArgumentBlock&) noexcept;
         std::shared_ptr<ArgumentBlock> (*clone)(const ArgumentBlock&);
         void (*erase)(ArgumentBlock&, std::size_t, std::size_t);
@@ -98,6 +109,11 @@ class ParamModule : public Module {
 
         static inline const ArgumentLayout layout{
             typeid(List),
+            []() -> ParameterNamesView (*)(const ArgumentBlock&) {
+                if constexpr (ArgumentNames<List>::get != nullptr)
+                    return [](const ArgumentBlock& block) { return ArgumentNames<List>::get(static_cast<const Arguments&>(block).values); };
+                else return nullptr;
+            }(),
             [](const ArgumentBlock& block) noexcept {
                 return static_cast<const Arguments&>(block).values.size();
             },
@@ -133,10 +149,24 @@ public:
         block.layout.erase(block, first, last);
     }
 
-    std::vector<std::string> getParameterNames() const { return getClass()->getParameterNames(); }
-    std::size_t getNamedParameterNb() const { return getClass()->getNamedParameterNb(); }
-    bool hasParameter(const std::string& name) const { return getClass()->hasParameter(name); }
+    std::vector<std::string> getParameterNames() const {
+        const auto fields = fieldNames();
+        return fields.names ? std::vector<std::string>(fields.names, fields.names + fields.count)
+                            : getClass()->getParameterNames();
+    }
+    std::size_t getNamedParameterNb() const {
+        const auto fields = fieldNames();
+        return fields.names ? fields.count : getClass()->getNamedParameterNb();
+    }
+    bool hasParameter(const std::string& name) const { return getParameterPosition(name) != ModuleClass::NOPOS; }
     std::size_t getParameterPosition(const std::string& name) const {
+        const auto fields = fieldNames();
+        if (fields.names) {
+            const auto* stop = fields.names + fields.count;
+            const auto* found = std::find(fields.names, stop, name);
+            if (found == stop) return ModuleClass::NOPOS;
+            return (size() > fields.count ? size() - fields.count : 0) + (found - fields.names);
+        }
         const auto position = getClass()->getParameterPosition(name);
         return position == ModuleClass::NOPOS ? position : firstNamedParameter() + position;
     }
@@ -185,6 +215,11 @@ public:
     void forEachNamedParameter(Visitor&& visit, std::size_t fromIndex = 0) const {
         const auto first = firstNamedParameter();
         const auto& args = readArguments<List>();
+        const auto fields = fieldNames();
+        if (fields.names) {
+            for (auto i = fromIndex; i < fields.count; ++i) visit(std::string(fields.names[i]), args.at(first + i));
+            return;
+        }
         for (const auto& [name, position] : getClass()->getParameterNameDict()) {
             if (position >= fromIndex) visit(name, args.at(first + position));
         }
@@ -198,6 +233,10 @@ public:
     }
 
 private:
+    ParameterNamesView fieldNames() const {
+        return arguments_ && arguments_->layout.names ? arguments_->layout.names(*arguments_) : ParameterNamesView{};
+    }
+
     template<class List>
     void requireLayout() const {
         const auto& layout = arguments_->layout;

@@ -30,6 +30,7 @@ public:
     }
 
     explicit operator bool() const { return bool(value_); }
+    const std::shared_ptr<const void>& library() const { return library_; }
     const Descriptor& descriptor() const { return *descriptor_; }
     const void* data() const { return value_.get(); }
     const std::shared_ptr<void>& owner() const { return value_; }
