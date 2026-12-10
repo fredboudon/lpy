@@ -33,7 +33,7 @@
 #include "../axialtree.h"
 #include "interpretation.h"
 #include "../lsyscontext.h"
-#include <plantgl/gui/viewer/pglapplication.h>
+
 
 namespace lpy::python {
 
@@ -43,108 +43,12 @@ TOOLS_USING_NAMESPACE
 
 /*---------------------------------------------------------------------------*/
 
-static GetSelectFunction __GETSELECT = &ViewerApplication::getSelection;
-
-void registerGetSelectionFunction(GetSelectFunction func)
-{
-    __GETSELECT = func;
-}
-
-void cleanGetSelectionFunction()
-{
-    __GETSELECT = &PGLViewerApplication::getSelection;
-}
-
-std::vector<uint_t> getSelection()
-{
-    return __GETSELECT();
-}
-
-/*---------------------------------------------------------------------------*/
-
-static WaitSelectFunction DEFAULTWAITSELECT = 
-#if PGL_VERSION >= 0x020B01
-	&ViewerApplication::waitSelection;
-#else
-	NULL;
-#endif
-
-static WaitSelectFunction __WAITSELECT = DEFAULTWAITSELECT;
-
-void registerWaitSelectionFunction(WaitSelectFunction func)
-{
-    __WAITSELECT = func;
-}
-
-void cleanWaitSelectionFunction()
-{
-	__WAITSELECT = DEFAULTWAITSELECT;
-}
-
-uint_t waitSelection(const std::string& txt)
-{
-#if PGL_VERSION >= 0x020B01
-	if (__WAITSELECT != NULL)
-#endif
-		return __WAITSELECT(txt);
-#if PGL_VERSION >= 0x020B01
-	else return UINT32_MAX;
-#endif
-}
-
-/*---------------------------------------------------------------------------*/
-
-
-
-static void DEFAULTDISPLAYMESSAGE(const std::string& txt) { ViewerApplication::showMessage(txt); }
-
-static DisplayMessageFunction __DISPLAYMESSAGE = &DEFAULTDISPLAYMESSAGE;
-
-void registerDisplayMessageFunction(DisplayMessageFunction func)
-{
-    __DISPLAYMESSAGE = func;
-}
-
-void cleanDisplayMessageFunction()
-{
-	__DISPLAYMESSAGE = &DEFAULTDISPLAYMESSAGE;
-}
-
-void displayMessage(const std::string& txt)
-{
-	__DISPLAYMESSAGE(txt);
-}
-
-/*---------------------------------------------------------------------------*/
-
-static void pglSaveImage(const std::string& fname, const std::string& format)
-{ ViewerApplication::saveImage(fname,format); }
-
-static SaveImageFunction __SAVEIMAGE = &pglSaveImage;
-
-void registerSaveImageFunction(SaveImageFunction func)
-{
-    __SAVEIMAGE = func;
-}
-
-void cleanSaveImageFunction()
-{
-    __SAVEIMAGE = &pglSaveImage;
-}
-
-void saveImage(const std::string& fname, const std::string& format)
-{
-    return __SAVEIMAGE(fname,format);
-}
-
-/*---------------------------------------------------------------------------*/
-
 void plot(core::AxialTree& tree){
   plot(tree,LsysContext::currentContext()->turtle);
 }
 
 void plot(core::AxialTree& tree, PglTurtle& turtle){
-  core::render::plot(scene(tree,turtle));
+  core::render::plot(tree, turtle, pythonTurtleAdapter, LsysError);
 }
 
 void plot(core::AxialTree& tree,core::StringMatching& matching){
@@ -152,7 +56,7 @@ void plot(core::AxialTree& tree,core::StringMatching& matching){
 }
 
 void plot(core::AxialTree& tree,core::StringMatching& matching, PglTurtle& turtle){
-  core::render::plot(scene(tree,matching,turtle));
+  core::render::plot(tree, matching, turtle, pythonTurtleAdapter, LsysError);
 }
 
 /*---------------------------------------------------------------------------*/
@@ -162,8 +66,7 @@ ScenePtr scene(core::AxialTree& tree){
 }
 
 ScenePtr scene(core::AxialTree& tree, PglTurtle& turtle){
-  turtle_interpretation(tree,turtle);
-  return turtle.getScene();
+  return core::render::scene(tree, turtle, pythonTurtleAdapter, LsysError);
 }
 
 ScenePtr scene(core::AxialTree& tree,core::StringMatching& matching){
@@ -171,8 +74,7 @@ ScenePtr scene(core::AxialTree& tree,core::StringMatching& matching){
 }
 
 ScenePtr scene(core::AxialTree& tree,core::StringMatching& matching, PglTurtle& turtle){
-  turtle_interpretation(tree,turtle,matching);
-  return turtle.getScene();
+  return core::render::scene(tree, matching, turtle, pythonTurtleAdapter, LsysError);
 }
 
 /*---------------------------------------------------------------------------*/

@@ -2277,7 +2277,8 @@ MoveTo(p) --> MoveTo(p)
     assert str(tree[0]) == f"{tree[0].name}(<C++ object>)"
     turtle = PglTurtle()
     lpy.turtle_interpretation(tree, turtle)
-    for scene in (native.sceneInterpretation(tree), python.sceneInterpretation(tree), turtle.getScene()):
+    for scene in (native.sceneInterpretation(tree), python.sceneInterpretation(tree),
+                  lpy.generateScene(tree, PglTurtle()), turtle.getScene()):
         assert [shape.id for shape in scene] == [1, 3]
         bounds = [BoundingBox(shape.geometry) for shape in scene]
         assert [box.lowerLeftCorner.z for box in bounds] == pytest.approx([5, 11])
@@ -2295,9 +2296,10 @@ MoveTo(p) --> MoveTo(p)
         native.plot(tree)
         python.plot(tree)
         lpy.plot(tree)
+        lpy.plot(tree, PglTurtle())
     finally:
         lpy.cleanPlotter()
-    assert rendered == [[1, 3]] * 3
+    assert rendered == [[1, 3]] * 4
 
 
 def test_direct_turtle_queries_update_borrowed_fields():

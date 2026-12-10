@@ -167,11 +167,13 @@ PGL::ScenePtr Lsystem::sceneInterpretation(const core::AxialTree& source) const
     core::ContextMaintainer<LsysContext> scope(&context_);
     auto working = source;
     PGL::PglTurtle turtle;
-    core::render::TreeInterpreter interpreter(turtle, nativeTurtleAdapter,
-        [](const std::string& message) { throw std::invalid_argument(message); });
+    auto error = [](const std::string& message) { throw std::invalid_argument(message); };
     const auto rules = selectRules(eInterpretation, getGroup(), eForward);
-    if (working.empty()) interpreter.run(working);
-    else interpretTree(working, rules.empty() ? nullptr : &rules, interpreter, interpretationMaxDepth(), false);
+    if (working.empty() || rules.empty())
+        return core::render::scene(working, turtle, nativeTurtleAdapter, error);
+
+    core::render::TreeInterpreter interpreter(turtle, nativeTurtleAdapter, error);
+    interpretTree(working, &rules, interpreter, interpretationMaxDepth(), false);
     return turtle.getScene();
 }
 

@@ -30,6 +30,7 @@
 
 
 #include "turtle.h"
+#include <sstream>
 #include <unordered_map>
 #include <plantgl/scenegraph/pgl_version.h>
 
@@ -1279,5 +1280,48 @@ void interpretModule(TurtleArguments& arguments, PGL::Turtle& turtle)
     const auto found = turtleModules.find(&arguments.type());
     if (found != turtleModules.end()) found->second->interpret(arguments, turtle);
 }
+
+std::string helpTurtle(const std::string& command){
+  core::ModuleClassPtr m = core::ModuleClassTable::get().find(command);
+  if (m) return m->getDocumentation();
+  else return "";
+}
+
+/*---------------------------------------------------------------------------*/
+
+inline bool cmp_modclass(const core::ModuleClassPtr& a, const core::ModuleClassPtr& b)
+{  return a->getCategory() < b->getCategory(); }
+
+std::string helpTurtle() {
+    std::stringstream stream;
+	core::ModuleClassList pf = core::ModuleClass::getPredefinedClasses();
+	stable_sort(pf.begin(),pf.end(),cmp_modclass);
+	core::ModuleClass::eCategory pcat = core::ModuleClass::eNone;
+	for(core::ModuleClassList::const_iterator it = pf.begin(); it != pf.end(); ++it)
+	{
+	  const core::ModuleClassPtr& m = *it;
+	  // if (m == ModuleClass::None) continue;
+	  core::ModuleClass::eCategory ccat = m->getCategory();
+	  if(ccat != pcat){
+		  stream << core::ModuleClass::getCategoryName(ccat) << std::endl;
+		  pcat = ccat;
+	  }
+	  stream << m->name;
+	  if (!m->aliases.empty()){
+		  stream << " ( ";
+		  for(std::vector<std::string>::const_iterator ita = m->aliases.begin();
+			  ita != m->aliases.end(); ++ita){
+			if (ita != m->aliases.begin()) stream << ", ";
+			stream << *ita;
+		  }
+		  stream << " )";
+	  }
+	  stream << " : "<< m->getDocumentation() << std::endl;
+	}
+	return stream.str();
+}
+
+
+/*---------------------------------------------------------------------------*/
 
 } // namespace lpy::core::render

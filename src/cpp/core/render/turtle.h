@@ -61,6 +61,8 @@ private:
     const core::ModuleClass& type_;
 };
 
+LPY_API std::string helpTurtle();
+LPY_API std::string helpTurtle(const std::string& command);
 void initializeModuleClasses();
 void clearModuleClasses();
 void interpretModule(TurtleArguments& arguments, PGL::Turtle& turtle);

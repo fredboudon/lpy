@@ -45,27 +45,25 @@ namespace lpy::python {
 /*---------------------------------------------------------------------------*/
 
 using core::render::PlotFunction;
-typedef std::vector<uint_t> (*GetSelectFunction)();
-typedef void (*SaveImageFunction)(const std::string&, const std::string&);
-typedef uint_t (*WaitSelectFunction)(const std::string&);
-typedef void (*DisplayMessageFunction)(const std::string&);
-
+using core::render::GetSelectFunction;
+using core::render::SaveImageFunction;
+using core::render::WaitSelectFunction;
+using core::render::DisplayMessageFunction;
+using core::render::registerGetSelectionFunction;
+using core::render::cleanGetSelectionFunction;
+using core::render::registerSaveImageFunction;
+using core::render::cleanSaveImageFunction;
+using core::render::registerWaitSelectionFunction;
+using core::render::cleanWaitSelectionFunction;
+using core::render::registerDisplayMessageFunction;
+using core::render::cleanDisplayMessageFunction;
+using core::render::getSelection;
+using core::render::saveImage;
+using core::render::waitSelection;
+using core::render::displayMessage;
 using core::render::registerPglPlotFunction;
 using core::render::cleanPglPlotFunction;
-void LPY_API registerGetSelectionFunction(GetSelectFunction func);
-void LPY_API cleanGetSelectionFunction();
-void LPY_API registerSaveImageFunction(SaveImageFunction func);
-void LPY_API cleanSaveImageFunction();
-void LPY_API registerWaitSelectionFunction(WaitSelectFunction func);
-void LPY_API cleanWaitSelectionFunction();
-void LPY_API registerDisplayMessageFunction(DisplayMessageFunction func);
-void LPY_API cleanDisplayMessageFunction();
-
 using core::render::plot;
-std::vector<uint_t> LPY_API getSelection();
-void saveImage(const std::string&, const std::string& format = "PNG");
-uint_t LPY_API waitSelection(const std::string&);
-void LPY_API displayMessage(const std::string& txt);
 
 void LPY_API plot(core::AxialTree& tree);
 void LPY_API plot(core::AxialTree& tree, PGL::PglTurtle& turtle);

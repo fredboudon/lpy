@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #pragma once
 
-#include "../lpy_config.h"
+#include "axialtree.h"
 #include <plantgl/scenegraph/scene/scene.h>
 
 namespace lpy::core::render {
@@ -10,5 +10,29 @@ using PlotFunction = void (*)(const PGL::ScenePtr&);
 LPY_API void registerPglPlotFunction(PlotFunction function);
 LPY_API void cleanPglPlotFunction();
 LPY_API void plot(const PGL::ScenePtr& scene);
+
+typedef std::vector<uint_t> (*GetSelectFunction)();
+typedef void (*SaveImageFunction)(const std::string&, const std::string&);
+typedef uint_t (*WaitSelectFunction)(const std::string&);
+typedef void (*DisplayMessageFunction)(const std::string&);
+
+void LPY_API registerGetSelectionFunction(GetSelectFunction func);
+void LPY_API cleanGetSelectionFunction();
+void LPY_API registerSaveImageFunction(SaveImageFunction func);
+void LPY_API cleanSaveImageFunction();
+void LPY_API registerWaitSelectionFunction(WaitSelectFunction func);
+void LPY_API cleanWaitSelectionFunction();
+void LPY_API registerDisplayMessageFunction(DisplayMessageFunction func);
+void LPY_API cleanDisplayMessageFunction();
+
+std::vector<uint_t> LPY_API getSelection();
+void LPY_API saveImage(const std::string&, const std::string& format = "PNG");
+uint_t LPY_API waitSelection(const std::string&);
+void LPY_API displayMessage(const std::string& txt);
+
+LPY_API PGL::ScenePtr scene(AxialTree&, PGL::PglTurtle&, const TurtleAdapter&, TreeInterpreter::Error);
+LPY_API PGL::ScenePtr scene(AxialTree&, const StringMatching&, PGL::PglTurtle&, const TurtleAdapter&, TreeInterpreter::Error);
+LPY_API void plot(AxialTree&, PGL::PglTurtle&, const TurtleAdapter&, TreeInterpreter::Error);
+LPY_API void plot(AxialTree&, const StringMatching&, PGL::PglTurtle&, const TurtleAdapter&, TreeInterpreter::Error);
 
 } // namespace lpy::core::render

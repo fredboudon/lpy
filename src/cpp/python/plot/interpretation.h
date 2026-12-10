@@ -32,6 +32,7 @@
 #define __LPY_STRINGINTERPRETER_H__
 
 #include "../../core/stringmatching.h"
+#include "../../core/render/turtle.h"
 #include <vector>
 #include <string>
 #include <plantgl/algo/modelling/turtle.h>
@@ -44,8 +45,7 @@ namespace lpy::python {
 
 /*---------------------------------------------------------------------------*/
 
-std::string LPY_API helpTurtle(const std::string& command );
-std::string LPY_API helpTurtle() ;
+using core::render::helpTurtle;
 
 void LPY_API turtle_interpretation(core::AxialTree& tree, PGL::Turtle& turtle);
 void LPY_API turtle_do_interpretation(core::AxialTree& tree, PGL::Turtle& turtle);
