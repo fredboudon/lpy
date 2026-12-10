@@ -30,6 +30,7 @@
 
 #include "export_api.h"
 #include "module_factory.h"
+#include "tree_arguments.h"
 #include "python/lsystem.h"
 #include <plantgl/python/export_list.h>
 using namespace boost::python;
@@ -124,7 +125,9 @@ void export_Lsystem(){
         return ParamModule(core::ModuleClassTable::get().getClass(name), values);
     }))
 	.enable_pickling()
-	.add_property("axiom",&lsys_axiom,(void(Lsystem::*)(const core::AxialTree&))&Lsystem::setAxiom)
+	.add_property("axiom",&lsys_axiom,+[](Lsystem& system, const core::AxialTree& tree) {
+        withTreeArguments<ParamModule>(tree, [&](const auto& input) { system.setAxiom(input); });
+    })
 	.def(lpy::python::wrapper::SystemBindings<Lsystem>())
 	.def("__str__", &Lsystem::str)
 	//.def("__repr__", &Lsystem::str)
@@ -142,16 +145,28 @@ void export_Lsystem(){
 	.def("setCode", &lsys_setCode,"Set Lsystem code. If debug parameter is set to True, the translated Python code is returned.",(boost::python::arg("code"),boost::python::arg("parameters")=boost::python::dict(),boost::python::arg("debug")=false))
 	.def("derive", (core::AxialTree(Lsystem::*)())&Lsystem::derive)
 	.def("derive", (core::AxialTree(Lsystem::*)(size_t))&Lsystem::derive)
-	.def("derive", (core::AxialTree(Lsystem::*)(const core::AxialTree&))&Lsystem::derive)
-	.def("derive", (core::AxialTree(Lsystem::*)(const core::AxialTree&,size_t))&Lsystem::derive)
-    .def("derive", (core::AxialTree(Lsystem::*)(const core::AxialTree&,size_t,size_t,bool))&Lsystem::derive,(bp::arg("workstring"),bp::arg("starting_iter"),bp::arg("nb_iter"),bp::arg("previouslyinterpreted")=false))
-    .def("partial_derivation", &Lsystem::partial_derivation,(bp::arg("workstring"),bp::arg("starting_position"),bp::arg("length")))
+	.def("derive", +[](Lsystem& system, const core::AxialTree& tree) {
+        return withTreeArguments<ParamModule>(tree, [&](const auto& input) { return system.derive(input); });
+    })
+	.def("derive", +[](Lsystem& system, const core::AxialTree& tree, size_t count) {
+        return withTreeArguments<ParamModule>(tree, [&](const auto& input) { return system.derive(input, count); });
+    })
+    .def("derive", +[](Lsystem& system, const core::AxialTree& tree, size_t start, size_t count, bool interpreted) {
+        return withTreeArguments<ParamModule>(tree, [&](const auto& input) { return system.derive(input, start, count, interpreted); });
+    },(bp::arg("workstring"),bp::arg("starting_iter"),bp::arg("nb_iter"),bp::arg("previouslyinterpreted")=false))
+    .def("partial_derivation", +[](Lsystem& system, core::AxialTree& tree, size_t start, size_t count) {
+        return withTreeArguments<ParamModule>(tree, [&](auto& input) { return system.partial_derivation(input, start, count); });
+    },(bp::arg("workstring"),bp::arg("starting_position"),bp::arg("length")))
 	.def("turtle_interpretation", (void(Lsystem::*)(core::AxialTree&))&Lsystem::turtle_interpretation,"Apply interpretation with execContext().turtle.")
 	.def("turtle_interpretation", (void(Lsystem::*)(core::AxialTree& , PGL::Turtle&))&Lsystem::turtle_interpretation,"Apply interpretation with given turtle.")
-	.def("sceneInterpretation", &Lsystem::sceneInterpretation,"Apply interpretation with execContext().turtle and return resulting scene.")
+	.def("sceneInterpretation", +[](Lsystem& system, core::AxialTree& tree) {
+        return withTreeArguments<ParamModule>(tree, [&](auto& input) { return system.sceneInterpretation(input); });
+    },"Apply interpretation with execContext().turtle and return resulting scene.")
 	.def("stepInterpretation", &Lsystem::stepInterpretation,"Apply interpretation step by step and display construction of the scene.")
 	.def("plot", (void(Lsystem::*)(core::AxialTree&,bool))&Lsystem::plot,(bp::arg("lstring"),bp::arg("checkLastComputedScene")=false),"Apply interpretation with execContext().turtle and plot the resulting scene. If checkLastComputedScene, check whether during last iteration a scene was computed. If yes reuse it.")
-	.def("interpret", &Lsystem::interpret,"Apply interpretation rule and gives the resulting string.")
+	.def("interpret", +[](Lsystem& system, core::AxialTree& tree) {
+        return withTreeArguments<ParamModule>(tree, [&](auto& input) { return system.interpret(input); });
+    },"Apply interpretation rule and gives the resulting string.")
 	.def("productionRule", py_productionRule, return_internal_reference<>(), (bp::arg("ruleid")=0,bp::arg("group")=0))
 	.def("decompositionRule", py_decompositionRule, return_internal_reference<>(), (bp::arg("ruleid")=0,bp::arg("group")=0))
 	.def("interpretationRule", py_interpretationRule, return_internal_reference<>(), (bp::arg("ruleid")=0,bp::arg("group")=0))

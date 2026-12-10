@@ -35,6 +35,8 @@
 #include "core/axialtree_manip.h"
 #include "python/axialtree_iter.h"
 #include "export_lstring.h"
+#include "cpp/patternmodule.h"
+#include "tree_arguments.h"
 #include <plantgl/python/export_list.h>
 #include <boost/python/with_custodian_and_ward.hpp>
 
@@ -99,17 +101,17 @@ bool rightmatch(const AxialTree& tree, const PatternString& pattern, Cursor pos)
 
 #define PY_MATCH_WRAPPER(matchfunc) \
   bool py_##matchfunc(AxialTree * tree, const PatternModule& a, int pos) \
-  {  return matchfunc(*tree,a,int_to_iter(tree,pos)); } \
+  {  return withTreeArguments<ParamModule>(*tree, [&](const auto& t) { return matchfunc(t,a,int_to_iter(&t,pos)); }); } \
   \
   bool py_##matchfunc(AxialTree * tree, const PatternString& a, int pos)  \
-  {  return matchfunc(*tree,a,int_to_iter(tree,pos)); } \
+  {  return withTreeArguments<ParamModule>(*tree, [&](const auto& t) { return matchfunc(t,a,int_to_iter(&t,pos)); }); } \
   \
   bool py_##matchfunc(AxialTree * tree, const std::string& a, int pos)  \
-  {  return matchfunc(*tree,PatternString(a),int_to_iter(tree,pos)); } \
+  {  return py_##matchfunc(tree,PatternString(a),pos); } \
 
 /*  \
   bool py_##matchfunc(AxialTree * tree, const list& a, int pos)  \
-  {  return matchfunc(*tree,PatternString(a),int_to_iter(tree,pos)); } \
+  {  return py_##matchfunc(tree,PatternString(a),pos); } \
   bool py_##matchfunc(AxialTree * tree, const tuple& a, int pos)  \
   \
   {  return matchfunc(*tree,PatternModule(a),int_to_iter(tree,pos)); }  */
@@ -130,7 +132,7 @@ PY_MATCH_WRAPPER(rightmatch)
 AxialTree replacementTree(const object& value) {
     extract<tuple> args(value);
     if (args.check()) return AxialTree(ParamModule(args()));
-    extract<ParamModule> module(value);
+    extract<const core::ParamModule&> module(value);
     if (module.check()) return AxialTree(module());
     extract<const AxialTree&> tree(value);
     if (tree.check()) return tree();
@@ -173,7 +175,6 @@ struct axialtree_from_str {
 }; 
 
 PyAxialTreeIterator py_at_iter(AxialTree * tree) { return PyAxialTreeIterator(*tree); }
-PyAxialTreeIterator py_ati_iter(PyAxialTreeIterator * it) { return *it; }
 
 AxialTree py_add_ax_tuple(AxialTree * first, const boost::python::tuple& pattern) 
 {  AxialTree res(*first); res.append(ParamModule(pattern));  return res; }
@@ -190,12 +191,18 @@ NodeModule py_node(AxialTree * lstring, int i)
 
 namespace {
 
+std::string formatModules(Cursor first, Cursor last, bool repr = false) {
+    std::string result;
+    for (; first != last; ++first) result += formatModule(*first, repr);
+    return result;
+}
+
 struct AxialTreePickle : pickle_suite {
     static tuple getstate(const AxialTree& tree)
     {
         list modules;
         for (const auto& module : tree)
-            modules.append(bp::make_tuple(module.name(), ParamModule(module).getPyArgs()));
+            modules.append(bp::make_tuple(module.name(), object(module).attr("args")));
         return bp::make_tuple(modules);
     }
 
@@ -221,20 +228,24 @@ struct AxialTreePickle : pickle_suite {
 void export_AxialTree() {
 
   class_<AxialTree>
-	("AxialTreePython", init<>("AxialTree()"))
+	("AxialTree", init<>("AxialTree()"))
+    .def("__init__", make_constructor(+[](const object& modules) { return new AxialTree(axialTreeFromList(list(modules))); }))
 	.def(init<const AxialTree &>("AxialTree(AxialTree)"))
-	.def(init<const ParamModule &>("AxialTree(Module)"))
+	.def(init<const core::ParamModule &>("AxialTree(Module)"))
 	.def("__init__", make_constructor(+[](const std::string& source) { return new AxialTree(parseAxialTree(source)); }))
 	.def("__init__", make_constructor(+[](const list& modules) { return new AxialTree(axialTreeFromList(modules)); }))
-	.def("__init__", make_constructor(+[](const tuple& args) { return new AxialTree(ParamModule(args)); }))
+	.def("__init__", make_constructor(+[](const tuple& args) { if (!len(args) || extract<const core::ParamModule&>(args[0]).check())
+            return new AxialTree(axialTreeFromList(list(args)));
+        return new AxialTree(ParamModule(args)); }))
     .def_pickle(AxialTreePickle())
-    .def(lstring_func<AxialTree, true, ParamModule>())
-	.def("__str__", +[](const AxialTree& t) { return axialTreeString(t); })
-	.def("__repr__",+[](const AxialTree& t) { std::string text = "AxialTree(";
-        for (const auto& module : t) text += ParamModule(module).repr();
-        return text + ")"; })
-	.def("str_slice", +[](const AxialTree& t, int i, int j) { const auto range = t.iterators(i, j);
-        return axialTreeString(range.first, range.second); })
+    .def(lstring_func<AxialTree>())
+    .def("__str__", +[](const AxialTree& t) { return formatModules(t.begin(), t.end()); })
+    .def("__repr__", +[](const AxialTree& t) { return "AxialTree(" + formatModules(t.begin(), t.end(), true) + ")"; })
+    .def("str_slice", +[](const AxialTree& t, int i, int j) { const auto range = t.iterators(i, j);
+        return formatModules(range.first, range.second); })
+    .def("toAxialTree", +[](const AxialTree& t) {
+        return withTreeArguments<ParamModule>(t, [](const auto& tree) { return tree; });
+    }, "Copy the tree with Python argument storage.")
 	.def("__iadd__", &py_iadd_ax_tuple, return_internal_reference<1>())
 	.def("__add__", &py_add_ax_tuple)
 	.def("insertAt",&py_insert_ax_tuple)
@@ -244,26 +255,29 @@ void export_AxialTree() {
 	.def("insertAt",(void (AxialTree::*)(int,const list&))&AxialTree::insertAt)
  */
     .def(TreeSearchBindings<AxialTree, core::ParamModule, PatternModule>())
+    .def("find", +[](const AxialTree& tree, const cpp::PatternModule& pattern, int first, int stop) {
+        const auto end = stop == INT_MAX ? tree.end() : int_to_iter(&tree, stop);
+        return iter_to_int(&tree, tree.find(pattern.name(), pattern.size(), int_to_iter(&tree, first), end));
+    }, (arg("pattern"), arg("start") = 0, arg("end") = INT_MAX))
     .def( "replace",&replace ) 
 	.PY_MATCH_WRAPPER_DEC(match)
 	.PY_MATCH_WRAPPER_DEC(reverse_match)
 	.PY_MATCH_WRAPPER_DEC(leftmatch)
 	.PY_MATCH_WRAPPER_DEC(rightmatch)
-    // The iterator borrows the tree, including when the tree is a temporary.
-    .def("__iter__", &py_at_iter, with_custodian_and_ward_postcall<0, 1>())
+    .def("__iter__", &py_at_iter)
     .def( "node", &py_node )
 	;
-    scope().attr("AxialTree") = scope().attr("AxialTreePython");
+
     axialtree_from_str();
 
   class_<PyAxialTreeIterator >
-	("AxialTreeIterator", init<AxialTree>("AxialTreeIterator(AxialTree)"))
-    .def("next",&PyAxialTreeIterator::next,return_internal_reference<>(), (bp::arg("onlyConsidered")=false))
-    .def("__next__",&PyAxialTreeIterator::next,return_internal_reference<>(), (bp::arg("onlyConsidered")=false))
-	.def("current",&PyAxialTreeIterator::currentValue,return_internal_reference<>())
+	("AxialTreeIterator", init<AxialTree&>("AxialTreeIterator(AxialTree)"))
+    .def("next",&PyAxialTreeIterator::next, (bp::arg("onlyConsidered")=false))
+    .def("__next__",&PyAxialTreeIterator::next, (bp::arg("onlyConsidered")=false))
+	.def("current",&PyAxialTreeIterator::currentValue)
 	.def("__length_hint__",&PyAxialTreeIterator::size)
-    .def("__iter__", &py_ati_iter, with_custodian_and_ward_postcall<0, 1>())
-	.def( "toEndBracket", &PyAxialTreeIterator::toEndBracket, return_internal_reference<>(), (bp::arg("startingBeforePos")=false) )
+    .def("__iter__", +[](object self) { return self; })
+	.def( "toEndBracket", &PyAxialTreeIterator::toEndBracket, (bp::arg("startingBeforePos")=false) )
 	;
 
 }

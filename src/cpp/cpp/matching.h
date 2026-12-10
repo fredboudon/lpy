@@ -11,7 +11,7 @@ namespace lpy::cpp {
 
 struct IteratorCapture {
     std::size_t position;
-    std::shared_ptr<const core::AxialTree> remaining;
+    std::shared_ptr<core::AxialTree> remaining;
 };
 
 struct MatchValue {
@@ -109,7 +109,7 @@ struct NativeMatching : core::ModuleArgumentReader<ParamModule::ParameterList> {
     }
     static MatchValue iterator_value(Iterator it, Iterator begin, Iterator end) {
         return {IteratorCapture{static_cast<std::size_t>(std::distance(begin, it)),
-                                std::make_shared<const core::AxialTree>(it, end)}};
+                                std::make_shared<core::AxialTree>(it, end)}};
     }
 
     static void append_arg(Arguments& captures, const MatchValue& value) { captures.push_back(value); }

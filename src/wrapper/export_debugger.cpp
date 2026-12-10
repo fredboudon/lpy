@@ -50,8 +50,7 @@ public:
 	virtual void begin(const core::AxialTree& _src, eDirection dir) {
         PythonInterpreterAcquirer py;
         if (bp::override func = this->get_override("begin")){
-			reference_existing_object::apply<core::AxialTree*>::type lstringconverter;
-			bp::call<void>(func.ptr(),object( handle<>(lstringconverter(_src))),bp::object(dir)); 
+			bp::call<void>(func.ptr(),object(_src),bp::object(dir));
 
 		}
 	}
@@ -59,8 +58,7 @@ public:
 	virtual void end(const core::AxialTree& result) {
         PythonInterpreterAcquirer py;
         if (bp::override func = this->get_override("end")){
-			reference_existing_object::apply<core::AxialTree*>::type lstringconverter;
-			bp::call<void>(func.ptr(),object( handle<>(lstringconverter(result)))); 
+			bp::call<void>(func.ptr(),object(result));
 
 		}
 	}
@@ -72,12 +70,11 @@ public:
 	{ 
         PythonInterpreterAcquirer py;
         if (bp::override func = this->get_override("partial_match")){
-			reference_existing_object::apply<core::AxialTree*>::type lstringconverter;
 			reference_existing_object::apply<LsysRule*>::type ruleconverter;
 			bp::call<void>(func.ptr(),bp::object(sourcePosition(match_beg)),
 						   bp::object(sourcePosition(match_end)),
-						   object( handle<>(lstringconverter(dest))),object( handle<>(ruleconverter(rule))),
-						   toPyList(args)); 
+						   object(dest),object( handle<>(ruleconverter(rule))),
+						   toPyList(args));
 		}
 	}
 
@@ -89,7 +86,6 @@ public:
 
         PythonInterpreterAcquirer py;
         if (bp::override func = this->get_override("error_match")){
-			reference_existing_object::apply<core::AxialTree*>::type lstringconverter;
 			reference_existing_object::apply<LsysRule*>::type ruleconverter;
 			PyObject * ptype, * pvalue, * ptraceback;
 			PyErr_Fetch(&ptype, &pvalue, &ptraceback);
@@ -99,7 +95,7 @@ public:
 			PyErr_Clear();
 			bool res = bp::call<bool>(func.ptr(),bp::object(sourcePosition(match_beg)),
 						   bp::object(sourcePosition(match_end)),
-						   object( handle<>(lstringconverter(dest))),object( handle<>(ruleconverter(rule))),
+						   object(dest),object( handle<>(ruleconverter(rule))),
 						   toPyList(args), trace); 
 			PyErr_Restore(ptype, pvalue, ptraceback);
 			return res;
@@ -115,13 +111,12 @@ public:
 	{
         PythonInterpreterAcquirer py;
         if (bp::override func = this->get_override("total_match")){
-			reference_existing_object::apply<core::AxialTree*>::type lstringconverter;
 			reference_existing_object::apply<LsysRule*>::type ruleconverter;
 			bp::call<void>(func.ptr(), bp::object(sourcePosition(match_beg)),
 						   bp::object(sourcePosition(match_end)),
-						   object( handle<>(lstringconverter(dest))),object(prodlength),
+						   object(dest),object(prodlength),
 						   object( handle<>(ruleconverter(rule))),
-						   toPyList(args)); 
+						   toPyList(args));
 		}
 	}
 	virtual void identity(core::AxialTree::const_iterator match_pos,
@@ -129,9 +124,8 @@ public:
 	{
         PythonInterpreterAcquirer py;
         if (bp::override func = this->get_override("identity")){
-			reference_existing_object::apply<core::AxialTree*>::type lstringconverter;
 			bp::call<void>(func.ptr(),bp::object(sourcePosition(match_pos)),
-						   object( handle<>(lstringconverter(dest)))); 
+						   object(dest));
 		}
 	}
 

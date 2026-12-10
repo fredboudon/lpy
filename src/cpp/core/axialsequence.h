@@ -76,22 +76,47 @@ public:
 
 private:
   std::shared_ptr<ModuleList> data_;
+  std::weak_ptr<ModuleList> views_;
+
+  std::shared_ptr<ModuleList> copyStorage() const {
+    return !views_.expired() ? std::make_shared<ModuleList>(*data_) : data_;
+  }
 
 protected:
   const ModuleList& __conststring() const { return *data_; }
   const ModuleList& __string() const { return *data_; }
   ModuleList& __string() {
-    if (!data_.unique()) data_ = std::make_shared<ModuleList>(*data_);
+    if (!data_.unique()) { data_ = std::make_shared<ModuleList>(*data_); views_.reset(); }
     return *data_;
   }
-  void resetString() { data_ = std::make_shared<ModuleList>(); }
+  void resetString() { views_.reset(); data_ = std::make_shared<ModuleList>(); }
 
 public:
   AxialSequence() : data_(std::make_shared<ModuleList>()) {}
   explicit AxialSequence(const Module& module) : data_(std::make_shared<ModuleList>(1, module)) {}
   AxialSequence(std::initializer_list<Module> modules) : data_(std::make_shared<ModuleList>(modules)) {}
-  AxialSequence(const AxialSequence&) = default;
-  AxialSequence& operator=(const AxialSequence&) = default;
+  AxialSequence(const AxialSequence& other) : data_(other.copyStorage()) {}
+  AxialSequence& operator=(const AxialSequence& other) {
+    if (this != &other) { data_ = other.copyStorage(); views_.reset(); }
+    return *this;
+  }
+
+  // Mutable views share a stable block. Structural writes detach from live views.
+  std::shared_ptr<ModuleList> borrowModules() {
+    if (auto views = views_.lock()) return views;
+    __string();
+    // A separate ownership group tracks views independently of ordinary tree copies.
+    auto owner = std::make_shared<std::shared_ptr<ModuleList>>(data_);
+    std::shared_ptr<ModuleList> views(owner, data_.get());
+    views_ = views;
+    return views;
+  }
+
+  std::shared_ptr<Module> borrowModule(int index) {
+    auto position = getValidIndex(index);
+    auto storage = borrowModules();
+    return {storage, &(*storage)[position]};
+  }
 
   template<class Iterator>
   AxialSequence(Iterator first, Iterator last) : data_(std::make_shared<ModuleList>(first, last)) {}

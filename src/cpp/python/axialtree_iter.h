@@ -51,19 +51,20 @@ public:
 
 private:
 	// Matcher captures own their suffix because they can outlive the source.
-	std::shared_ptr<const Lstring> captured_;
+	using ModuleList = typename Lstring::ModuleList;
+	std::shared_ptr<ModuleList> storage_;
 
 public:
 	iterator_type current;
 	iterator_type end;
 	PyLstringIterator(iterator_type _beg, iterator_type _end):
-	    captured_(std::make_shared<const Lstring>(_beg, _end)),
-	    current(captured_->begin()),end(captured_->end()), nbBracket(0), processfirst(false) {}
+	    storage_(std::make_shared<ModuleList>(_beg, _end)),
+	    current(storage_->begin()),end(storage_->end()), nbBracket(0), processfirst(false) {}
 
-	PyLstringIterator(const Lstring& lstring):
-	    current(lstring.begin()),end(lstring.end()), nbBracket(0), processfirst(false) {}
+	PyLstringIterator(Lstring& lstring):
+	    storage_(lstring.borrowModules()), current(storage_->begin()),end(storage_->end()), nbBracket(0), processfirst(false) {}
 
-	const element_type& next(bool onlyConsidered = false) {
+	std::shared_ptr<element_type> next(bool onlyConsidered = false) {
 		if(current == end) throw PythonExc_StopIteration();
 		if(processfirst == true){
 			if(onlyConsidered) current = next_module(current,end);
@@ -74,23 +75,24 @@ public:
 		return process_next(onlyConsidered);
 	}
 
-	size_t size() { return std::distance(current,end); }
+	size_t size() const { return current == end ? 0 : std::distance(current,end) - processfirst; }
 
-	const element_type& toEndBracket( bool startingBeforePos = false)
+	std::shared_ptr<element_type> toEndBracket( bool startingBeforePos = false)
 	{ 
 		if(current == end) throw PythonExc_StopIteration();
-		current = endBracket(current,end,startingBeforePos); 
+		current = endBracket(current,end,startingBeforePos);
+		if(current == end) throw PythonExc_StopIteration();
 		return process_next();
 	}
 
-	const element_type& currentValue() const { 
+	std::shared_ptr<element_type> currentValue() const {
 		if(current == end) throw PythonExc_IndexError();
-		return *current; 
+		return {storage_, &(*storage_)[current - storage_->cbegin()]};
 	}
 
 protected:
 
-	const element_type& process_next(bool onlyConsidered = false){
+	std::shared_ptr<element_type> process_next(bool onlyConsidered = false){
 		const element_type& val = *current;
 		// Iterator should only stay on the sub tree whithin which it was created. Check whether it is true  
 		if (val.isRightBracket()) {
@@ -100,7 +102,7 @@ protected:
 			}
 		}
 		else if(val.isLeftBracket()) ++nbBracket;
-		return val; 
+		return currentValue();
 	}
 
 	size_t nbBracket;

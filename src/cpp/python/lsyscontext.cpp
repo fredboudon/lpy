@@ -640,29 +640,26 @@ LsysContext::endInterpretation(boost::python::object pyturtle, const core::Axial
 
 
 
-boost::python::object
-LsysContext::controlMethod(const std::string& name, core::AxialTree& lstring){
-  ContextMaintainer c(this);
-  if (hasObject(name)){
-	// reference_existing_object::apply<core::AxialTree*>::type converter;
-	// PyObject* obj = converter( &lstring );
-	// object real_obj = object( handle<>( obj ) );
-	return getObject(name)(object(lstring));
-  }
-  return object();
+namespace {
+template<class... Args>
+object callTreeHook(const object& hook, core::AxialTree& tree, const Args&... args) {
+    object argument(tree);
+    object result = hook(argument, args...);
+    tree = extract<const core::AxialTree&>(argument)();
+    return result;
+}
 }
 
 boost::python::object
-LsysContext::controlMethod(const std::string& name, core::AxialTree& lstring, const PGL::ScenePtr& scene)
-{
-  ContextMaintainer c(this);
-  if (hasObject(name)){
-	// reference_existing_object::apply<core::AxialTree*>::type converter;
-	// PyObject* obj = converter( &lstring );
-	// object real_obj = object( handle<>( obj ) );
-	return getObject(name)(lstring, scene);
-  }
-  return object();
+LsysContext::controlMethod(const std::string& name, core::AxialTree& lstring) {
+    ContextMaintainer scope(this);
+    return hasObject(name) ? callTreeHook(getObject(name), lstring) : object();
+}
+
+boost::python::object
+LsysContext::controlMethod(const std::string& name, core::AxialTree& lstring, const PGL::ScenePtr& scene) {
+    ContextMaintainer scope(this);
+    return hasObject(name) ? callTreeHook(getObject(name), lstring, scene) : object();
 }
 
 

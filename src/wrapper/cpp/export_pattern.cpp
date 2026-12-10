@@ -2,7 +2,7 @@
 #include "export_cpp.h"
 #include "conversions.h"
 #include "cpp/matching.h"
-#include "axialtree.h"
+#include "core/axialtree.h"
 #include <boost/python/stl_iterator.hpp>
 
 #include "python/module.h"
@@ -19,7 +19,7 @@ using LPY(cpp::PatternVariable);
 using NativePatternString = PatternArgument::Subpattern;
 
 template<class Sequence>
-using SequenceModule = std::conditional_t<std::is_same_v<Sequence, AxialTreeCpp>, ParamModule, typename Sequence::value_type>;
+using SequenceModule = typename Sequence::value_type;
 
 template<class Sequence>
 Sequence* make_sequence(const bp::object& modules)
@@ -86,20 +86,6 @@ void export_cpp_patterns()
         .def("setUnnamed", &PatternArgument::setUnnamed)
         .def(bp::self == bp::self);
 
-    bp::class_<AxialTreeCpp>("AxialTreeCpp")
-        .def(SequenceConstructors<AxialTreeCpp>())
-        .def(lpy::python::wrapper::lstring_func<AxialTreeCpp, false, ParamModule>())
-        .def(lpy::python::wrapper::TreeSearchBindings<AxialTreeCpp, ParamModule, PatternModule>())
-        .def("toAxialTree", +[](const AxialTreeCpp& source) {
-            core::AxialTree tree;
-            tree.reserve(source.size());
-            for (const auto& module : source) {
-                lpy::python::ParamModule converted(module.getClass(), bp::tuple());
-                for (std::size_t i = 0; i < module.size(); ++i) converted.append(python_field(module, i));
-                tree.append(converted);
-            }
-            return tree;
-        }, "Convert the modules to an AxialTreePython while keeping their shared module classes.");
     bp::class_<NativePatternString>("PatternStringCpp")
         .def(SequenceConstructors<NativePatternString>())
         .def(lpy::python::wrapper::lstring_func<NativePatternString, false>())

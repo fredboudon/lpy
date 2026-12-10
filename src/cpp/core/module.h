@@ -231,6 +231,13 @@ public:
     }
 
     template<class List>
+    void ensureArgumentLayout() {
+        if (arguments_) { requireLayout<List>(); return; }
+        static const auto empty = std::make_shared<Arguments<List>>();
+        arguments_ = empty;
+    }
+
+    template<class List>
     List& editArguments() {
         if (!arguments_) arguments_ = std::make_shared<Arguments<List>>();
         requireLayout<List>();

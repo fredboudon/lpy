@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #include "export_cpp.h"
 #include "matching_conversions.h"
+#include "python/axialtree_iter.h"
 
 namespace lpy::cpp::wrapper {
 
@@ -23,8 +24,9 @@ bp::object match_module(const ParamModule& module, const PatternModule& pattern)
     return MatchValueConverter{}(captures);
 }
 
-bp::object match_forward(const AxialTreeCpp& source, const PatternString& pattern, Py_ssize_t index)
+bp::object match_forward(const bp::object& input, const PatternString& pattern, Py_ssize_t index)
 {
+    const auto source = module_string(input);
     const auto start = starting_at(source, index);
     auto next = start;
     auto matched = start;
@@ -34,8 +36,9 @@ bp::object match_forward(const AxialTreeCpp& source, const PatternString& patter
     return MatchValueConverter{}(captures);
 }
 
-bp::object match_reverse(const AxialTreeCpp& source, const PatternString& pattern, Py_ssize_t index)
+bp::object match_reverse(const bp::object& input, const PatternString& pattern, Py_ssize_t index)
 {
+    const auto source = module_string(input);
     const auto start = starting_at(source, index);
     auto next = start;
     MatchArguments captures;
@@ -46,8 +49,9 @@ bp::object match_reverse(const AxialTreeCpp& source, const PatternString& patter
 
 // Own the sequences during callbacks so Python filters can mutate the caller's copies safely.
 template<bool Right>
-bp::object match_context(AxialTreeCpp source, PatternString pattern, Py_ssize_t index, const bp::object& filter)
+bp::object match_context(const bp::object& input, PatternString pattern, Py_ssize_t index, const bp::object& filter)
 {
+    const auto source = module_string(input);
     const auto start = starting_at(source, index);
     const ModuleFilter* nativeFilter = filter.is_none() ? nullptr : bp::extract<const ModuleFilter*>(filter)();
     auto next = start;
@@ -68,7 +72,8 @@ bp::object match_context(AxialTreeCpp source, PatternString pattern, Py_ssize_t 
 void export_cpp_matching()
 {
     bp::class_<IteratorCapture>("IteratorCaptureCpp", bp::no_init)
-        .def_readonly("position", &IteratorCapture::position);
+        .def_readonly("position", &IteratorCapture::position)
+        .def("__iter__", +[](const IteratorCapture& capture) { return python::PyAxialTreeIterator(*capture.remaining); });
     bp::enum_<MatchingEngine::eModuleMatchingMethod>("ModuleMatchingMethodCpp")
         .value("eMSimple", MatchingEngine::eMSimple)
         .value("eMWithStar", MatchingEngine::eMWithStar)

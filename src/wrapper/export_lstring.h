@@ -257,7 +257,9 @@ class lstring_func : public boost::python::def_visitor<lstring_func<LString, Bor
     template<class Class>
     void visit(Class& c) const
     {
-        if constexpr (BorrowModule) {
+        if constexpr (std::is_same_v<LString, core::AxialTree>) {
+            c.def("__getitem__", &LString::borrowModule);
+        } else if constexpr (BorrowModule) {
             c.def("__getitem__", &LString::getItemAt, boost::python::return_internal_reference<1>());
         } else {
             c.def("__getitem__", +[](const LString& tree, int index) {

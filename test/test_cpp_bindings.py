@@ -2,7 +2,7 @@ import pytest
 
 from openalea import lpy
 from openalea.lpy import (
-    AxialTreeCpp,
+    AxialTree,
     IteratorCaptureCpp,
     LsysContext,
     LsysContextCpp,
@@ -98,11 +98,11 @@ def test_typed_param_module_round_trips_through_a_native_axial_tree_and_rule():
     values = [True, 2**53 + 1, 2**64 - 1, "é\0x"]
     module = system.makeModule("CppTypedAxiom", *values)
     pattern = PatternModuleCpp(module.mclass, [PatternArgumentCpp.capture("*values")])
-    system.axiom = AxialTreeCpp(module)
+    system.axiom = AxialTree(module)
     system.addProductionRule(LsysRuleCpp(pattern, lambda captures: system.makeModule(module.mclass, *captures[0])))
 
     derived = system.derive(1)
-    assert type(derived) is AxialTreeCpp
+    assert type(derived) is AxialTree
     assert type(derived[0]) is ParamModule
     assert derived[0].args == values
     assert [type(value) for value in derived[0].args] == [bool, int, int, str]
@@ -113,7 +113,7 @@ def test_cpp_patterns_match_in_both_directions_and_keep_capture_positions():
     a = system.makeModule("CppBindingA", 1)
     b = system.makeModule("CppBindingA", 2)
     c = system.makeModule("CppBindingC", 3)
-    source = AxialTreeCpp((a, b, c))
+    source = AxialTree((a, b, c))
     slot = PatternArgumentCpp.capture("value")
     assert isinstance(slot.getCapture(), PatternVariableCpp)
     assert slot.getCapture().varname() == "value"
@@ -145,7 +145,7 @@ def test_cpp_axial_filter_and_native_capture_objects():
     start = system.makeModule("CppBindingRoot")
     skip = system.makeModule("CppBindingIgnored")
     end = system.makeModule("CppBindingEnd", 8)
-    source = AxialTreeCpp([start, skip, end])
+    source = AxialTree([start, skip, end])
 
     class IgnoreModule(ModuleFilterCpp):
         def isIgnored(self, module):
@@ -158,6 +158,8 @@ def test_cpp_axial_filter_and_native_capture_objects():
     position, module = MatchingEngineCpp.right_match(source, pattern, 0, filter=IgnoreModule())
     assert isinstance(position, IteratorCaptureCpp) and position.position == 2
     assert isinstance(module, ParamModule) and module.args == [8]
+    next(iter(position))[0] = 9
+    assert next(iter(position))[0] == 9 and source[-1][0] == 8
     assert MatchingEngineCpp.left_match(source, PatternStringCpp(PatternModuleCpp(start.mclass)), -1, IgnoreModule()) == []
 
 
@@ -171,9 +173,9 @@ def test_consider_filter_and_axial_navigation_are_shared_by_both_backends():
     assert lpy.ConsiderFilter.consider([]) is None
     assert lpy.ConsiderFilter.ignorePredefined().isConsidered("[")
 
-    python_tree = lpy.AxialTreePython("F+f")
+    python_tree = lpy.AxialTree("F+f")
     native_system = LsystemCpp()
-    native_tree = AxialTreeCpp([native_system.makeModule(name) for name in ("F", "+", "f")])
+    native_tree = AxialTree([native_system.makeModule(name) for name in ("F", "+", "f")])
     for tree in (python_tree, native_tree):
         assert tree.direct_child(0, ignored) == 2
         assert tree.parent(2, ignored) == 0
@@ -293,7 +295,7 @@ def test_cpp_rule_wraps_captures_contexts_and_a_python_callable():
     left = PatternModuleCpp("CppRuleLeft", [PatternArgumentCpp.capture("left")])
     result = system.makeModule("CppRuleOutput", 7)
     rule = LsysRuleCpp(item, lambda captures: result if sum(captures) == 7 else None, left=left)
-    source = AxialTreeCpp([system.makeModule("CppRuleLeft", 5), system.makeModule("CppRuleInput", 2)])
+    source = AxialTree([system.makeModule("CppRuleLeft", 5), system.makeModule("CppRuleInput", 2)])
     assert rule.parameterNames() == ["left", "value"]
     assert rule.match(source, start=1) == (2, [5, 2])
     assert rule.reverse_match(source) == (0, [5, 2])
@@ -716,7 +718,7 @@ endlsystem
     assert first.getParameter("value") == 3
     assert first.getNamedParameters() == {"value": 3}
     del system
-    assert tree[0].args == [7]
+    assert tree[0].args == ["extra", 3]
 
 
 def test_move_only_field_is_borrowed_by_the_next_rule():
@@ -753,7 +755,7 @@ endlsystem
     module = source[0]
     module.prepend(False)
     del module[0]
-    assert system.derive(AxialTreeCpp([module]), 1)[0].args == [13]
+    assert system.derive(AxialTree([module]), 1)[0].args == [13]
 
 
 def test_module_aliases_share_classes_across_backends_and_follow_contexts(tmp_path):
@@ -1346,7 +1348,7 @@ B:
 endlsystem
 """)
     system = LsystemCpp(str(model))
-    source = AxialTreeCpp([system.makeModule("SavedModule", True, "value", 2**64 - 1, 0.5), system.makeModule("B")])
+    source = AxialTree([system.makeModule("SavedModule", True, "value", 2**64 - 1, 0.5), system.makeModule("B")])
     result = system.derive(source, 1)
     assert len(result) == 1
     assert result[0].mclass.id == source[0].mclass.id
@@ -1485,20 +1487,21 @@ A > ?I(cursor) B(n):
     saved = cursor
     produce C(n)
 """)
-    source = lpy.AxialTreePython("AB(2)D(3)")
+    source = lpy.AxialTree("AB(2)D(3)")
     derived = system.derive(source, 0, 1)
     assert derived[0].name == "C"
     source.clear()
     del source
     cursor = system.context().get("saved", None)
-    assert [(module.name, module.args) for module in cursor] == [("B", [2]), ("D", [3])]
+    cursor.current()[0] = 4
+    assert [(module.name, module.args) for module in cursor] == [("B", [4]), ("D", [3])]
 
 
 @pytest.mark.parametrize(
     "tree_type, module_type, pattern_type, context_type",
     [
-        (lpy.AxialTreePython, lpy.ParamModule, lpy.PatternModule, lpy.LsysContext),
-        (AxialTreeCpp, lambda name: LsystemCpp().makeModule(name), PatternModuleCpp, LsysContextCpp),
+        (lpy.AxialTree, lpy.ParamModule, lpy.PatternModule, lpy.LsysContext),
+        (AxialTree, lambda name: LsystemCpp().makeModule(name), PatternModuleCpp, LsysContextCpp),
     ],
 )
 def test_shared_tree_search_and_empty_production(tree_type, module_type, pattern_type, context_type):
@@ -1516,14 +1519,14 @@ def test_shared_tree_search_and_empty_production(tree_type, module_type, pattern
 
 
 def test_replace_multiple_module_predecessor_and_zero_width():
-    tree = lpy.AxialTreePython("ABCAB")
+    tree = lpy.AxialTree("ABCAB")
     assert str(tree.replace("AB", "D")) == "DCD"
     assert tree.replace(lpy.PatternString(""), "D") == tree
 
 
-def test_tree_module_access_retains_backend_semantics():
+def test_tree_module_access_is_writable_for_both_backends():
     payload = object()
-    tree = lpy.AxialTreePython([lpy.ParamModule("A", payload)])
+    tree = lpy.AxialTree([lpy.ParamModule("A", payload)])
     indexed = tree[0]
     iterated = next(iter(tree))
     assert type(indexed) is type(iterated) is lpy.ParamModule
@@ -1533,20 +1536,23 @@ def test_tree_module_access_retains_backend_semantics():
     iterated[1] = 3
     assert tree[0][1] == 3
 
-    native = AxialTreeCpp([LsystemCpp().makeModule("A", 1, "leaf")])
-    copied = native[0]
-    assert type(copied) is type(next(iter(native))) is ParamModule
-    copied[0] = 2
-    assert native[0].args == [1, "leaf"]
+    native = AxialTree([LsystemCpp().makeModule("A", 1, "leaf")])
+    indexed = native[0]
+    iterated = next(iter(native))
+    indexed[0] = 2
+    assert iterated.args == [2, "leaf"]
+    iterated[-1] = "bud"
+    assert native[0].args == [2, "bud"]
 
 
 def test_axial_tree_backend_names_and_copy_on_write():
     system = LsystemCpp()
-    assert lpy.AxialTreePython is lpy.AxialTree
-    assert lpy.AxialTreePython.__name__ == "AxialTreePython"
+    assert not hasattr(lpy, "AxialTreePython")
+    assert not hasattr(lpy, "AxialTreeCpp")
+    assert lpy.AxialTree.__name__ == "AxialTree"
     assert not hasattr(lpy, "ModuleStringCpp")
-    original = AxialTreeCpp([system.makeModule("["), system.makeModule("F", 2), system.makeModule("]")])
-    modified = AxialTreeCpp(original)
+    original = AxialTree([system.makeModule("["), system.makeModule("F", 2), system.makeModule("]")])
+    modified = AxialTree(original)
     del modified[-1]
     assert not modified.wellBracketed()
     assert original.wellBracketed()
@@ -1943,11 +1949,11 @@ endlsystem
     derived = system.iterate()
     assert derived[0].getParameter("length") == 5
     result = system.simulate()
-    assert isinstance(result, AxialTreeCpp)
+    assert isinstance(result, AxialTree)
     assert [(module.name, module.args) for module in result] == [("F", [5])]
 
     system.read(model)
-    drawable = system.simulate(iterations=1).toAxialTree()
+    drawable = system.simulate(iterations=1)
     assert isinstance(drawable, lpy.AxialTree)
     assert drawable[0].mclass.id == result[0].mclass.id
     assert drawable[0].args == [3]
@@ -2015,7 +2021,7 @@ def test_native_scene_matches_python_turtle_on_branching_model():
     system = LsystemCpp(model)
     derived = system.derive()
     native_scene = system.sceneInterpretation(derived)
-    commands = system.interpret(derived).toAxialTree()
+    commands = system.interpret(derived)
     python_scene = lpy.Lsystem().sceneInterpretation(commands)
     assert len(native_scene) == len(python_scene) == 63
 
@@ -2067,7 +2073,7 @@ Input(x):
 """
     )
     rule = system.productionRule(0)
-    target = AxialTreeCpp()
+    target = AxialTree()
     assert not rule.applyTo(target, [0])
     assert rule.applyTo(target, [1])
     with pytest.raises(RuntimeError, match=r"exception in C\+\+ rule body"):
@@ -2193,15 +2199,45 @@ def test_empty_module_retains_its_backend_after_leaving_the_system():
 
 def test_shared_module_crosses_tree_bindings_with_convertible_arguments():
     native_module = LsystemCpp().makeModule("A", 2)
-    python_tree = lpy.AxialTreePython([native_module])
+    python_tree = lpy.AxialTree([native_module])
     assert str(python_tree) == "A(2)"
-    replaced = lpy.AxialTreePython("A").replace("A", native_module)
+    replaced = lpy.AxialTree("A").replace("A", native_module)
     assert str(replaced) == "A(2)"
     token = object()
-    replaced[0].append(token)
-    assert replaced[0][-1] is token
-    native_tree = AxialTreeCpp([ParamModule("A", 3)])
-    assert type(native_tree[0]) is ParamModule
-    assert native_tree[0].args == [3]
     with pytest.raises(TypeError):
-        AxialTreeCpp([replaced[0]])
+        replaced[0].append(token)
+    python_copy = replaced.toAxialTree()
+    python_copy[0].append(token)
+    assert python_copy[0][-1] is token
+    assert replaced[0].args == [2]
+
+
+@pytest.mark.parametrize("loader", [lpy.Lsystem, LsystemCpp])
+def test_axial_tree_borrowed_modules_survive_structural_edits(loader):
+    system = loader()
+    tree = AxialTree([system.makeModule("A", 1), system.makeModule("B", 2)])
+    before = AxialTree(tree)
+    cursor = iter(tree)
+    assert iter(cursor) is cursor
+    first = next(cursor)
+    after = AxialTree(tree)
+    first[0] = 3
+    assert tree[0][0] == 3 and before[0][0] == after[0][0] == 1
+    last = tree[-1]
+    tree.clear()
+    assert next(cursor)[0] == last[0] == 2
+    del tree, cursor
+    last[0] = 4
+    assert last[0] == 4 and first[0] == 3
+
+
+def test_axial_tree_passes_between_derivation_backends():
+    python, cpp = lpy.Lsystem(), LsystemCpp()
+    python.setCode("Axiom: F(1)\nproduction:\nF(x) --> F(x+1)\n")
+    cpp.setCode("Axiom: F(2)\nproduction:\nF(x) --> F(x+1)\n")
+    assert cpp.derive(python.axiom, 1)[0].args == [2]
+    assert python.derive(cpp.axiom, 1)[0].args == [3]
+    cpp.axiom = python.axiom
+    assert cpp.derive(1)[0].args == [2]
+    with pytest.raises(TypeError):
+        cpp.derive(AxialTree([ParamModule("F", object())]), 1)

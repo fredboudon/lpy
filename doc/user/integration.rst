@@ -157,10 +157,11 @@ with ``LsystemCpp``. Keep both files in the same directory. LPy uses a C++17
 compiler to compile the rule bodies when it loads the model. The script runs
 the production rules, then uses ``LsystemCpp.sceneInterpretation()`` to apply
 the interpretation rules and render the turtle commands directly in PlantGL.
-The C++ derivation returns an ``AxialTreeCpp``.
-The Python tree type is exported as ``AxialTreePython`` and also available
-as ``AxialTree``. Both trees return instances of the same Python class,
-``ParamModule``. Use ``system.makeModule(name, *values)`` to create a module
+Both backends return an ``AxialTree``. Indexing and iteration give writable
+``ParamModule`` objects. For example, ``tree[0][0] = 2`` updates the first
+argument in the tree. Copies have independent values. After a structural
+edit, previously obtained modules and iterators keep their original storage.
+Use ``system.makeModule(name, *values)`` to create a module
 with the storage and declarations of that system. For example, given the
 C++ declaration ``module Segment(double length)``,
 ``system.makeModule("Segment", 2).getParameter("length")`` returns ``2.0``.

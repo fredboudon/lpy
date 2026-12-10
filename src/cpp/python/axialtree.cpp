@@ -61,7 +61,7 @@ core::AxialTree axialTreeFromList(const boost::python::list& modules) {
         else if (text.check()) tree.append(parseAxialTree(text()));
         else if (args.check()) tree.push_back(ParamModule(args()));
         else if (nested.check()) tree.append(nested());
-        else tree.push_back(extract<ParamModule>(item)());
+        else tree.push_back(extract<const core::ParamModule&>(item)());
     }
     return tree;
 }

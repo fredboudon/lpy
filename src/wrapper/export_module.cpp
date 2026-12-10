@@ -161,6 +161,7 @@ struct ModuleConverter {
                 if constexpr (nativeTarget) converted.append(bindings::pattern_value(source.field(i)));
                 else converted.append(source.field(i));
             }
+            if constexpr (nativeTarget) converted.template ensureArgumentLayout<native::NativeArguments>();
             new (space) ModuleType(converted);
         }
         data->convertible = space;
@@ -170,6 +171,10 @@ struct ModuleConverter {
         converter::registry::push_back(convertible, construct, type_id<ModuleType>());
     }
 };
+}
+
+std::string formatModule(const core::ParamModule& module, bool repr) {
+    return BoundModule(module).format(repr);
 }
 
 void export_Module(){
@@ -201,7 +206,7 @@ void export_Module(){
   using Stored = core::ParamModule;
   using Obj = const object&;
   using Name = const std::string&;
-  class_<Stored, bases<Module>>("ParamModule", no_init)
+  class_<Stored, std::shared_ptr<Stored>, bases<Module>>("ParamModule", no_init)
     .def("__init__", make_constructor(&makeParameterModule<Name>))
     .def("__init__", make_constructor(&makeParameterModule<const Stored&>))
     .def("__init__", make_constructor(&makeParameterModule<tuple>))
@@ -212,8 +217,8 @@ void export_Module(){
     .def("__init__", make_constructor(&makeParameterModule<Name, Obj, Obj, Obj>))
     .def("__init__", make_constructor(&makeParameterModule<Name, Obj, Obj, Obj, Obj>))
     .def("__init__", make_constructor(&makeParameterModule<Name, Obj, Obj, Obj, Obj, Obj>))
-    .def("__str__", +[](const Stored& m) { return BoundModule(m).format(false); })
-    .def("__repr__", +[](const Stored& m) { return BoundModule(m).format(true); })
+    .def("__str__", +[](const Stored& m) { return formatModule(m, false); })
+    .def("__repr__", +[](const Stored& m) { return formatModule(m, true); })
     .def(module_func<BoundModule, Stored>())
     .def("getParameterNames", +[](const Stored& m) { return bindings::python_list(m.getParameterNames()); })
     .def("getNamedParameters", +[](const Stored& m, std::size_t from) {

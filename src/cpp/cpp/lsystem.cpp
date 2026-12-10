@@ -1077,6 +1077,7 @@ void emitModule(void* output, const char* name, std::size_t length,
                 module.append(readScalar(view));
             }
         }
+        module.ensureArgumentLayout<NativeArguments>();
         production.modules.push_back(std::move(module));
     } catch (...) {
         production.error = std::current_exception();
