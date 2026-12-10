@@ -38,7 +38,7 @@ namespace lpy::python {
 
 /*---------------------------------------------------------------------------*/
 
-class LPY_API LsysVar : public core::PatternVariable {
+class LPY_PYTHON_API LsysVar : public core::PatternVariable {
   public:
 	enum ConditionType {
 		NoCondition,
@@ -77,7 +77,7 @@ struct PatternAccess {
     static std::optional<std::size_t> capturedClassId(const LsysVar& variable);
 };
 
-class LPY_API PatternModule : public core::PatternModule<AbstractParamModule<LsysVar>, python::PatternAccess> {
+class LPY_PYTHON_API PatternModule : public core::PatternModule<AbstractParamModule<LsysVar>, python::PatternAccess> {
   using PatternBase = core::PatternModule<AbstractParamModule<LsysVar>, python::PatternAccess>;
 public:
 

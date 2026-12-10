@@ -17,7 +17,7 @@ namespace lpy::python {
 /*---------------------------------------------------------------------------*/
 
 
-class LPY_API BaseModuleProperty : public TOOLS(RefCountObject) {
+class LPY_PYTHON_API BaseModuleProperty : public TOOLS(RefCountObject) {
 public:
 	BaseModuleProperty(const std::string& _name);
 	virtual ~BaseModuleProperty();
@@ -28,7 +28,7 @@ public:
 typedef RCPtr<BaseModuleProperty> ModulePropertyPtr;
 
 template<class Type>
-class LPY_API ModuleProperty : public BaseModuleProperty {
+class LPY_PYTHON_API ModuleProperty : public BaseModuleProperty {
 public:
 	typedef Type element_type;
 
@@ -39,7 +39,7 @@ public:
   
 };
 
-class LPY_API ModulePyProperty : public ModuleProperty<boost::python::object> {
+class LPY_PYTHON_API ModulePyProperty : public ModuleProperty<boost::python::object> {
 public:
 	ModulePyProperty(const std::string& name, boost::python::object _value) : 
 		ModuleProperty< boost::python::object > ( name, _value) {}
@@ -52,7 +52,7 @@ typedef RCPtr<ModulePyProperty> ModulePyPropertyPtr;
 /*---------------------------------------------------------------------------*/
 
 
-class LPY_API ModuleVTable : public core::ModuleClassAttributes,
+class LPY_PYTHON_API ModuleVTable : public core::ModuleClassAttributes,
                               public std::enable_shared_from_this<ModuleVTable> {
 public:
     static void ensure(core::ModuleClass& owner);

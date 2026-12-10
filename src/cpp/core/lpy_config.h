@@ -35,62 +35,29 @@
 
 /* ----------------------------------------------------------------------- */
 
-/*! \def LPY_NODLL
-    \brief Not creating dll
-
-    Uncomment to use this functionnality
-        Do nothing on other platform than windows
-*/
-/*! \def LPY_DLL
-    \brief Using lib as a dll
-
-    Uncomment to use this functionnality
-        Do nothing on other platform than windows
-*/
-/*! \def LPY_MAKEDLL
-    \brief Creating dll
-
-    Uncomment to use this functionnality
-        Do nothing on other platform than windows
-*/
-#if defined(_WIN32)
-#if defined(LPY_NODLL)
-#undef LPY_MAKEDLL
-#undef LPY_DLL
+// Each library exports its own API and imports the APIs of its dependencies.
+#if defined(_WIN32) && !defined(LPY_NODLL)
+# if defined(LPY_CORE_MAKEDLL) || defined(LPY_MAKEDLL)
+#  define LPY_API __declspec(dllexport)
+# else
+#  define LPY_API __declspec(dllimport)
+# endif
+# if defined(LPY_CPP_MAKEDLL) || defined(LPY_MAKEDLL)
+#  define LPY_CPP_API __declspec(dllexport)
+# else
+#  define LPY_CPP_API __declspec(dllimport)
+# endif
+# if defined(LPY_PYTHON_MAKEDLL) || defined(LPY_MAKEDLL)
+#  define LPY_PYTHON_API __declspec(dllexport)
+# else
+#  define LPY_PYTHON_API __declspec(dllimport)
+# endif
+# define LPY_TEMPLATE_API(T) template class LPY_API T;
 #else
-#ifndef LPY_DLL
-#define LPY_DLL
-#endif
-#endif
-
-#if defined(LPY_MAKEDLL)
-#ifndef LPY_DLL
-#define LPY_DLL
-#endif
-#endif
-
-#ifdef LPY_DLL
-
-#ifdef LPY_MAKEDLL             /* create a Geom DLL library */
-#define LPY_API  __declspec(dllexport)
-#undef LPY_FWDEF
-#else                                                   /* use a Geom DLL library */
-#define LPY_API  __declspec(dllimport)
-#endif
-
-#define LPY_TEMPLATE_API(T) template class LPY_API T;
-#endif
-
-#else // OS != _WIN32
-
-#undef LPY_MAKEDLL             /* ignore these for other platforms */
-#undef LPY_DLL
-
-#endif
-
-#ifndef LPY_API
-#define LPY_API
-#define LPY_TEMPLATE_API(T) 
+# define LPY_API
+# define LPY_CPP_API
+# define LPY_PYTHON_API
+# define LPY_TEMPLATE_API(T)
 #endif
 
 

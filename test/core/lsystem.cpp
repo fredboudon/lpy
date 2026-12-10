@@ -262,6 +262,17 @@ int main()
         assert(lpy::core::render::formatTree(commands) == "F(3)");
         assert(system.sceneInterpretation(commands)->size() == 1);
     }
+    {
+        Lsystem compiled;
+        compiled.setCode(R"lcpp(module NativeStep(int value)
+Axiom: NativeStep(2)
+production:
+NativeStep(value):
+    produce NativeStep(value + 1)
+)lcpp");
+        const auto result = compiled.derive(2);
+        assert(result.size() == 1 && result[0].name() == "NativeStep" && value(result[0]) == 4);
+    }
     derive_and_decompose();
     prioritize_group_and_fall_back_after_decline();
     derive_with_new_contexts();

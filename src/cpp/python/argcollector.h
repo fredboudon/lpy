@@ -67,7 +67,7 @@ inline boost::python::dict toPyDict( const StdArgListType& obj, const std::vecto
 
 
 
-class LPY_API PyObjRef {
+class LPY_PYTHON_API PyObjRef {
 public:
 	PyObjRef(): __toDelete(false), __object(NULL) {}
 
@@ -101,7 +101,7 @@ private:
     const boost::python::object * __object;
 };
 
-class LPY_API ArgRefList {
+class LPY_PYTHON_API ArgRefList {
 public:
 	ArgRefList(size_t i = 0) : __data(i) { }
 

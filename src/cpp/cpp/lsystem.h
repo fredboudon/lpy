@@ -14,12 +14,12 @@ class Lsystem : public core::RuleExecution<LsysRule> {
     using Base = core::RuleExecution<LsysRule>;
 
 public:
-    LPY_API Lsystem();
+    LPY_CPP_API Lsystem();
     explicit Lsystem(const std::string& filename) : Lsystem() { read(filename); }
-    LPY_API void read(const std::string& filename);
-    LPY_API void setCode(const std::string& code);
+    LPY_CPP_API void read(const std::string& filename);
+    LPY_CPP_API void setCode(const std::string& code);
 
-    LPY_API ParamModule makeModule(const std::string& name, const std::vector<ParameterValue>& values) const;
+    LPY_CPP_API ParamModule makeModule(const std::string& name, const std::vector<ParameterValue>& values) const;
 
     void addRule(const LsysRule& rule, eRuleType type = eProduction, std::size_t group = 0) {
         registerRule(rule, type, group).setGroupId(group);
@@ -51,7 +51,7 @@ public:
 
     core::AxialTree derive() { return derive(getAxiom(), derivationLength()); }
     core::AxialTree derive(std::size_t iterations) { return derive(getAxiom(), iterations); }
-    LPY_API core::AxialTree derive(const core::AxialTree& source, std::size_t iterations);
+    LPY_CPP_API core::AxialTree derive(const core::AxialTree& source, std::size_t iterations);
 
     core::AxialTree decompose(const core::AxialTree& source) const {
         core::ContextMaintainer<LsysContext> scope(&context_);
@@ -69,8 +69,8 @@ public:
         return interpretString(working, rules,
             [this](DerivationHook hook, core::AxialTree& input) { context_.runHook(hook, input); });
     }
-    LPY_API void plot(const core::AxialTree& source, bool checkLastComputedScene = false) const;
-    LPY_API PGL::ScenePtr sceneInterpretation(const core::AxialTree& source) const;
+    LPY_CPP_API void plot(const core::AxialTree& source, bool checkLastComputedScene = false) const;
+    LPY_CPP_API PGL::ScenePtr sceneInterpretation(const core::AxialTree& source) const;
 
     using Base::getDebugger;
     using Base::setDebugger;

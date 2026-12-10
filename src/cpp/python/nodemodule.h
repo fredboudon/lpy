@@ -37,7 +37,7 @@ namespace lpy::python {
 
 /*---------------------------------------------------------------------------*/
 
-class LPY_API NodeModule : public ParamModule  {
+class LPY_PYTHON_API NodeModule : public ParamModule  {
 public:
 
   virtual ~NodeModule();

@@ -38,7 +38,7 @@ namespace lpy::python {
 
 /*---------------------------------------------------------------------------*/
 
-class LPY_API PyExecution {
+class LPY_PYTHON_API PyExecution {
 
 protected:
 
@@ -57,7 +57,7 @@ public:
 };
 
 
-class LPY_API PyExecutionLocker {
+class LPY_PYTHON_API PyExecutionLocker {
 public:
     PyExecutionLocker()  { PyExecution::get()->acquire(); }
     ~PyExecutionLocker() { PyExecution::get()->release(); }

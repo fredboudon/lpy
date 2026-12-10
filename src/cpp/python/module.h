@@ -55,20 +55,25 @@ void initializeModuleClasses();
 void clearModuleClasses();
 void interpretTreeModule(core::ParamModule& module, PGL::Turtle& turtle);
 void interpretModule(const core::ModuleClass& type, ParamModule& module, PGL::Turtle& turtle);
-LPY_API extern boost::python::object getFunctionRepr();
+LPY_PYTHON_API extern boost::python::object getFunctionRepr();
 
 template<class Parameter>
 using ModuleParameterList = std::conditional_t<std::is_same_v<Parameter, boost::python::object>,
     boost::container::small_vector<Parameter, 1>, std::vector<Parameter>>;
 
-LPY_API std::string formatField(const core::ParamModule&, std::size_t, const core::render::TextFormat&, bool);
-extern LPY_API const core::render::TurtleAdapter pythonTurtleAdapter;
+LPY_PYTHON_API std::string formatField(const core::ParamModule&, std::size_t, const core::render::TextFormat&, bool);
+extern LPY_PYTHON_API const core::render::TurtleAdapter pythonTurtleAdapter;
 } // namespace lpy::python
 
 namespace lpy::core {
 template<> struct ArgumentPresentation<python::ModuleParameterList<boost::python::object>> {
     static constexpr auto turtle = &python::pythonTurtleAdapter;
     static constexpr auto format = &python::formatField;
+};
+
+template<> struct ArgumentConversion<python::ModuleParameterList<boost::python::object>> {
+    static LPY_PYTHON_API bool toNativeValue(const ParamModule&, std::size_t, const std::type_info&, void*);
+    static constexpr auto convert = &toNativeValue;
 };
 }
 
@@ -226,7 +231,7 @@ class PatternModule;
 
 /*---------------------------------------------------------------------------*/
 
-class LPY_API ParamModule : public AbstractParamModule<boost::python::object> {
+class LPY_PYTHON_API ParamModule : public AbstractParamModule<boost::python::object> {
 public:
   friend class ParametricProduction;
 

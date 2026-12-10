@@ -187,8 +187,8 @@ private:
     std::vector<detail::DynamicScalar> dynamic_;
 };
 
-LPY_API std::string formatField(const core::ParamModule&, std::size_t, const core::render::TextFormat&, bool);
-extern LPY_API const core::render::TurtleAdapter nativeTurtleAdapter;
+LPY_CPP_API std::string formatField(const core::ParamModule&, std::size_t, const core::render::TextFormat&, bool);
+extern LPY_CPP_API const core::render::TurtleAdapter nativeTurtleAdapter;
 } // namespace lpy::cpp
 
 namespace lpy::core {

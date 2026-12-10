@@ -42,7 +42,7 @@ namespace lpy::python {
 class ParametricProduction;
 typedef RCPtr<ParametricProduction> ParametricProductionPtr;
 
-class LPY_API ParametricProduction : public TOOLS(RefCountObject) {
+class LPY_PYTHON_API ParametricProduction : public TOOLS(RefCountObject) {
 public:
 	friend class ParamProductionManager;
 

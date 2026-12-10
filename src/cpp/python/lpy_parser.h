@@ -45,10 +45,10 @@ class PatternModule;
 
 core::ModuleClassPtr parseModuleClass(std::string::const_iterator begin, std::string::const_iterator end,
                                      std::size_t& length);
-LPY_API core::ModuleClassList resolveFilterModules(const std::string& modules);
+LPY_PYTHON_API core::ModuleClassList resolveFilterModules(const std::string& modules);
 
 /*---------------------------------------------------------------------------*/
-class LPY_API LpyParsing {
+class LPY_PYTHON_API LpyParsing {
 public:
     // Parse the source as written, without executing initialisation or expanding imports.
     static core::syntax::SourceDocument parseDocument(std::string source, bool allowVariadicParameters = false);

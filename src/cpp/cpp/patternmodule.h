@@ -24,7 +24,7 @@ struct PatternAccess;
 
 using PatternValue = ParameterValue;
 
-class LPY_API PatternArgument {
+class LPY_CPP_API PatternArgument {
 public:
     using Subpattern = cpp::PatternString;
     using Constraint = std::function<bool(const MatchValue&)>;
@@ -60,7 +60,7 @@ private:
 };
 
 namespace detail {
-struct LPY_API PatternAccess {
+struct LPY_CPP_API PatternAccess {
     static const PatternArgument::Subpattern* subpattern(const PatternArgument& argument);
     static PatternArgument::Subpattern* subpattern(PatternArgument& argument);
     static std::optional<std::size_t> capturedClassId(const PatternArgument& argument);

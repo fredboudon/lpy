@@ -29,7 +29,6 @@
  */
 
 #include "nativevalues.h"
-#include "../cpp/matching.h"
 #include "matching.h"
 #include "../core/matching.h"
 #include "argcollector_core.h"
@@ -369,6 +368,10 @@ bool MatchingImplementation::mltree_right_match(
 
 } // namespace lpy::python
 
-lpy::cpp::PatternValue lpy::cpp::detail::NativeMatching::foreignField(const Module& module, std::size_t index) {
-    return python::interop::pattern_value(module.readArguments<python::ParamModule::ParameterList>().at(index));
+bool lpy::core::ArgumentConversion<lpy::python::ModuleParameterList<boost::python::object>>::toNativeValue(
+    const ParamModule& module, std::size_t index, const std::type_info& type, void* output) {
+    if (type != typeid(cpp::ParameterValue)) return false;
+    *static_cast<cpp::ParameterValue*>(output) =
+        python::interop::pattern_value(module.readArguments<python::ParamModule::ParameterList>().at(index));
+    return true;
 }

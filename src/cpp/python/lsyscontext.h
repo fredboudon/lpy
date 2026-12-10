@@ -50,7 +50,7 @@ namespace lpy::python {
 
 /*---------------------------------------------------------------------------*/
 
-class LPY_API LsysContext : public core::LsysContextWithProduction {
+class LPY_PYTHON_API LsysContext : public core::LsysContextWithProduction {
   using Base = core::LsysContextWithProduction;
 public:
   friend class Lsystem;
@@ -366,7 +366,7 @@ protected:
 
 /*---------------------------------------------------------------------------*/
 
-class LPY_API LocalContext : public LsysContext {
+class LPY_PYTHON_API LocalContext : public LsysContext {
 public:
   // LocalContext();
   LocalContext(const boost::python::dict& globals = boost::python::dict());
@@ -382,7 +382,7 @@ protected:
 
 /*---------------------------------------------------------------------------*/
 
-class LPY_API GlobalContext : public LsysContext {
+class LPY_PYTHON_API GlobalContext : public LsysContext {
 public:
   ~GlobalContext();
 
@@ -401,67 +401,67 @@ protected:
 
 /*---------------------------------------------------------------------------*/
 
-inline void LPY_API nproduce(const core::AxialTree& prod)
+inline void LPY_PYTHON_API nproduce(const core::AxialTree& prod)
 { LsysContext::currentContext()->nproduce(prod); }
 
-inline void LPY_API nproduce(const boost::python::list& prod)
+inline void LPY_PYTHON_API nproduce(const boost::python::list& prod)
 { LsysContext::currentContext()->nproduce(prod); }
 
-inline void LPY_API nproduce(const std::string& modules)
+inline void LPY_PYTHON_API nproduce(const std::string& modules)
 { LsysContext::currentContext()->nproduce(parseAxialTree(modules)); }
 
-inline void LPY_API pproduce(size_t id, const boost::python::list& args)
+inline void LPY_PYTHON_API pproduce(size_t id, const boost::python::list& args)
 { LsysContext::currentContext()->pproduce(id,args); }
 
-inline void LPY_API pproduce(const boost::python::tuple& args)
+inline void LPY_PYTHON_API pproduce(const boost::python::tuple& args)
 { LsysContext::currentContext()->pproduce(args); }
 
-inline void LPY_API useGroup(size_t gid)
+inline void LPY_PYTHON_API useGroup(size_t gid)
 { LsysContext::currentContext()->useGroup(gid); }
 
-inline size_t LPY_API getGroup()
+inline size_t LPY_PYTHON_API getGroup()
 { return LsysContext::currentContext()->getGroup(); }
 
-inline void LPY_API frameDisplay(bool enabled)
+inline void LPY_PYTHON_API frameDisplay(bool enabled)
 { LsysContext::currentContext()->frameDisplay(enabled); }
 
-inline bool LPY_API isFrameDisplayed()
+inline bool LPY_PYTHON_API isFrameDisplayed()
 { return LsysContext::currentContext()->isFrameDisplayed(); }
 
-inline void LPY_API setSelectionAlwaysRequired(bool enabled)
+inline void LPY_PYTHON_API setSelectionAlwaysRequired(bool enabled)
 { LsysContext::currentContext()->setSelectionAlwaysRequired(enabled); }
 
-inline void LPY_API requestSelection(const std::string& message)
+inline void LPY_PYTHON_API requestSelection(const std::string& message)
 { LsysContext::currentContext()->requestSelection(message); }
 
-inline bool LPY_API isSelectionAlwaysRequired()
+inline bool LPY_PYTHON_API isSelectionAlwaysRequired()
 { return LsysContext::currentContext()->isSelectionAlwaysRequired(); }
 
-inline size_t LPY_API getIterationNb()
+inline size_t LPY_PYTHON_API getIterationNb()
 { return LsysContext::currentContext()->getIterationNb(); }
 
-inline void LPY_API declare(const std::string& modules)
+inline void LPY_PYTHON_API declare(const std::string& modules)
 { LsysContext::currentContext()->declare(modules); }
 
-inline void LPY_API undeclare(const std::string& modules)
+inline void LPY_PYTHON_API undeclare(const std::string& modules)
 { LsysContext::currentContext()->undeclare(modules); }
 
-inline void LPY_API isDeclared(const std::string& module)
+inline void LPY_PYTHON_API isDeclared(const std::string& module)
 { LsysContext::currentContext()->isDeclared(module); }
 
-inline bool LPY_API isAnimationEnabled()
+inline bool LPY_PYTHON_API isAnimationEnabled()
 { return LsysContext::currentContext()->isAnimationEnabled(); }
 
-inline void LPY_API Stop()
+inline void LPY_PYTHON_API Stop()
 { return LsysContext::currentContext()->stop(); }
 
-inline bool LPY_API pInLeftContext(size_t pid, boost::python::dict& res)
+inline bool LPY_PYTHON_API pInLeftContext(size_t pid, boost::python::dict& res)
 { return LsysContext::currentContext()-> pInLeftContext(pid,res); }
 
 inline bool inLeftContext(const PatternString& pattern, boost::python::dict& res)
 { return LsysContext::currentContext()-> inLeftContext(pattern,res); }
 
-inline bool LPY_API pInRightContext(size_t pid, boost::python::dict& res)
+inline bool LPY_PYTHON_API pInRightContext(size_t pid, boost::python::dict& res)
 { return LsysContext::currentContext()-> pInRightContext(pid,res); }
 
 inline bool inRightContext(const PatternString& pattern, boost::python::dict& res)

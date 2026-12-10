@@ -6,7 +6,7 @@
 
 namespace lpy::cpp {
 
-class LPY_API LpyParsing {
+class LPY_CPP_API LpyParsing {
 public:
     static core::syntax::SourceDocument parseDocument(std::string source, bool allowVariadicParameters = false);
     static core::syntax::SourceDocument readDocument(const std::string& filename, bool allowVariadicParameters = false);

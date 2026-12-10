@@ -1,31 +1,38 @@
-# --- Source Files
-
-file(GLOB_RECURSE SRC_FILES CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/*.cpp")
-
-add_library(lpy SHARED ${SRC_FILES})
-
-# --- Linked Libraries
-
-target_link_libraries(lpy ${PLANTGL_LIBRARIES})
-target_link_libraries(lpy Qt${QT_VERSION_MAJOR}::Core Qt${QT_VERSION_MAJOR}::Concurrent)
-
-pgllib_link_python(lpy)
-pgllib_link_boost(lpy)
-
-# --- Preprocessor
-
-if (WIN32)
-    # Export DLL on Windows
-    target_compile_definitions(lpy PRIVATE LPY_MAKEDLL)
+set(lpy_components core cpp)
+if (LPY_BUILD_PYTHON)
+    list(APPEND lpy_components python)
 endif()
 
-if (APPLE)
-    SET(CMAKE_SHARED_LINKER_FLAGS "${CMAKE_SHARED_LINKER_FLAGS} -undefined dynamic_lookup")
+foreach(component IN LISTS lpy_components)
+    file(GLOB_RECURSE lpy_sources CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/${component}/*.cpp")
+    add_library(lpy-${component} SHARED ${lpy_sources})
+    target_include_directories(lpy-${component} PUBLIC "$<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}>")
+
+    if (WIN32)
+        string(TOUPPER "${component}" component_upper)
+        target_compile_definitions(lpy-${component} PRIVATE LPY_${component_upper}_MAKEDLL)
+        set_target_properties(lpy-${component} PROPERTIES WINDOWS_EXPORT_ALL_SYMBOLS ON)
+    endif()
+
+    install_pgllib(lpy-${component})
+endforeach()
+
+target_include_directories(lpy-core SYSTEM PUBLIC "${PLANTGL_INCLUDE_DIRS}")
+target_link_libraries(lpy-core PUBLIC ${PLANTGL_LIBRARIES})
+target_link_libraries(lpy-cpp PUBLIC lpy-core Boost::headers PRIVATE Qt${QT_VERSION_MAJOR}::Core)
+
+# Preserve the original target for consumers.
+add_library(lpy INTERFACE)
+target_link_libraries(lpy INTERFACE lpy-cpp)
+
+if (LPY_BUILD_PYTHON)
+    # Native matching reads Python values through each argument layout.
+    target_link_libraries(lpy-python lpy-core lpy-cpp Qt${QT_VERSION_MAJOR}::Core Qt${QT_VERSION_MAJOR}::Concurrent)
+    target_include_directories(lpy-python PUBLIC ${Python3_INCLUDE_DIRS})
+    pgllib_link_python(lpy-python)
+    pgllib_link_boost(lpy-python)
+    target_link_libraries(lpy INTERFACE lpy-python)
 endif()
-
-# --- Output Library
-
-install_pgllib(lpy)
 
 # --- Install Headers
 

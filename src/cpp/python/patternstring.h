@@ -39,7 +39,7 @@ namespace lpy::python {
 
 /*---------------------------------------------------------------------------*/
 
-class LPY_API PatternString : public core::PatternString<PatternModule, PythonExc_IndexError> {
+class LPY_PYTHON_API PatternString : public core::PatternString<PatternModule, PythonExc_IndexError> {
   using PatternBase = core::PatternString<PatternModule, PythonExc_IndexError>;
 
 public:

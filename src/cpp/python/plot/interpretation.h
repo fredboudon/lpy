@@ -47,10 +47,10 @@ namespace lpy::python {
 
 using core::render::helpTurtle;
 
-void LPY_API turtle_interpretation(core::AxialTree& tree, PGL::Turtle& turtle);
-void LPY_API turtle_do_interpretation(core::AxialTree& tree, PGL::Turtle& turtle);
-void LPY_API turtle_partial_interpretation(core::AxialTree& tree, PGL::Turtle& turtle);
-void LPY_API turtle_interpretation(core::AxialTree& tree, PGL::Turtle& turtle, const core::StringMatching& matching);
+void LPY_PYTHON_API turtle_interpretation(core::AxialTree& tree, PGL::Turtle& turtle);
+void LPY_PYTHON_API turtle_do_interpretation(core::AxialTree& tree, PGL::Turtle& turtle);
+void LPY_PYTHON_API turtle_partial_interpretation(core::AxialTree& tree, PGL::Turtle& turtle);
+void LPY_PYTHON_API turtle_interpretation(core::AxialTree& tree, PGL::Turtle& turtle, const core::StringMatching& matching);
 
 /*---------------------------------------------------------------------------*/
 

@@ -44,7 +44,7 @@ namespace lpy::python {
 
 /*---------------------------------------------------------------------------*/
 
-class LPY_API Lsystem : public core::RuleExecution<LsysRule> {
+class LPY_PYTHON_API Lsystem : public core::RuleExecution<LsysRule> {
   using Base = core::RuleExecution<LsysRule>;
 public:
   /** Constructor and Destructor */
@@ -182,7 +182,7 @@ public:
    void addSubLsystem(const std::string& lfile);
    void addSubLsystem(const Lsystem& sublsystem);
 
-   class LPY_API Debugger : public PGL_NAMESPACE_NAME::RefCountObject, public core::Debugger<LsysRule> {
+   class LPY_PYTHON_API Debugger : public PGL_NAMESPACE_NAME::RefCountObject, public core::Debugger<LsysRule> {
        using DebugBase = core::Debugger<LsysRule>;
 
    public:

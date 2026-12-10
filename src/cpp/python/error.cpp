@@ -42,17 +42,17 @@ static PrintCallbackType warningCallback = 0;
 
 /*---------------------------------------------------------------------------*/
 
-LPY_API void SetLsysErrorCallback(PrintCallbackType callback)
+LPY_PYTHON_API void SetLsysErrorCallback(PrintCallbackType callback)
 {
     errorCallback = callback;
 }
 
-LPY_API void SetLsysWarningCallback(PrintCallbackType callback)
+LPY_PYTHON_API void SetLsysWarningCallback(PrintCallbackType callback)
 {
     warningCallback = callback;
 }
 
-LPY_API void LsysError(const std::string& error)
+LPY_PYTHON_API void LsysError(const std::string& error)
 {
     if (errorCallback)
         errorCallback(error);
@@ -63,7 +63,7 @@ LPY_API void LsysError(const std::string& error)
     }
 }
 
-LPY_API void LsysError(const std::string& error,const std::string& filename, int lineno)
+LPY_PYTHON_API void LsysError(const std::string& error,const std::string& filename, int lineno)
 {
     if (!filename.empty() || lineno >=0){
         std::stringstream stream;
@@ -79,7 +79,7 @@ LPY_API void LsysError(const std::string& error,const std::string& filename, int
     else LsysError(error);
 }
 
-LPY_API void LsysSyntaxError(const std::string& error)
+LPY_PYTHON_API void LsysSyntaxError(const std::string& error)
 {
     if (errorCallback)
         errorCallback(error);
@@ -90,7 +90,7 @@ LPY_API void LsysSyntaxError(const std::string& error)
     }
 }
 
-LPY_API void LsysSyntaxError(const std::string& error,const std::string& filename, int lineno)
+LPY_PYTHON_API void LsysSyntaxError(const std::string& error,const std::string& filename, int lineno)
 {
     if (!filename.empty() || lineno >=0){
         std::stringstream stream;   
@@ -106,7 +106,7 @@ LPY_API void LsysSyntaxError(const std::string& error,const std::string& filenam
     else LsysSyntaxError(error);
 }
 
-LPY_API void LsysWarning(const std::string& error)
+LPY_PYTHON_API void LsysWarning(const std::string& error)
 {
     if (warningCallback)
         warningCallback(error);
@@ -114,7 +114,7 @@ LPY_API void LsysWarning(const std::string& error)
         PyErr_WarnEx(PyExc_Warning,error.c_str(),1);
 }
 
-LPY_API void LsysWarning(const std::string& error,const std::string& filename, int lineno)
+LPY_PYTHON_API void LsysWarning(const std::string& error,const std::string& filename, int lineno)
 {
     if (warningCallback)
         warningCallback(error);

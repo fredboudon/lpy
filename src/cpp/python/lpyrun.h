@@ -38,11 +38,11 @@ namespace lpy::python {
 
 /*---------------------------------------------------------------------------*/
 
-LPY_API void Lpy_Initialize();
+LPY_PYTHON_API void Lpy_Initialize();
 
-LPY_API void Lpy_Finalize();
+LPY_PYTHON_API void Lpy_Finalize();
 
-LPY_API bool Lpy_IsInitialized();
+LPY_PYTHON_API bool Lpy_IsInitialized();
 
 /*---------------------------------------------------------------------------*/
 

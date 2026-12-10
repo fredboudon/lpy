@@ -95,12 +95,18 @@ struct ArgumentPresentation {
     static constexpr FormatField format = nullptr;
 };
 
+template<class List>
+struct ArgumentConversion {
+    static constexpr bool (*convert)(const ParamModule&, std::size_t, const std::type_info&, void*) = nullptr;
+};
+
 class ParamModule : public Module {
     struct ArgumentBlock;
     struct ArgumentLayout {
         const std::type_info& type;
         const render::TurtleAdapter* turtle;
         FormatField format;
+        bool (*convert)(const ParamModule&, std::size_t, const std::type_info&, void*);
         ParameterNamesView (*names)(const ArgumentBlock&);
         std::size_t (*size)(const ArgumentBlock&) noexcept;
         std::shared_ptr<ArgumentBlock> (*clone)(const ArgumentBlock&);
@@ -120,6 +126,7 @@ class ParamModule : public Module {
 
         static inline const ArgumentLayout layout{
             typeid(List), ArgumentPresentation<List>::turtle, ArgumentPresentation<List>::format,
+            ArgumentConversion<List>::convert,
             []() -> ParameterNamesView (*)(const ArgumentBlock&) {
                 if constexpr (ArgumentNames<List>::get != nullptr)
                     return [](const ArgumentBlock& block) { return ArgumentNames<List>::get(static_cast<const Arguments&>(block).values); };
@@ -236,6 +243,12 @@ public:
     template<class List>
     bool hasArgumentLayout() const {
         return arguments_ && (&arguments_->layout == &Arguments<List>::layout || arguments_->layout.type == typeid(List));
+    }
+
+    template<class Value>
+    bool convertArgument(std::size_t index, Value& result) const {
+        return arguments_ && arguments_->layout.convert &&
+            arguments_->layout.convert(*this, index, typeid(Value), &result);
     }
 
     template<class List>

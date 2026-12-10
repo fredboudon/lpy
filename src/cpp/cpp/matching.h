@@ -35,10 +35,11 @@ struct NativeMatching : core::ModuleArgumentReader<ParamModule::ParameterList> {
     using Filter = const ModuleFilter*;
     using Arguments = MatchArguments;
 
-    static LPY_API PatternValue foreignField(const Module&, std::size_t);
     static PatternValue argument_at(const Module& module, std::size_t index) {
         if (module.hasArgumentLayout<ParameterList>()) return arguments(module).at(index);
-        return foreignField(module, index);
+        PatternValue value;
+        if (module.convertArgument(index, value)) return value;
+        throw std::invalid_argument("Cannot convert module argument to a C++ pattern value");
     }
 
     static bool is_args(const PatternArgument& argument) {

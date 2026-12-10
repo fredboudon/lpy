@@ -68,6 +68,20 @@ And then run L-Py
 
         >>> lpy
 
+CMake library targets
+---------------------
+
+Use ``lpy-cpp`` to link a C++ application that runs ``.lcpp`` models. This
+shared library links to the shared ``lpy-core`` library. Configure with
+``-DLPY_BUILD_PYTHON=OFF`` to build these two libraries in an environment
+without Python development libraries. PlantGL, Qt Core and Boost headers
+are required.
+
+The default build also provides ``lpy-python`` and the Python extension
+``__lpy_kernel__``. The CMake target ``lpy`` links the enabled backends.
+Applications that previously linked the monolithic shared library by
+filename must be relinked against the new libraries.
+
 =============
 Documentation
 =============

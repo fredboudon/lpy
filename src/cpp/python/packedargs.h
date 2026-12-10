@@ -38,7 +38,7 @@ namespace lpy::python {
 
 /*---------------------------------------------------------------------------*/
 
-struct LPY_API PackedArgs {
+struct LPY_PYTHON_API PackedArgs {
 public:
 	PackedArgs(const boost::python::object _args): args(_args) {}
     boost::python::object args;

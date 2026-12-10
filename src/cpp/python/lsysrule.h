@@ -60,12 +60,12 @@ struct RuleBackend {
     using Filter = core::ConsiderFilterPtr;
     using IteratorMap = core::AxialTree::IteratorMap;
 
-    static LPY_API void append_captures(Arguments& destination, const Arguments& captures);
-    static LPY_API void append_captures(Arguments& destination, Arguments&& captures);
+    static LPY_PYTHON_API void append_captures(Arguments& destination, const Arguments& captures);
+    static LPY_PYTHON_API void append_captures(Arguments& destination, Arguments&& captures);
 };
 
 
-class LPY_API LsysRule : public core::MatchingRule<python::RuleBackend> {
+class LPY_PYTHON_API LsysRule : public core::MatchingRule<python::RuleBackend> {
     using Base = core::MatchingRule<python::RuleBackend>;
 
 public:

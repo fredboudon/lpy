@@ -39,7 +39,7 @@ namespace lpy::python {
 
 /*---------------------------------------------------------------------------*/
 
-class LPY_API Compilation {
+class LPY_PYTHON_API Compilation {
 public:
 	enum eCompiler {
 		ePythonStr,

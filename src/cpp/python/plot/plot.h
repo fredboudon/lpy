@@ -65,17 +65,17 @@ using core::render::registerPglPlotFunction;
 using core::render::cleanPglPlotFunction;
 using core::render::plot;
 
-void LPY_API plot(core::AxialTree& tree);
-void LPY_API plot(core::AxialTree& tree, PGL::PglTurtle& turtle);
+void LPY_PYTHON_API plot(core::AxialTree& tree);
+void LPY_PYTHON_API plot(core::AxialTree& tree, PGL::PglTurtle& turtle);
 
-void LPY_API plot(core::AxialTree& tree, core::StringMatching& matching);
-void LPY_API plot(core::AxialTree& tree, core::StringMatching& matching, PGL::PglTurtle& turtle);
+void LPY_PYTHON_API plot(core::AxialTree& tree, core::StringMatching& matching);
+void LPY_PYTHON_API plot(core::AxialTree& tree, core::StringMatching& matching, PGL::PglTurtle& turtle);
 
-PGL(ScenePtr) LPY_API scene(core::AxialTree& tree);
-PGL(ScenePtr) LPY_API scene(core::AxialTree& tree, PGL::PglTurtle& turtle);
+PGL(ScenePtr) LPY_PYTHON_API scene(core::AxialTree& tree);
+PGL(ScenePtr) LPY_PYTHON_API scene(core::AxialTree& tree, PGL::PglTurtle& turtle);
 
-PGL(ScenePtr) LPY_API scene(core::AxialTree& tree, core::StringMatching& matching);
-PGL(ScenePtr) LPY_API scene(core::AxialTree& tree, core::StringMatching& matching, PGL::PglTurtle& turtle);
+PGL(ScenePtr) LPY_PYTHON_API scene(core::AxialTree& tree, core::StringMatching& matching);
+PGL(ScenePtr) LPY_PYTHON_API scene(core::AxialTree& tree, core::StringMatching& matching, PGL::PglTurtle& turtle);
 
 /*---------------------------------------------------------------------------*/
 

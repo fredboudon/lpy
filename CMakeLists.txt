@@ -43,36 +43,29 @@ if (MSVC)
     set(CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS} /DHAVE_SNPRINTF")
 endif()
 
-## When linking, Python libs are required, so I advised I could use: "target_library_link(targetname ${Python3_LIBRARIES})"
-## But AppleClang has difficulties linking with Python3_LIBRARIES, I don't know why.
-## It DOES link with it, but when running it crashes mysteriously on a Python Malloc (what???)
-## instead, I use this undefined dynamic_lookup flag to let the dynamic libraries be found when run.
-if (APPLE)
-    SET(CMAKE_SHARED_LINKER_FLAGS "${CMAKE_SHARED_LINKER_FLAGS} -undefined dynamic_lookup")
-endif()
-
 ## ###################################################################
 ## Dependencies 
 ## ###################################################################
 
-# --- Python
+option(LPY_BUILD_PYTHON "Build the Python backend and extension" ON)
 
-set(Python_FIND_VIRTUALENV FIRST)
-if (WIN32)
-  # needed when we run cmake in a conda environment
-  set(Python_FIND_REGISTRY LAST)
+if (LPY_BUILD_PYTHON)
+    set(Python_FIND_VIRTUALENV FIRST)
+    if (WIN32)
+        set(Python_FIND_REGISTRY LAST)
+    endif()
+    set(Python_ROOT_DIR "$ENV{CONDA_PREFIX}")
+    find_package(Python3 COMPONENTS Interpreter Development REQUIRED)
 endif()
-
-set(Python_ROOT_DIR "$ENV{CONDA_PREFIX}")
-find_package(Python3 COMPONENTS Interpreter Development REQUIRED)
-
-include_directories(${Python3_INCLUDE_DIRS})
 
 # --- Libraries
 
 find_package(Threads REQUIRED)
 find_package(QT NAMES Qt6 Qt5 REQUIRED COMPONENTS Core)
-find_package(Qt${QT_VERSION_MAJOR} REQUIRED COMPONENTS Core Concurrent)
+find_package(Qt${QT_VERSION_MAJOR} REQUIRED COMPONENTS Core)
+if (LPY_BUILD_PYTHON)
+    find_package(Qt${QT_VERSION_MAJOR} REQUIRED COMPONENTS Concurrent)
+endif()
 find_package(PlantGL REQUIRED)
 
 set(Boost_NO_SYSTEM_PATHS ON)
@@ -81,9 +74,12 @@ set(Boost_USE_STATIC_LIBS OFF)
 set(BUILD_SHARED_LIBS ON)
 
 
-set(boost_python python${Python3_VERSION_MAJOR}${Python3_VERSION_MINOR})
-
-find_package(Boost CONFIG COMPONENTS filesystem ${boost_python} REQUIRED)
+if (LPY_BUILD_PYTHON)
+    set(boost_python python${Python3_VERSION_MAJOR}${Python3_VERSION_MINOR})
+    find_package(Boost CONFIG COMPONENTS filesystem ${boost_python} REQUIRED)
+else()
+    find_package(Boost CONFIG COMPONENTS headers REQUIRED)
+endif()
 
 # --- Include Directories
 
@@ -100,11 +96,16 @@ endif()
 # --- Source Directories
 
 add_subdirectory("src/cpp")
-add_subdirectory("src/wrapper")
+if (LPY_BUILD_PYTHON)
+    add_subdirectory("src/wrapper")
+endif()
 
 include(CTest)
 if (BUILD_TESTING)
-    add_subdirectory("test/cembedding")
+    if (LPY_BUILD_PYTHON)
+        add_subdirectory("test/cembedding")
+    endif()
+    add_subdirectory("test/core")
 endif()
 
 install_share("share" "lpy")

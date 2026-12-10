@@ -39,7 +39,7 @@ namespace lpy::python {
 
 /*---------------------------------------------------------------------------*/
 
-class LPY_API MatchingEngine {
+class LPY_PYTHON_API MatchingEngine {
 
 public:
     using Iterator = core::AxialTree::const_iterator;
@@ -123,7 +123,7 @@ public:
 
 /*---------------------------------------------------------------------------*/
 
-class LPY_API MatchingImplementation : public MatchingEngine {
+class LPY_PYTHON_API MatchingImplementation : public MatchingEngine {
 public:
     static bool simple_module_matching(const core::ParamModule& module,
                                        const PatternModule& pattern,
