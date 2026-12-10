@@ -206,6 +206,27 @@ Provide a setter when a turtle query such as ``GetPos`` should write the field.
 
 Pass ``--no-viewer`` to build the scene without opening a window.
 
+Callbacks in a C++ model
+------------------------
+
+A ``.lcpp`` model can define optional C++ functions named ``Start``, ``StartEach``,
+``EndEach``, ``End``, ``StartInterpretation``, ``EndInterpretation`` and
+``PostDraw``. Place them in the host code of the model. Each function can take
+no argument or a ``DerivationEvent&``.
+
+.. code-block:: cpp
+
+    void StartEach(DerivationEvent& event) {
+        if (event.iteration == 2) event.useGroup(1);
+    }
+
+The event provides the current iteration number and the number of modules in
+the current chain as ``size``. It can select a rule group, change the direction
+with ``forward()`` or ``backward()``, or request an early stop with ``stop()``.
+Group and direction changes made in ``StartEach`` apply to that step.
+``PostDraw`` runs after a successful call to the plotter. A callback exception
+reports the callback name and the model filename.
+
 Graphical Parameters Manipulation
 =====================================
 

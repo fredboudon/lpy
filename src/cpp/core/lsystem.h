@@ -401,6 +401,29 @@ protected:
         return rewriteRange(source, rules, 0, source.size(), direction, true, context.brackectMappingOptimLevel());
     }
 
+    template<class Context, class Start, class Before, class After, class End>
+    String deriveWithCallbacks(Context& context, const String& input, std::size_t start, std::size_t count,
+                               bool previouslyInterpreted, Start onStart, Before before, After after, End onEnd) {
+        String source = input;
+        if (start == 0) {
+            context.setIterationNb(1);
+            onStart(source);
+        }
+        if ((empty() || source.empty()) && context.return_if_no_matching) {
+            if (start + count == derivationLength_) {
+                context.setIterationNb(derivationLength_);
+                onEnd(source);
+            }
+            return source;
+        }
+        if (!source.empty() && count > 0 && !context.isEarlyReturnEnabled()) {
+            const auto completed = deriveSteps(context, source, count, context.return_if_no_matching,
+                                               previouslyInterpreted, before, after);
+            if (start + completed == derivationLength_) onEnd(source);
+        }
+        return source;
+    }
+
     template<class Context, class Before, class After>
     std::size_t deriveSteps(Context& context, String& source, std::size_t count, bool stopOnNoMatch, bool previouslyInterpreted,
                             Before before, After after) {

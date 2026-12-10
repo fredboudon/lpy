@@ -61,7 +61,12 @@ public:
     }
     core::AxialTree interpret(const core::AxialTree& source) const {
         core::ContextMaintainer<LsysContext> scope(&context_);
-        return rewriteRecursively(source, selectInterpretationRules(getGroup()), interpretationMaxDepth());
+        if (source.empty()) return source;
+        const auto rules = selectInterpretationRules(getGroup());
+        context_.runHook(DerivationHook::StartInterpretation, source);
+        auto output = rewriteRecursively(source, rules, interpretationMaxDepth());
+        context_.runHook(DerivationHook::EndInterpretation, source);
+        return output;
     }
     LPY_API void plot(const core::AxialTree& source) const;
     LPY_API PGL::ScenePtr sceneInterpretation(const core::AxialTree& source) const;

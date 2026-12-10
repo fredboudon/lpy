@@ -489,20 +489,6 @@ Lsystem::__derive( size_t starting_iter ,
                     const core::AxialTree& wstring,
                     bool previouslyinterpreted){
   __context.frameDisplay(true);
-  core::AxialTree workstring = wstring;
-  if(starting_iter == 0) {
-	__context.setIterationNb(1);
-    __apply_pre_process(workstring,false);
-  }
-  if ( (rules_.empty() || workstring.empty()) && __context.return_if_no_matching ){
-	  if(starting_iter+nb_iter == derivationLength_) {
-		__context.setIterationNb(derivationLength_);
-        __apply_post_process(workstring,false);
-	  }
-	  return workstring;
-  }
-  if (!workstring.empty() && nb_iter > 0 && (!empty() || !__context.return_if_no_matching)) {
-      if (isEarlyReturnEnabled()) return workstring;
       const auto before = [&](core::AxialTree& source, size_t index) {
           if (__context.isSelectionAlwaysRequired() || __context.isSelectionRequested()) {
               std::vector<uint_t> selected;
@@ -533,12 +519,11 @@ Lsystem::__derive( size_t starting_iter ,
           if (index + 1 < nb_iter && __context.isSelectionRequested()) __plot(source, true);
           return true;
       };
-      const auto completed = deriveSteps(__context, workstring, nb_iter, __context.return_if_no_matching, previouslyinterpreted,
-                                         before, after);
-      if (starting_iter + completed == derivationLength_ && __context.hasEndFunction())
-          __lastcomputedscene = __apply_post_process(workstring, false);
-  }
-  return workstring;
+      return deriveWithCallbacks(__context, wstring, starting_iter, nb_iter, previouslyinterpreted,
+          [&](core::AxialTree& source) { __apply_pre_process(source, false); },
+          before, after, [&](core::AxialTree& source) {
+              if (__context.hasEndFunction()) __lastcomputedscene = __apply_post_process(source, false);
+          });
 }
 
 core::AxialTree
@@ -694,8 +679,7 @@ Lsystem::__plot( core::AxialTree& workstring, bool checkLastComputedScene){
     core::render::plotScene([&] {
         if (checkLastComputedScene && !is_null_ptr(__lastcomputedscene)) return __lastcomputedscene;
         return __sceneInterpretation(workstring);
-    });
-    __context.postDraw();
+    }, [&] { __context.postDraw(); });
 }
 
 // #include <plantgl/gui/viewer/pglapplication.h>

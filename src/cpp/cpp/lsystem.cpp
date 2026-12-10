@@ -112,6 +112,13 @@ void writeTypedModules(std::ostream& output, const SourceModel& model)
     }
 }
 
+constexpr const char* hookNames[] = {
+    "Start", "End", "StartEach", "EndEach", "PostDraw", "StartInterpretation", "EndInterpretation"
+};
+
+using CompiledHook = int (*)(void*, std::size_t, std::size_t, void (*)(void*, std::size_t) noexcept,
+                             void (*)(void*, bool) noexcept, void (*)(void*) noexcept) noexcept;
+
 void writeSource(std::ostream& output, const SourceModel& model)
 {
     // Only scalar views and opaque handles cross the shared-library boundary.
@@ -805,7 +812,50 @@ using namespace lpy::cpp;
                << "template<class Module> LpyModule " << factory << "_packed(Module module);\n";
     }
     output << "} }\n";
+    output << R"cpp(
+namespace lpy::cpp {
+struct DerivationEvent {
+    std::size_t iteration;
+    std::size_t size;
+    void* context;
+    void (*setGroup)(void*, std::size_t) noexcept;
+    void (*setForward)(void*, bool) noexcept;
+    void (*requestStop)(void*) noexcept;
+
+    void useGroup(std::size_t group) const { setGroup(context, group); }
+    void forward() const { setForward(context, true); }
+    void backward() const { setForward(context, false); }
+    void stop() const { requestStop(context); }
+};
+}
+)cpp";
     for (const auto& block : model.declarations) writeBlock(output, block);
+    output << R"cpp(
+namespace {
+struct NoHook {};
+template<class WithEvent, class WithoutEvent>
+int invokeHook(DerivationEvent* event, WithEvent withEvent, WithoutEvent withoutEvent) {
+    if constexpr (!std::is_same_v<decltype(withEvent(*event)), NoHook>) {
+        if (event) withEvent(*event);
+        return 1;
+    } else if constexpr (!std::is_same_v<decltype(withoutEvent()), NoHook>) {
+        if (event) withoutEvent();
+        return 1;
+    }
+    return 0;
+}
+}
+)cpp";
+    for (const char* name : hookNames) {
+        output << "namespace { template<class... Args> NoHook " << name << "(const Args&...) { return {}; } }\n"
+               << "LPY_EXPORT int lpy_hook_" << name << "(void* context, std::size_t iteration, std::size_t size, "
+               << "void (*group)(void*, std::size_t) noexcept, void (*forward)(void*, bool) noexcept, "
+               << "void (*stop)(void*) noexcept) noexcept {\n"
+               << "    DerivationEvent event{iteration, size, context, group, forward, stop};\n"
+               << "    try { return invokeHook(context ? &event : nullptr, "
+               << "[](auto& value) { return " << name << "(value); }, "
+               << "[]{ return " << name << "(); }); } catch (...) { return -1; }\n}\n";
+    }
     output << "namespace lpy::cpp { namespace {\n";
     writeTypedModules(output, model);
     output << "} }\n";
@@ -933,6 +983,11 @@ public:
     using ExternalFactory = int (*)(void*, Emit, const char*, std::size_t, const ScalarView*, std::size_t) noexcept;
     ExternalFactory moduleFactory(std::size_t index) {
         return resolve<ExternalFactory>(detail::typedModuleSymbol(index) + "_external");
+    }
+
+    CompiledHook hook(const char* name) {
+        const auto function = resolve<CompiledHook>(std::string("lpy_hook_") + name);
+        return function(nullptr, 0, 0, nullptr, nullptr, nullptr) ? function : nullptr;
     }
 
     CompiledAxiom axiom() { return resolve<CompiledAxiom>("lpy_axiom"); }
@@ -1371,7 +1426,32 @@ public:
         }
     }
 
-    void publish() { context.replaceLoadedDeclarations(declarations, aliases, std::move(attributes)); }
+    void publish() {
+        std::array<CompiledHook, std::size(hookNames)> hooks{};
+        bool hasHooks = false;
+        for (std::size_t index = 0; index < hooks.size(); ++index) {
+            hooks[index] = compiled->hook(hookNames[index]);
+            hasHooks |= hooks[index] != nullptr;
+        }
+        context.replaceLoadedDeclarations(declarations, aliases, std::move(attributes));
+        if (hasHooks) {
+            context.hooks_ = [compiled = compiled, hooks, filename = filename]
+                (DerivationHook hook, LsysContext& active, const core::AxialTree& source) {
+                const auto index = static_cast<std::size_t>(hook);
+                if (!hooks[index]) return;
+                const auto status = hooks[index](
+                    &active, active.getIterationNb(), source.size(),
+                    [](void* context, std::size_t group) noexcept { static_cast<LsysContext*>(context)->useGroup(group); },
+                    [](void* context, bool forward) noexcept {
+                        static_cast<LsysContext*>(context)->setDirection(forward ? core::eForward : core::eBackward);
+                    },
+                    [](void* context) noexcept { static_cast<LsysContext*>(context)->stop(); }
+                );
+                if (status < 0)
+                    throw std::runtime_error(filename + ": exception in C++ " + hookNames[index]);
+            };
+        }
+    }
 
 private:
     void rememberClass(const core::ModuleClassPtr& type)
@@ -1460,16 +1540,20 @@ private:
 };
 
 core::AxialTree Lsystem::derive(const core::AxialTree& source, std::size_t iterations) {
-    core::AxialTree result = source;
-    if (result.empty() || empty()) return result;
     core::ContextMaintainer<LsysContext> scope(&context_);
     context_.enableEarlyReturn(false);
-    deriveSteps(context_, result, iterations, context_.return_if_no_matching, false,
-                [this](core::AxialTree&, std::size_t index) {
-                    context_.setIterationNb(index + 1);
-                    return IterationControl{getDirection(), getGroup()};
-                },
-                [this](core::AxialTree&, std::size_t) { return !context_.isEarlyReturnEnabled(); });
+    auto result = deriveWithCallbacks(context_, source, 0, iterations, false,
+        [this](core::AxialTree& input) { context_.runHook(DerivationHook::Start, input); },
+        [this](core::AxialTree& input, std::size_t index) {
+            context_.setIterationNb(index + 1);
+            context_.runHook(DerivationHook::StartEach, input);
+            return IterationControl{getDirection(), getGroup()};
+        },
+        [this](core::AxialTree& output, std::size_t) {
+            context_.runHook(DerivationHook::EndEach, output);
+            return !context_.isEarlyReturnEnabled();
+        },
+        [this](core::AxialTree& output) { context_.runHook(DerivationHook::End, output); });
     context_.enableEarlyReturn(false);
     return result;
 }

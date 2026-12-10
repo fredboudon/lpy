@@ -3,8 +3,11 @@
 
 #include "matching.h"
 #include "../core/lsyscontext.h"
+#include <functional>
 
 namespace lpy::cpp {
+
+enum class DerivationHook { Start, End, StartEach, EndEach, PostDraw, StartInterpretation, EndInterpretation };
 
 class LsysContext : public core::LsysContextWithProduction {
 public:
@@ -26,7 +29,12 @@ public:
 
     void undeclare(const std::string& name) { undeclareModule(name); }
 
+    void runHook(DerivationHook hook, const core::AxialTree& source) {
+        if (hooks_) hooks_(hook, *this, source);
+    }
+
     void clear() {
+        hooks_ = {};
         resetDerivationState();
         clearDeclarations();
         reset_nproduction();
@@ -34,6 +42,8 @@ public:
 
 private:
     friend class Lsystem;
+    using Hooks = std::function<void(DerivationHook, LsysContext&, const core::AxialTree&)>;
+    Hooks hooks_;
 
     using LoadedAliases = std::vector<std::pair<std::string, core::ModuleClassPtr>>;
     using LoadedAttributes = std::vector<std::pair<core::ModuleClassPtr, std::shared_ptr<core::ModuleClassAttributes>>>;

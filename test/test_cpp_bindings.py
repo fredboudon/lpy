@@ -2413,3 +2413,68 @@ MixedB(x):
     for count, name, value in [(1, "MixedB", 3), (2, "MixedC", 7), (3, "MixedA", 14)]:
         result = host.derive(count)
         assert [(module.name, module.args) for module in result] == [(name, [value])]
+
+
+def test_native_model_lifecycle_hooks_use_the_active_context():
+    system = LsystemCpp()
+    system.setCode("""\
+int phase = 0;
+void Start() {
+    if (phase != 0 && phase != 7) throw 1;
+    phase = 1;
+}
+void StartEach(DerivationEvent& event) {
+    if (phase != 1 || event.iteration != 1 || event.size != 1) throw 1;
+    event.useGroup(1);
+    phase = 2;
+}
+void EndEach(DerivationEvent& event) {
+    if (phase != 2 || event.size != 2) throw 1;
+    phase = 3;
+}
+void End() {
+    if (phase != 3) throw 1;
+    phase = 4;
+}
+void StartInterpretation() {
+    if (phase != 4) throw 1;
+    phase = 5;
+}
+void EndInterpretation() {
+    if (phase != 5) throw 1;
+    phase = 6;
+}
+void PostDraw() {
+    if (phase != 6) throw 1;
+    phase = 7;
+}
+Axiom: A
+derivation length: 1
+production:
+A --> f
+group 1:
+A --> FF
+endgroup
+endlsystem
+""")
+    derived = system.derive()
+    assert str(derived) == "FF"
+    sizes = []
+
+    class Plotter:
+        def plot(self, scene):
+            sizes.append(len(scene))
+
+    lpy.registerPlotter(Plotter())
+    try:
+        system.plot(derived)
+        assert sizes == [2]
+        with pytest.raises(RuntimeError, match="StartInterpretation"):
+            system.plot(derived)
+        assert sizes == [2]
+        assert str(system.derive()) == "FF"
+        system.setCode("Axiom: F\nproduction:\nF --> F\n")
+        system.plot(system.derive())
+        assert sizes == [2, 1]
+    finally:
+        lpy.cleanPlotter()

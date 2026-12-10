@@ -9,8 +9,10 @@
 namespace lpy::core {
 
 class LsysContextWithProduction;
+template<class Rule> class Lsystem;
 
 class LPY_API LsysContext {
+    template<class> friend class Lsystem;
 public:
     virtual ~LsysContext() = 0;
 

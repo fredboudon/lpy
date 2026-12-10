@@ -162,6 +162,26 @@ Lsystem::Lsystem()
     core::render::initializeModuleClasses();
 }
 
+namespace {
+struct ModelInterpreter : core::render::TreeInterpreter {
+    ModelInterpreter(PGL::PglTurtle& turtle, LsysContext& context, Error error)
+        : TreeInterpreter(turtle, nativeTurtleAdapter, error), context(context) {}
+
+    core::AxialTree init(const core::AxialTree& source) {
+        begin();
+        context.runHook(DerivationHook::StartInterpretation, source);
+        return {};
+    }
+    core::AxialTree finalize(const core::AxialTree& source) {
+        turtle.setNoId();
+        context.runHook(DerivationHook::EndInterpretation, source);
+        return {};
+    }
+
+    LsysContext& context;
+};
+}
+
 PGL::ScenePtr Lsystem::sceneInterpretation(const core::AxialTree& source) const
 {
     core::ContextMaintainer<LsysContext> scope(&context_);
@@ -170,14 +190,17 @@ PGL::ScenePtr Lsystem::sceneInterpretation(const core::AxialTree& source) const
     auto error = [](const std::string& message) { throw std::invalid_argument(message); };
     const auto rules = selectInterpretationRules(getGroup());
     return core::render::makeScene(turtle, [&](PGL::PglTurtle& target) {
-        core::render::TreeInterpreter interpreter(target, nativeTurtleAdapter, error);
-        if (working.empty() || rules.empty()) interpreter.run(working);
-        else interpretTree(working, &rules, interpreter, interpretationMaxDepth(), false);
+        ModelInterpreter interpreter(target, context_, error);
+        if (working.empty()) interpreter.run(working);
+        else interpretTree(working, rules.empty() ? nullptr : &rules, interpreter, interpretationMaxDepth(), false);
     });
 }
 
 void Lsystem::plot(const core::AxialTree& source) const {
-    core::render::plotScene([&] { return sceneInterpretation(source); });
+    core::render::plotScene([&] { return sceneInterpretation(source); }, [&] {
+        core::ContextMaintainer<LsysContext> scope(&context_);
+        context_.runHook(DerivationHook::PostDraw, source);
+    });
 }
 
 } // namespace lpy::cpp

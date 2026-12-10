@@ -17,9 +17,10 @@ PGL::ScenePtr makeScene(PGL::PglTurtle& turtle, Interpret interpret) {
     return turtle.getScene();
 }
 
-template<class SceneProvider>
-void plotScene(SceneProvider scene) {
+template<class SceneProvider, class PostDraw = void (*)()>
+void plotScene(SceneProvider scene, PostDraw postDraw = +[] {}) {
     plot(scene());
+    postDraw();
 }
 
 typedef std::vector<uint_t> (*GetSelectFunction)();
