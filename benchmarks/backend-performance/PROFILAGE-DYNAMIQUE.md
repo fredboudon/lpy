@@ -96,3 +96,16 @@ Six nouvelles paires comparent le correctif complet à `eb3a966`. Les versions a
 | C++ dynamique | 388,76 | 355,17 | −8,65 % | 6/6 |
 
 Les temps sont les médianes des médianes de processus. [120 mesures individuelles](test-perf-homogeneous-rules.csv)
+
+## Nettoyage de Lsystem
+
+Six paires comparent le parent `b36bdc9` au nettoyage de `Lsystem`, en inversant l’ordre avant/après à chaque paire. Chaque processus vérifie les empreintes des chaînes dérivées et interprétées, puis chronomètre cinq dérivations de 100 itérations après échauffement. Les deux builds et les corps C++ utilisent `-O2`. Les empreintes concordent pour les quatre variantes.
+
+| Modèle | Avant (ms) | Après (ms) | Écart médian par paire | Paires plus lentes |
+| --- | ---: | ---: | ---: | ---: |
+| Python statique | 162,75 | 159,87 | −1,02 % | 3/6 |
+| Python avec capture | 1 743,92 | 1 749,82 | +0,07 % | 4/6 |
+| C++ statique | 77,67 | 77,67 | −0,35 % | 2/6 |
+| C++ dynamique | 371,52 | 366,13 | −1,48 % | 1/6 |
+
+Les temps sont les médianes des médianes de processus. Aucun ralentissement systématique ne ressort sur ces modèles de production. Le chronométrage couvre la dérivation seule. [240 mesures individuelles](test-perf-lsystem-cleanup.csv)

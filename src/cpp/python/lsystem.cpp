@@ -128,14 +128,6 @@ Lsystem& Lsystem::operator=(const Lsystem& other)
     return *this;
 }
 
-Lsystem::RuleGroup& Lsystem::__group(size_t group)
-{ return ensureGroup(group); }
-
-const Lsystem::RuleGroup& Lsystem::__group(size_t group) const
-{
-    return rules_[group];
-}
-
 Lsystem::~Lsystem()
 {
  DecTracker(Lsystem)
@@ -226,12 +218,9 @@ void Lsystem::writeRuleGroups(std::ostream& out, bool code) const
 bool
 Lsystem::isCompiled(){
   ACQUIRE_RESSOURCE
-  for (const auto& group : rules_) {
-      for (auto type : {eProduction, eDecomposition, eInterpretation})
-          for (const auto& rule : group.getGroup(type))
-              if (const auto* local = dynamic_cast<const LsysRule*>(rule.get()); local && !local->isCompiled()) return false;
-  }
-  return true;
+  bool compiled = true;
+  forEachBackendRule([&](const LsysRule& rule) { compiled = compiled && rule.isCompiled(); });
+  return compiled;
   RELEASE_RESSOURCE
 }
 
@@ -239,20 +228,14 @@ void
 Lsystem::compile(){
   ACQUIRE_RESSOURCE
   ContextMaintainer m(&__context);
-  for (const auto& group : rules_) {
-      for (auto type : {eProduction, eDecomposition, eInterpretation})
-          for (auto& rule : group.getGroup(type)) if (auto* local = dynamic_cast<LsysRule*>(rule.get())) local->compile();
-  }
+  forEachBackendRule([](LsysRule& rule) { rule.compile(); });
   RELEASE_RESSOURCE
 }
 
 void
 Lsystem::__importPyFunctions(){
   ContextMaintainer m(&__context);
-  for (const auto& group : rules_) {
-      for (auto type : {eProduction, eDecomposition, eInterpretation})
-          for (auto& rule : group.getGroup(type)) if (auto* local = dynamic_cast<LsysRule*>(rule.get())) local->importPyFunction();
-  }
+  forEachBackendRule([](LsysRule& rule) { rule.importPyFunction(); });
 }
 
 void Lsystem::read(const std::string& filename, const boost::python::dict& parameters)
@@ -283,21 +266,6 @@ std::string Lsystem::getFilename() const
     return extract<std::string>(__context.getObject("__file__"));
 }
 
-LsysRule& Lsystem::__addProductionRule(const std::string& code, size_t group, int lineno, const core::ConsiderFilterPtr filter)
-{
-    return __addRule(code, eProduction, group, lineno, filter);
-}
-
-LsysRule& Lsystem::__addDecompositionRule(const std::string& code, size_t group, int lineno, const core::ConsiderFilterPtr filter)
-{
-    return __addRule(code, eDecomposition, group, lineno, filter);
-}
-
-LsysRule& Lsystem::__addInterpretationRule(const std::string& code, size_t group, int lineno, const core::ConsiderFilterPtr filter)
-{
-    return __addRule(code, eInterpretation, group, lineno, filter);
-}
-
 LsysRule& Lsystem::__addRule(const std::string& source, int type, size_t group, int lineno,
                             const core::ConsiderFilterPtr filter, const core::syntax::RuleNode* node)
 {
@@ -321,29 +289,17 @@ LsysRule Lsystem::prepareRule(const std::string& source, int lineno, std::size_t
 
 void
 Lsystem::addProductionRule( const std::string& code, size_t group, const core::ConsiderFilterPtr filter ){
-  // ACQUIRE_RESSOURCE
-  ContextMaintainer m(&__context);
-  LsysRule& r = __addProductionRule(code,group,-1,filter);
-  r.compile();
-  // RELEASE_RESSOURCE
+    addRule(code, eProduction, group, filter);
 }
 
 void
 Lsystem::addDecompositionRule( const std::string& code, size_t group, const core::ConsiderFilterPtr filter ){
-  // ACQUIRE_RESSOURCE
-  ContextMaintainer m(&__context);
-  LsysRule& r = __addDecompositionRule(code,group,-1,filter);
-  r.compile();
-  // RELEASE_RESSOURCE
+    addRule(code, eDecomposition, group, filter);
 }
 
 void
 Lsystem::addInterpretationRule( const std::string& code, size_t group, const core::ConsiderFilterPtr filter ){
-  // ACQUIRE_RESSOURCE
-  ContextMaintainer m(&__context);
-  LsysRule& r = __addInterpretationRule(code,group,-1,filter);
-  r.compile();
-  // RELEASE_RESSOURCE
+    addRule(code, eInterpretation, group, filter);
 }
 
 void Lsystem::addRule(const LsysRule& rule, int type, size_t group)
@@ -381,14 +337,7 @@ void Lsystem::setAxiom(const core::AxialTree& axiom)
 pgl_hash_map_string<std::string> Lsystem::get_rule_fonction_table() const
 {
   pgl_hash_map_string<std::string> result;
-  for (const auto& group : rules_) {
-      for (auto type : {eProduction, eDecomposition, eInterpretation}) {
-          for (const auto& owned : group.getGroup(type)) {
-              if (const auto* rule = dynamic_cast<const LsysRule*>(owned.get()))
-                  result[rule->functionName()] = rule->name();
-          }
-      }
-  }
+  forEachBackendRule([&](const LsysRule& rule) { result[rule.functionName()] = rule.name(); });
   return result;
 }
 
@@ -438,8 +387,7 @@ void assemble(PythonDerivation::RewriteResult& result, const PythonDerivation::R
 
 core::AxialTree Lsystem::partial_derivation(core::AxialTree& source, size_t begin, size_t length)
 {
-    ContextMaintainer context(&__context);
-    return partialRewrite(source, begin, length, {getDirection(), __context.getGroup()});
+    return partialRewrite(__context, source, begin, length);
 }
 
 Lsystem::RewriteResult Lsystem::parallelProduction(core::AxialTree& source, const RulePtrMap& rules,
@@ -457,32 +405,6 @@ Lsystem::RewriteResult Lsystem::parallelProduction(core::AxialTree& source, cons
     future.waitForFinished();
     return future.result();
 }
-
-core::AxialTree Lsystem::__stepWithMatching(core::AxialTree& source, const RulePtrMap& rules, bool query, core::StringMatching& matching)
-{
-    ContextMaintainer context(&__context);
-    if (source.empty()) return source;
-    if (query) lpy::python::turtle_interpretation(source, __context.turtle);
-    matching.clear();
-    const auto apply = [&](const LsysRule& rule, core::AxialTree& destination, const ArgList& arguments,
-                           core::AxialTree::const_iterator position, core::AxialTree::const_iterator next, eDirection direction) {
-        size_t length = 0;
-        if (!rule.applyTo(destination, arguments, &length, direction)) return false;
-        matching.append(std::distance(position, next), length);
-        return true;
-    };
-    const auto identity = [&](core::AxialTree::const_iterator, const core::AxialTree&) { matching.addIdentity(1); };
-    return rewriteRange(source, rules, 0, source.size(), eForward, true, 1, apply, identity).output;
-}
-
-core::AxialTree Lsystem::__recursiveSteps(core::AxialTree& source, const RulePtrMap& rules, size_t depth, bool& matched)
-{
-    ContextMaintainer context(&__context);
-    auto result = recursiveStep(source, rules, depth);
-    matched = result.matched;
-    return std::move(result.output);
-}
-
 
 struct TurtleInterpreter : core::render::TreeInterpreter {
     TurtleInterpreter(Turtle& turtle, boost::python::object pyturtle, LsysContext& context)

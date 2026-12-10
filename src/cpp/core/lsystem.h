@@ -52,15 +52,14 @@ public:
     std::size_t nbDecompositionRules(std::size_t group) const { return nbRules(eDecomposition, group); }
     std::size_t nbInterpretationRules(std::size_t group) const { return nbRules(eInterpretation, group); }
     void addPolymorphicProductionRule(const LsysRule& rule, std::size_t group = 0) {
-        ensureGroup(group).add(eProduction, rule.clone());
-        ++ruleRevision_;
+        storeRule(rule.clone(), eProduction, group);
     }
 
     const LsysRule& productionRuleBase(std::size_t index, std::size_t group) const {
         return *rules_.at(group).getGroup(eProduction).at(index);
     }
     const Rule& productionRule(std::size_t index, std::size_t group) const {
-        return backendRule(*rules_.at(group).getGroup(eProduction).at(index));
+        return backendRule(productionRuleBase(index, group));
     }
     const Rule& decompositionRule(std::size_t index, std::size_t group) const {
         return backendRule(*rules_.at(group).getGroup(eDecomposition).at(index));
@@ -196,11 +195,26 @@ protected:
         ++ruleRevision_;
     }
 
+    template<class Visitor>
+    void forEachBackendRule(Visitor visit) const {
+        for (const auto& group : rules_) {
+            for (auto type : {eProduction, eDecomposition, eInterpretation}) {
+                for (const auto& owned : group.getGroup(type)) {
+                    if (auto* rule = dynamic_cast<Rule*>(owned.get())) visit(*rule);
+                }
+            }
+        }
+    }
+
+    void storeRule(std::unique_ptr<LsysRule> rule, eRuleType type, std::size_t group) {
+        ensureGroup(group).add(type, std::move(rule));
+        ++ruleRevision_;
+    }
+
     Rule& registerRule(const Rule& rule, eRuleType type, std::size_t group) {
         auto owned = rule.clone();
         Rule& registered = backendRule(*owned);
-        ensureGroup(group).add(type, std::move(owned));
-        ++ruleRevision_;
+        storeRule(std::move(owned), type, group);
         return registered;
     }
 
@@ -228,40 +242,32 @@ protected:
 
     static RewriteResult recursiveStep(const String& source, const RuleMap& rules, std::size_t depth) {
         RewriteResult result;
-        const auto end = source.end();
-        for (auto current = source.begin(); current != end;) {
-            if (current->isCut()) {
-                current = endBracket(current, end, false);
-                continue;
-            }
-            String production;
-            auto next = current;
-            if (rewriteAt(source, rules, production, current, next, nullptr, eForward,
-                          [&](Iterator candidate) { return candidate > current && candidate <= end; }, ApplyRule{})) {
-                if (depth > 1) production = recursiveStep(production, rules, depth - 1).output;
-                result.output.append(production);
-                current = next;
-                result.matched = true;
-            } else {
-                result.output.append(*current);
-                ++current;
-            }
-        }
+        struct CollectModules {
+            void interpret(const core::ParamModule&) const {}
+            void parameters(Arguments&) const {}
+            void incId(std::size_t) const {}
+            bool earlyReturn() const { return false; }
+        } collect;
+        result.matched = traverseRecursively(source, rules, depth, collect, &result.output, false);
         return result;
     }
 
+    String rewriteRecursively(const String& source, const RuleMap& rules, std::size_t depth) const {
+        return rules.empty() ? source : recursiveStep(source, rules, depth).output;
+    }
+
     String decomposeString(const String& source, std::size_t group) const {
-        const auto rules = selectRules(eDecomposition, group, eForward);
-        return rules.empty() ? source : recursiveStep(source, rules, decompositionDepth_).output;
+        return rewriteRecursively(source, selectRules(eDecomposition, group, eForward), decompositionDepth_);
     }
 
     void setDecomposedAxiom(const String& axiom, std::size_t group) {
         axiom_ = decomposeString(axiom, group);
     }
 
-    template<class Interpreter>
-    static void traverseInterpretation(String& source, const RuleMap& rules, std::size_t depth,
+    template<class Source, class Interpreter>
+    static bool traverseRecursively(Source& source, const RuleMap& rules, std::size_t depth,
                                        Interpreter& interpreter, String* output, bool withId = true) {
+        bool matched = false;
         auto current = source.begin();
         const auto end = static_cast<const String&>(source).end();
         for (; current != end && !interpreter.earlyReturn();) {
@@ -281,7 +287,8 @@ protected:
             const Iterator position = current;
             if (rewriteAt(source, rules, production, position, next, nullptr, eForward,
                           [&](Iterator candidate) { return candidate > position && candidate <= end; }, apply)) {
-                if (depth > 1) traverseInterpretation(production, rules, depth - 1, interpreter, output, false);
+                matched = true;
+                if (depth > 1) traverseRecursively(production, rules, depth - 1, interpreter, output, false);
                 else {
                     for (auto& module : production) interpreter.interpret(module);
                     if (output) output->append(production);
@@ -296,6 +303,7 @@ protected:
                 ++current;
             }
         }
+        return matched;
     }
 
     template<class Interpreter>
@@ -308,7 +316,7 @@ protected:
         if (collect) output.append(initial);
         interpreter.start();
         if (rules) {
-            traverseInterpretation(source, *rules, depth, interpreter, collect ? &output : nullptr);
+            traverseRecursively(source, *rules, depth, interpreter, collect ? &output : nullptr);
         } else {
             interpreter.commands(source);
             if (collect) output.append(source);
@@ -354,8 +362,10 @@ protected:
         return result;
     }
 
-    String partialRewrite(const String& source, std::size_t offset, std::size_t length,
-                          IterationControl state) const {
+    template<class Context>
+    String partialRewrite(Context& context, const String& source, std::size_t offset, std::size_t length) const {
+        ContextMaintainer<Context> scope(&context);
+        const IterationControl state{context.getDirection(), context.getGroup()};
         const auto production = selectRules(eProduction, state.group, state.direction);
         auto result = rewriteRange(source, production, offset, length, state.direction, false, 1);
         return decomposeString(result.output, state.group);

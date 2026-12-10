@@ -34,7 +34,6 @@
 #include "lsysrule.h"
 #include "../core/lsystem.h"
 #include "lsyscontext.h"
-#include "../core/stringmatching.h"
 #include <QtCore/QMutex>
 
 namespace lpy::python {
@@ -220,9 +219,6 @@ protected:
 
   LsysRule& __addRule(const std::string& source, int type, size_t group, int lineno = -1,
                        const core::ConsiderFilterPtr filter = {}, const core::syntax::RuleNode* node = nullptr);
-  LsysRule& __addProductionRule( const std::string& rule, size_t group,  int lineno = -1, const core::ConsiderFilterPtr filter = core::ConsiderFilterPtr() );
-  LsysRule& __addDecompositionRule( const std::string& rule, size_t group,  int lineno = -1, const core::ConsiderFilterPtr filter = core::ConsiderFilterPtr() );
-  LsysRule& __addInterpretationRule( const std::string& rule, size_t group,  int lineno = -1, const core::ConsiderFilterPtr filter = core::ConsiderFilterPtr() );
 
  void __clear();
  void __importPyFunctions();
@@ -239,14 +235,6 @@ protected:
                       bool previouslyinterpreted = false);
 
  core::AxialTree __decompose( const core::AxialTree& workstring );
-
- core::AxialTree __stepWithMatching(core::AxialTree& workingstring,
-				              const RulePtrMap& ruleset,
-				              bool query,
-                              core::StringMatching& matching);
- core::AxialTree __recursiveSteps(core::AxialTree& workingstring,
-				            const RulePtrMap& ruleset,
-                            size_t maxdepth, bool& matching);
 
  void __recursiveStepInterpretation(core::AxialTree& workingstring,
 				                const RulePtrMap& ruleset,
@@ -265,8 +253,6 @@ protected:
   LocalContext __context;
   PGL(ScenePtr) __lastcomputedscene;
 
-  RuleGroup& __group(size_t group) ;
-  const RuleGroup& __group(size_t group) const;
 
   void prepareProductionQueries(core::AxialTree& source) override;
   bool parallelProductionEnabled() const override { return __context.multicoreProcessing(); }

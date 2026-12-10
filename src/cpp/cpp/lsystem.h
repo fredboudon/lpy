@@ -57,23 +57,11 @@ public:
         return decomposeString(source, getGroup());
     }
     core::AxialTree partial_derivation(const core::AxialTree& source, std::size_t offset, std::size_t length) const {
-        core::ContextMaintainer<LsysContext> scope(&context_);
-        return partialRewrite(source, offset, length, {getDirection(), getGroup()});
+        return partialRewrite(context_, source, offset, length);
     }
     core::AxialTree interpret(const core::AxialTree& source) const {
         core::ContextMaintainer<LsysContext> scope(&context_);
-        const auto rules = selectInterpretationRules(getGroup());
-        if (rules.empty()) return source;
-        core::AxialTree working = source;
-        core::AxialTree output;
-        struct Interpreter {
-            void interpret(core::ParamModule&) const {}
-            void parameters(MatchArguments&) const {}
-            void incId(std::size_t) const {}
-            bool earlyReturn() const { return false; }
-        } interpreter;
-        traverseInterpretation(working, rules, interpretationMaxDepth(), interpreter, &output, false);
-        return output;
+        return rewriteRecursively(source, selectInterpretationRules(getGroup()), interpretationMaxDepth());
     }
     LPY_API void plot(const core::AxialTree& source) const;
     LPY_API PGL::ScenePtr sceneInterpretation(const core::AxialTree& source) const;
