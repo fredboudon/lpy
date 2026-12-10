@@ -51,20 +51,7 @@ public:
 
     core::AxialTree derive() { return derive(getAxiom(), derivationLength()); }
     core::AxialTree derive(std::size_t iterations) { return derive(getAxiom(), iterations); }
-    core::AxialTree derive(const core::AxialTree& source, std::size_t iterations) {
-        core::AxialTree result = source;
-        if (result.empty() || empty()) return result;
-        core::ContextMaintainer<LsysContext> scope(&context_);
-        context_.enableEarlyReturn(false);
-        deriveSteps(context_, result, iterations, context_.return_if_no_matching, false,
-                    [this](core::AxialTree&, std::size_t index) {
-                        context_.setIterationNb(index + 1);
-                        return IterationControl{getDirection(), getGroup()};
-                    },
-                    [this](core::AxialTree&, std::size_t) { return !context_.isEarlyReturnEnabled(); });
-        context_.enableEarlyReturn(false);
-        return result;
-    }
+    LPY_API core::AxialTree derive(const core::AxialTree& source, std::size_t iterations);
 
     core::AxialTree decompose(const core::AxialTree& source) const {
         core::ContextMaintainer<LsysContext> scope(&context_);

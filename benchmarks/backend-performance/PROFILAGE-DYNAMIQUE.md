@@ -34,3 +34,11 @@ python benchmarks/backend-performance/run.py \
 Les lignes `python-dynamic` et `cpp-O2-before` du CSV désignent respectivement cette copie et le build de `436eb0e` avec le code généré en `-O2`. Les empreintes des modules et des arguments concordent après dérivation et interprétation pour toutes les variantes de chaque charge. La scène du modèle ramifié conserve aussi les mêmes boîtes englobantes pour ses 511 formes.
 
 Les durées de chargement, de dérivation, d’interprétation et de construction de scène figurent dans les [mesures détaillées](comparatif-dynamique.csv).
+
+## Factorisation de stepProduction et appel depuis Python
+
+Les builds Release de `8d735d4` et `895b266` utilisent Apple Clang et `-O2`, y compris pour les corps de règles générés. Chaque processus charge son modèle, effectue une dérivation de chauffe puis chronomètre cinq dérivations de 100 itérations. Les empreintes des chaînes dérivées et interprétées concordent pour les 21 000 modules.
+
+Sur huit paires alternant l’ordre des versions, les écarts médians par paire sont de +0,13 % en Python statique, +2,58 % en C++ dynamique, −0,80 % en C++ statique et −0,66 % en Python avec capture. Le C++ dynamique ralentit dans les huit paires. Les profils CPU montrent que la boucle de réécriture C++ appelée depuis Python passe de `liblpy` à une instanciation dans `__lpy_kernel__`.
+
+La version appelée `candidate` dans le CSV déplace la définition de `cpp::Lsystem::derive` dans `lsystem.cpp`. Les six permutations des trois versions mesurent respectivement 385,6 ms pour le parent, 388,5 ms pour `895b266` et 369,8 ms après correction en C++ dynamique (médianes des médianes de processus). Le correctif gagne dans les six séries. Sur quatre paires supplémentaires face à `895b266`, les écarts médians sont de −0,49 % en Python statique, −1,04 % en C++ statique et +1,21 % en Python avec capture. [530 mesures individuelles](test-perf-step-production.csv)
