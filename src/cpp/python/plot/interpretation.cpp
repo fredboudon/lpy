@@ -108,13 +108,13 @@ std::string helpTurtle() {
 
 /*---------------------------------------------------------------------------*/
 
-void turtle_interpretation(AxialTree& tree, Turtle& turtle){
+void turtle_interpretation(core::AxialTree& tree, Turtle& turtle){
   turtle.start();
   turtle.setId(0);
   turtle_do_interpretation(tree, turtle);
 }
 
-void turtle_do_interpretation(AxialTree& tree, Turtle& turtle){
+void turtle_do_interpretation(core::AxialTree& tree, Turtle& turtle){
   turtle_partial_interpretation(tree,turtle);
   
   turtle.stop();
@@ -124,15 +124,15 @@ void turtle_do_interpretation(AxialTree& tree, Turtle& turtle){
   }
 }
 
-void turtle_partial_interpretation(AxialTree& tree, Turtle& turtle){
+void turtle_partial_interpretation(core::AxialTree& tree, Turtle& turtle){
   core::render::interpretCommands(tree, turtle, [&](core::ParamModule& module) { interpretTreeModule(module, turtle); });
 }
 
-void turtle_interpretation(AxialTree& tree, Turtle& turtle, const core::StringMatching& matching){
+void turtle_interpretation(core::AxialTree& tree, Turtle& turtle, const core::StringMatching& matching){
   turtle.start();
   core::StringMatching::const_iterator _iditer = matching.begin();
   turtle.setId(*_iditer);
-  for(AxialTree::iterator _it = tree.begin();_it != tree.end(); ++_it,++_iditer){
+  for(core::AxialTree::iterator _it = tree.begin();_it != tree.end(); ++_it,++_iditer){
         interpretTreeModule(*_it, turtle);
         if(turtle.getId() != Shape::NOID)turtle.setId(*_iditer);
   }

@@ -2,9 +2,10 @@
 #include "export_cpp.h"
 #include "conversions.h"
 #include "cpp/matching.h"
+#include "axialtree.h"
 #include <boost/python/stl_iterator.hpp>
 
-#include "python/axialtree.h"
+#include "python/module.h"
 #include "../export_lstring.h"
 
 namespace lpy::cpp::wrapper {
@@ -13,13 +14,12 @@ namespace lpy::cpp::wrapper {
 using namespace lpy::cpp::wrapper;
 
 namespace {
-using NativeAxialTree = LPY(cpp::AxialTree);
 using LPY(cpp::PatternArgument);
 using LPY(cpp::PatternVariable);
 using NativePatternString = PatternArgument::Subpattern;
 
 template<class Sequence>
-using SequenceModule = std::conditional_t<std::is_same_v<Sequence, NativeAxialTree>, ParamModule, typename Sequence::value_type>;
+using SequenceModule = std::conditional_t<std::is_same_v<Sequence, AxialTreeCpp>, ParamModule, typename Sequence::value_type>;
 
 template<class Sequence>
 Sequence* make_sequence(const bp::object& modules)
@@ -86,11 +86,12 @@ void export_cpp_patterns()
         .def("setUnnamed", &PatternArgument::setUnnamed)
         .def(bp::self == bp::self);
 
-    bp::class_<NativeAxialTree>("AxialTreeCpp")
-        .def(SequenceConstructors<NativeAxialTree>())
-        .def(lpy::python::wrapper::lstring_func<NativeAxialTree, false, ParamModule>())
-        .def("toAxialTree", +[](const NativeAxialTree& source) {
-            lpy::python::AxialTree tree;
+    bp::class_<AxialTreeCpp>("AxialTreeCpp")
+        .def(SequenceConstructors<AxialTreeCpp>())
+        .def(lpy::python::wrapper::lstring_func<AxialTreeCpp, false, ParamModule>())
+        .def(lpy::python::wrapper::TreeSearchBindings<AxialTreeCpp, ParamModule, PatternModule>())
+        .def("toAxialTree", +[](const AxialTreeCpp& source) {
+            core::AxialTree tree;
             tree.reserve(source.size());
             for (const auto& module : source) {
                 lpy::python::ParamModule converted(module.getClass(), bp::tuple());
@@ -98,7 +99,7 @@ void export_cpp_patterns()
                 tree.append(converted);
             }
             return tree;
-        }, "Convert the modules to a Python NativeAxialTree while keeping their shared module classes.");
+        }, "Convert the modules to an AxialTreePython while keeping their shared module classes.");
     bp::class_<NativePatternString>("PatternStringCpp")
         .def(SequenceConstructors<NativePatternString>())
         .def(lpy::python::wrapper::lstring_func<NativePatternString, false>())

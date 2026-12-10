@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #pragma once
 
-#include "moduleclass.h"
+#include "axialtree.h"
 #include "global.h"
 #include <atomic>
 #include <optional>
@@ -114,17 +114,16 @@ private:
     bool entered_;
 };
 
-template<class String>
 class ProductionBuffer {
 public:
-    void append(const String& production) { pending_.append(production); }
+    void append(const AxialTree& production) { pending_.append(production); }
     void reset() { if (!pending_.empty()) pending_.clear(); }
-    const String& get() const { return pending_; }
-    void set(const String& production) { pending_ = production; }
+    const AxialTree& get() const { return pending_; }
+    void set(const AxialTree& production) { pending_ = production; }
 
-    std::optional<String> finish(std::optional<String> production) {
+    std::optional<AxialTree> finish(std::optional<AxialTree> production) {
         if (pending_.empty()) return production;
-        String result;
+        AxialTree result;
         using std::swap;
         swap(result, pending_);
         if (production) result.append(*production);
@@ -132,31 +131,30 @@ public:
     }
 
 private:
-    String pending_;
+    AxialTree pending_;
 };
 
 // Shared production operations with storage selected by the backend.
-template<class String>
 class LsysContextWithProduction : public LsysContext {
 public:
-    void nproduce(const String& production) { productionBuffer(true)->append(production); }
+    void nproduce(const AxialTree& production) { productionBuffer(true)->append(production); }
     void reset_nproduction() { if (auto* buffer = productionBuffer(false)) buffer->reset(); }
-    String get_nproduction() const {
+    AxialTree get_nproduction() const {
         const auto* buffer = productionBuffer(false);
-        return buffer ? buffer->get() : String{};
+        return buffer ? buffer->get() : AxialTree{};
     }
-    void set_nproduction(const String& production) { productionBuffer(true)->set(production); }
+    void set_nproduction(const AxialTree& production) { productionBuffer(true)->set(production); }
     bool hasPendingProduction() const {
         const auto* buffer = productionBuffer(false);
         return buffer && !buffer->get().empty();
     }
-    std::optional<String> finishProduction(std::optional<String> production) {
+    std::optional<AxialTree> finishProduction(std::optional<AxialTree> production) {
         auto* buffer = productionBuffer(false);
         return buffer ? buffer->finish(std::move(production)) : std::move(production);
     }
 
 protected:
-    using PendingProduction = ProductionBuffer<String>;
+    using PendingProduction = ProductionBuffer;
 
     virtual PendingProduction* productionBuffer(bool create) const = 0;
 };

@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
-#include "cpp/axialtree.h"
+#include "core/axialtree.h"
 #include "cpp/patternmodule.h"
 
 #include <cassert>
@@ -17,8 +17,6 @@ int main()
     static_assert(std::is_base_of_v<LPY(core::ParamModule), ParamModule>);
 
     using Tree = LPY(core::AxialTree);
-    using NativeTree = LPY(cpp::AxialTree);
-    static_assert(std::is_base_of_v<Tree, NativeTree>);
     static_assert(std::is_same_v<Tree::value_type, LPY(core::ParamModule)>);
     static_assert(!std::is_base_of_v<Tree, LPY(cpp::PatternString)>);
 

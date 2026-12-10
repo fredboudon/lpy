@@ -167,7 +167,7 @@ Lsystem::str() const {
   ACQUIRE_RESSOURCE
   std::stringstream s;
   // s << "Lsystem:\n";
-  s << "Axiom: " << axiom_.str() << '\n';
+  s << "Axiom: " << axialTreeString(axiom_) << '\n';
 
   const auto modules = __context.declaredModules();
   if (!modules.empty()) {
@@ -221,7 +221,7 @@ Lsystem::code()  {
   ACQUIRE_RESSOURCE
   std::stringstream s;
   s << "Lsystem:\n";
-  s << "Axiom: " << axiom_.str() << '\n';
+  s << "Axiom: " << axialTreeString(axiom_) << '\n';
   s << "derivation length: " << derivationLength_ << '\n';
   s << "production:\n";
   size_t gid = 0;
@@ -423,7 +423,7 @@ void Lsystem::addSubLsystem(const Lsystem& subsystem)
     appendRules(subsystem);
 }
 
-void Lsystem::setAxiom(const AxialTree& axiom)
+void Lsystem::setAxiom(const core::AxialTree& axiom)
 {
     ACQUIRE_RESSOURCE
     Base::setAxiom(axiom);
@@ -447,7 +447,7 @@ pgl_hash_map_string<std::string> Lsystem::get_rule_fonction_table() const
 RulePtrMap Lsystem::__getRules(eRuleType type, size_t group, eDirection direction, bool* hasQuery)
 { return selectRules(type, group, direction, hasQuery); }
 
-AxialTree Lsystem::stepProduction(AxialTree& source, const RulePtrMap& rules, bool query, bool& matched,
+core::AxialTree Lsystem::stepProduction(core::AxialTree& source, const RulePtrMap& rules, bool query, bool& matched,
                                   eDirection direction)
 {
     if (auto debugger = getDebugger()) {
@@ -457,15 +457,15 @@ AxialTree Lsystem::stepProduction(AxialTree& source, const RulePtrMap& rules, bo
     return __step(source, rules, query, matched, direction);
 }
 
-AxialTree Lsystem::__debugStep(AxialTree& source, const RulePtrMap& rules, bool query, bool& matched,
+core::AxialTree Lsystem::__debugStep(core::AxialTree& source, const RulePtrMap& rules, bool query, bool& matched,
                               eDirection direction, Debugger& debugger)
 {
     ContextMaintainer context(&__context);
     matched = false;
     if (source.empty()) return source;
     if (query) __turtle_interpretation(source, __context.envturtle);
-    const auto execute = [&](const LsysRule& rule, AxialTree& destination, const ArgList& arguments,
-                             AxialTree::const_iterator first, AxialTree::const_iterator last,
+    const auto execute = [&](const LsysRule& rule, core::AxialTree& destination, const ArgList& arguments,
+                             core::AxialTree::const_iterator first, core::AxialTree::const_iterator last,
                              size_t* length, eDirection dir) {
         try {
             return rule.applyTo(destination, arguments, length, dir) ? RuleAttempt::Applied : RuleAttempt::Declined;
@@ -480,7 +480,7 @@ AxialTree Lsystem::__debugStep(AxialTree& source, const RulePtrMap& rules, bool 
     return std::move(result.output);
 }
 
-AxialTree Lsystem::__step(AxialTree& source, const RulePtrMap& rules, bool query, bool& matched, eDirection direction)
+core::AxialTree Lsystem::__step(core::AxialTree& source, const RulePtrMap& rules, bool query, bool& matched, eDirection direction)
 {
     if (__context.multicoreProcessing()) return __parallelStep(source, rules, query, matched, direction);
     ContextMaintainer context(&__context);
@@ -493,7 +493,7 @@ AxialTree Lsystem::__step(AxialTree& source, const RulePtrMap& rules, bool query
 namespace {
 using PythonDerivation = LPY(core::Lsystem)<LsysRule>;
 
-PythonDerivation::RewriteResult partialStep(size_t begin, size_t length, const AxialTree& source,
+PythonDerivation::RewriteResult partialStep(size_t begin, size_t length, const core::AxialTree& source,
                                             const RulePtrMap& rules, eDirection direction)
 {
     return PythonDerivation::rewriteRange(source, rules, begin, length, direction, false, 1);
@@ -506,13 +506,13 @@ void assemble(PythonDerivation::RewriteResult& result, const PythonDerivation::R
 }
 } // namespace
 
-AxialTree Lsystem::partial_derivation(AxialTree& source, size_t begin, size_t length)
+core::AxialTree Lsystem::partial_derivation(core::AxialTree& source, size_t begin, size_t length)
 {
     ContextMaintainer context(&__context);
     return partialRewrite(source, begin, length, {getDirection(), __context.getGroup()});
 }
 
-AxialTree Lsystem::__parallelStep(AxialTree& source, const RulePtrMap& rules, bool query,
+core::AxialTree Lsystem::__parallelStep(core::AxialTree& source, const RulePtrMap& rules, bool query,
                                   bool& matched, eDirection direction)
 {
     ContextMaintainer context(&__context);
@@ -533,24 +533,24 @@ AxialTree Lsystem::__parallelStep(AxialTree& source, const RulePtrMap& rules, bo
     return std::move(result.output);
 }
 
-AxialTree Lsystem::__stepWithMatching(AxialTree& source, const RulePtrMap& rules, bool query, core::StringMatching& matching)
+core::AxialTree Lsystem::__stepWithMatching(core::AxialTree& source, const RulePtrMap& rules, bool query, core::StringMatching& matching)
 {
     ContextMaintainer context(&__context);
     if (source.empty()) return source;
     if (query) lpy::python::turtle_interpretation(source, __context.turtle);
     matching.clear();
-    const auto apply = [&](const LsysRule& rule, AxialTree& destination, const ArgList& arguments,
-                           AxialTree::const_iterator position, AxialTree::const_iterator next, eDirection direction) {
+    const auto apply = [&](const LsysRule& rule, core::AxialTree& destination, const ArgList& arguments,
+                           core::AxialTree::const_iterator position, core::AxialTree::const_iterator next, eDirection direction) {
         size_t length = 0;
         if (!rule.applyTo(destination, arguments, &length, direction)) return false;
         matching.append(std::distance(position, next), length);
         return true;
     };
-    const auto identity = [&](AxialTree::const_iterator, const AxialTree&) { matching.addIdentity(1); };
+    const auto identity = [&](core::AxialTree::const_iterator, const core::AxialTree&) { matching.addIdentity(1); };
     return rewriteRange(source, rules, 0, source.size(), eForward, true, 1, apply, identity).output;
 }
 
-AxialTree Lsystem::__recursiveSteps(AxialTree& source, const RulePtrMap& rules, size_t depth, bool& matched)
+core::AxialTree Lsystem::__recursiveSteps(core::AxialTree& source, const RulePtrMap& rules, size_t depth, bool& matched)
 {
     ContextMaintainer context(&__context);
     auto result = recursiveStep(source, rules, depth);
@@ -560,10 +560,10 @@ AxialTree Lsystem::__recursiveSteps(AxialTree& source, const RulePtrMap& rules, 
 
 
 template<class Interpreter>
-AxialTree Lsystem::__interpretWithRules(AxialTree& source, const RulePtrMap& rules, Interpreter& interpreter,
+core::AxialTree Lsystem::__interpretWithRules(core::AxialTree& source, const RulePtrMap& rules, Interpreter& interpreter,
                                        size_t depth, bool collect)
 {
-    AxialTree output;
+    core::AxialTree output;
     if (source.empty()) return output;
     auto initial = interpreter.init(source);
     for (auto& module : initial) interpreter.interpret(module);
@@ -585,14 +585,14 @@ struct TurtleInterpreter {
 
 		static inline bool earlyReturn() { return false; }
 
-        inline AxialTree init(const AxialTree& workingstring)
+        inline core::AxialTree init(const core::AxialTree& workingstring)
         {
           turtle.start();
           turtle.setNoId();
           return context.startInterpretation(pyturtle, workingstring);
         }
 
-        inline AxialTree finalize(const AxialTree& workingstring)
+        inline core::AxialTree finalize(const core::AxialTree& workingstring)
         {
           turtle.setNoId();
           return context.endInterpretation(pyturtle, workingstring);
@@ -633,10 +633,10 @@ struct TurtleStepInterpreter {
 
 		inline bool earlyReturn() { return context.isEarlyReturnEnabled(); }
 
-        inline AxialTree init(const AxialTree& workingstring)
+        inline core::AxialTree init(const core::AxialTree& workingstring)
         { turtle.start(); turtle.setNoId(); return context.startInterpretation(pyturtle, workingstring); }
 
-        inline AxialTree finalize(const AxialTree& workingstring)
+        inline core::AxialTree finalize(const core::AxialTree& workingstring)
         { turtle.setNoId(); return context.endInterpretation(pyturtle, workingstring); }
 
 		inline void start()
@@ -679,7 +679,7 @@ struct TurtleStepInterpreter {
         }
 	};
 void
-Lsystem::__recursiveStepInterpretation(AxialTree& workingstring,
+Lsystem::__recursiveStepInterpretation(core::AxialTree& workingstring,
 				                const RulePtrMap& ruleset,
                                 PglTurtle& t,
                                 boost::python::object& pyturtle,
@@ -693,8 +693,8 @@ Lsystem::__recursiveStepInterpretation(AxialTree& workingstring,
 }
 
 
-AxialTree
-Lsystem::derive(  const AxialTree& wstring,
+core::AxialTree
+Lsystem::derive(  const core::AxialTree& wstring,
                   size_t starting_iter ,
                   size_t nb_iter ,
                   bool previouslyinterpreted ){
@@ -702,7 +702,7 @@ Lsystem::derive(  const AxialTree& wstring,
   enableEarlyReturn(false);
   if ( (rules_.empty() || wstring.empty()) && __context.return_if_no_matching )return wstring;
   ContextMaintainer c(&__context);
-  AxialTree res = __derive(starting_iter,nb_iter,wstring,previouslyinterpreted);
+  core::AxialTree res = __derive(starting_iter,nb_iter,wstring,previouslyinterpreted);
   enableEarlyReturn(false);
   return res;
   RELEASE_RESSOURCE
@@ -711,13 +711,13 @@ Lsystem::derive(  const AxialTree& wstring,
 
 
 
-AxialTree
+core::AxialTree
 Lsystem::__derive( size_t starting_iter ,
                     size_t nb_iter ,
-                    const AxialTree& wstring,
+                    const core::AxialTree& wstring,
                     bool previouslyinterpreted){
   __context.frameDisplay(true);
-  AxialTree workstring = wstring;
+  core::AxialTree workstring = wstring;
   if(starting_iter == 0) {
 	__context.setIterationNb(1);
     __apply_pre_process(workstring,false);
@@ -731,7 +731,7 @@ Lsystem::__derive( size_t starting_iter ,
   }
   if (!workstring.empty() && nb_iter > 0 && (!empty() || !__context.return_if_no_matching)) {
       if (isEarlyReturnEnabled()) return workstring;
-      const auto before = [&](AxialTree& source, size_t index) {
+      const auto before = [&](core::AxialTree& source, size_t index) {
           if (__context.isSelectionAlwaysRequired() || __context.isSelectionRequested()) {
               std::vector<uint_t> selected;
               if (__context.isSelectionRequested()) {
@@ -755,7 +755,7 @@ Lsystem::__derive( size_t starting_iter ,
           __currentGroup = group;
           return IterationControl{direction, group};
       };
-      const auto after = [&](AxialTree& source, size_t index) {
+      const auto after = [&](core::AxialTree& source, size_t index) {
           if (__context.hasEndEachFunction()) __lastcomputedscene = __apply_post_process(source);
           if (isEarlyReturnEnabled()) return false;
           if (index + 1 < nb_iter && __context.isSelectionRequested()) __plot(source, true);
@@ -769,28 +769,28 @@ Lsystem::__derive( size_t starting_iter ,
   return workstring;
 }
 
-AxialTree
-Lsystem::decompose( const AxialTree& workstring  )
+core::AxialTree
+Lsystem::decompose( const core::AxialTree& workstring  )
 {
   ACQUIRE_RESSOURCE
   enableEarlyReturn(false);
   ContextMaintainer c(&__context);
-  AxialTree res = __decompose(workstring);
+  core::AxialTree res = __decompose(workstring);
   enableEarlyReturn(false);
   return res;
   RELEASE_RESSOURCE
 
 }
 
-AxialTree
-Lsystem::__decompose( const AxialTree& wstring){
+core::AxialTree
+Lsystem::__decompose( const core::AxialTree& wstring){
     const auto group = __context.getGroup();
     if (!wstring.empty() && !empty() && group > nbGroups()) LsysWarning("Group not valid.");
     return decomposeString(wstring, group);
 }
 
 void
-Lsystem::__apply_pre_process(AxialTree& workstring, bool starteach)
+Lsystem::__apply_pre_process(core::AxialTree& workstring, bool starteach)
 {
 	// Call endeach function
 	object result;
@@ -805,11 +805,11 @@ Lsystem::__apply_pre_process(AxialTree& workstring, bool starteach)
 	}
 	// Check result of starteach function
     if (result != object())
-	    workstring = extract<AxialTree>(result)();
+	    workstring = extract<core::AxialTree>(result)();
 }
 
 ScenePtr
-Lsystem::__apply_post_process(AxialTree& workstring, bool endeach)
+Lsystem::__apply_post_process(core::AxialTree& workstring, bool endeach)
 {
 	// Call endeach function
 	object result;
@@ -834,7 +834,7 @@ Lsystem::__apply_post_process(AxialTree& workstring, bool endeach)
 	// Check result of endeach function
 	if(PyTuple_Check(result.ptr()) && len(result) >= 2){
 		if (result[0] != object()) {
-            workstring = extract<AxialTree>(result[0])();
+            workstring = extract<core::AxialTree>(result[0])();
         }
 		if (result[1] == object()) rep = ScenePtr();
 		else rep = extract<ScenePtr>(result[1])();
@@ -843,7 +843,7 @@ Lsystem::__apply_post_process(AxialTree& workstring, bool endeach)
 		extract<ScenePtr> scextract(result);
 		if(scextract.check())rep = scextract();
 		else {
-			workstring = extract<AxialTree>(result)();
+			workstring = extract<core::AxialTree>(result)();
 			rep = ScenePtr();
 		}
 	}
@@ -852,21 +852,21 @@ Lsystem::__apply_post_process(AxialTree& workstring, bool endeach)
 
 
 void
-Lsystem::plot( AxialTree& workstring, bool checkLastComputedScene ){
+Lsystem::plot( core::AxialTree& workstring, bool checkLastComputedScene ){
     ACQUIRE_RESSOURCE
     __plot(workstring,checkLastComputedScene);
     RELEASE_RESSOURCE
 }
 
 void
-Lsystem::turtle_interpretation( AxialTree& workstring, PGL::Turtle& t )
+Lsystem::turtle_interpretation( core::AxialTree& workstring, PGL::Turtle& t )
 {
   ACQUIRE_RESSOURCE
   __turtle_interpretation(workstring,t);
   RELEASE_RESSOURCE
 }
 
-ScenePtr Lsystem::sceneInterpretation( AxialTree& workstring )
+ScenePtr Lsystem::sceneInterpretation( core::AxialTree& workstring )
 {
   ACQUIRE_RESSOURCE
   __turtle_interpretation(workstring,__context.turtle,__context.pyturtle());
@@ -874,7 +874,7 @@ ScenePtr Lsystem::sceneInterpretation( AxialTree& workstring )
   RELEASE_RESSOURCE
 }
 
-void Lsystem::stepInterpretation(AxialTree& wstring)
+void Lsystem::stepInterpretation(core::AxialTree& wstring)
 {
   ACQUIRE_RESSOURCE
   if ( wstring.empty() )return;
@@ -885,20 +885,20 @@ void Lsystem::stepInterpretation(AxialTree& wstring)
 }
 
 
-AxialTree
-Lsystem::interpret(AxialTree& wstring){
+core::AxialTree
+Lsystem::interpret(core::AxialTree& wstring){
   ACQUIRE_RESSOURCE
   return __homomorphism(wstring);
   RELEASE_RESSOURCE
 }
 
-AxialTree Lsystem::__homomorphism(AxialTree& source)
+core::AxialTree Lsystem::__homomorphism(core::AxialTree& source)
 { return __interpretWithTurtle(source, __context.turtle, __context.pyturtle(), true); }
 
-void Lsystem::__turtle_interpretation(AxialTree& source, PGL::Turtle& turtle, boost::python::object pyturtle)
+void Lsystem::__turtle_interpretation(core::AxialTree& source, PGL::Turtle& turtle, boost::python::object pyturtle)
 { __interpretWithTurtle(source, turtle, std::move(pyturtle), false); }
 
-AxialTree Lsystem::__interpretWithTurtle(AxialTree& source, PGL::Turtle& turtle, boost::python::object pyturtle,
+core::AxialTree Lsystem::__interpretWithTurtle(core::AxialTree& source, PGL::Turtle& turtle, boost::python::object pyturtle,
                                        bool collect)
 {
     if (source.empty()) return {};
@@ -924,11 +924,11 @@ AxialTree Lsystem::__interpretWithTurtle(AxialTree& source, PGL::Turtle& turtle,
         initial += final;
     }
     for (auto& module : final) interpretTreeModule(module, turtle);
-    return collect ? initial : AxialTree{};
+    return collect ? initial : core::AxialTree{};
 }
 
 void
-Lsystem::__plot( AxialTree& workstring, bool checkLastComputedScene){
+Lsystem::__plot( core::AxialTree& workstring, bool checkLastComputedScene){
 	ScenePtr result;
 	if (checkLastComputedScene) {
 		result = __lastcomputedscene;
@@ -943,12 +943,12 @@ Lsystem::__plot( AxialTree& workstring, bool checkLastComputedScene){
 
 // #include <plantgl/gui/viewer/pglapplication.h>
 
-AxialTree
-Lsystem::animate(const AxialTree& workstring,double dt,size_t beg,size_t nb_iter){
+core::AxialTree
+Lsystem::animate(const core::AxialTree& workstring,double dt,size_t beg,size_t nb_iter){
     ACQUIRE_RESSOURCE
     ContextMaintainer c(&__context);
     enableEarlyReturn(false);
-    AxialTree tree = workstring;
+    core::AxialTree tree = workstring;
     __context.set_animation_timestep(dt);
 	__context.setAnimationEnabled(true);
     Sequencer timer(dt);
@@ -982,12 +982,12 @@ std::string conv_number(size_t num, size_t fill){
 
 void
 Lsystem::record(const std::string& prefix,
-				const AxialTree& workstring,
+				const core::AxialTree& workstring,
 				size_t beg, size_t nb_iter,
                 const std::string& suffix){
     ACQUIRE_RESSOURCE
     enableEarlyReturn(false);
-    AxialTree tree = workstring;
+    core::AxialTree tree = workstring;
     ContextMaintainer c(&__context);
 	__context.setAnimationEnabled(true);
     __plot(tree);

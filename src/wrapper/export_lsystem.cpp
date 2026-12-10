@@ -77,7 +77,7 @@ const LsysRule& py_interpretationRule(Lsystem * lsys, int pos, int group)
 }
 
 
-AxialTree lsys_axiom(Lsystem * lsys) { return lsys->getAxiom(); }
+core::AxialTree lsys_axiom(Lsystem * lsys) { return lsys->getAxiom(); }
 
 object lsys_setCode(Lsystem * lsys, const std::string& code, 
 									 const boost::python::dict& parameters = boost::python::dict(), 
@@ -119,7 +119,7 @@ void export_Lsystem(){
   class_<Lsystem,boost::noncopyable>
 	  ("Lsystem", init<optional<std::string,boost::python::dict> >("Lsystem([filename])", args("filename","globals")))
 	.enable_pickling()
-	.add_property("axiom",&lsys_axiom,(void(Lsystem::*)(const AxialTree&))&Lsystem::setAxiom)
+	.add_property("axiom",&lsys_axiom,(void(Lsystem::*)(const core::AxialTree&))&Lsystem::setAxiom)
 	.def(lpy::python::wrapper::SystemBindings<Lsystem>())
 	.def("__str__", &Lsystem::str)
 	//.def("__repr__", &Lsystem::str)
@@ -135,31 +135,31 @@ void export_Lsystem(){
 	.def("code", &Lsystem::code)
 	.def("read", &Lsystem::read,"Read the content of a file and execute it",(boost::python::arg("filename"),boost::python::arg("parameters")=boost::python::dict()))
 	.def("setCode", &lsys_setCode,"Set Lsystem code. If debug parameter is set to True, the translated Python code is returned.",(boost::python::arg("code"),boost::python::arg("parameters")=boost::python::dict(),boost::python::arg("debug")=false))
-	.def("derive", (AxialTree(Lsystem::*)())&Lsystem::derive)
-	.def("derive", (AxialTree(Lsystem::*)(size_t))&Lsystem::derive)
-	.def("derive", (AxialTree(Lsystem::*)(const AxialTree&))&Lsystem::derive)
-	.def("derive", (AxialTree(Lsystem::*)(const AxialTree&,size_t))&Lsystem::derive)
-    .def("derive", (AxialTree(Lsystem::*)(const AxialTree&,size_t,size_t,bool))&Lsystem::derive,(bp::arg("workstring"),bp::arg("starting_iter"),bp::arg("nb_iter"),bp::arg("previouslyinterpreted")=false))
+	.def("derive", (core::AxialTree(Lsystem::*)())&Lsystem::derive)
+	.def("derive", (core::AxialTree(Lsystem::*)(size_t))&Lsystem::derive)
+	.def("derive", (core::AxialTree(Lsystem::*)(const core::AxialTree&))&Lsystem::derive)
+	.def("derive", (core::AxialTree(Lsystem::*)(const core::AxialTree&,size_t))&Lsystem::derive)
+    .def("derive", (core::AxialTree(Lsystem::*)(const core::AxialTree&,size_t,size_t,bool))&Lsystem::derive,(bp::arg("workstring"),bp::arg("starting_iter"),bp::arg("nb_iter"),bp::arg("previouslyinterpreted")=false))
     .def("partial_derivation", &Lsystem::partial_derivation,(bp::arg("workstring"),bp::arg("starting_position"),bp::arg("length")))
-	.def("turtle_interpretation", (void(Lsystem::*)(AxialTree&))&Lsystem::turtle_interpretation,"Apply interpretation with execContext().turtle.")
-	.def("turtle_interpretation", (void(Lsystem::*)(AxialTree& , PGL::Turtle&))&Lsystem::turtle_interpretation,"Apply interpretation with given turtle.")
+	.def("turtle_interpretation", (void(Lsystem::*)(core::AxialTree&))&Lsystem::turtle_interpretation,"Apply interpretation with execContext().turtle.")
+	.def("turtle_interpretation", (void(Lsystem::*)(core::AxialTree& , PGL::Turtle&))&Lsystem::turtle_interpretation,"Apply interpretation with given turtle.")
 	.def("sceneInterpretation", &Lsystem::sceneInterpretation,"Apply interpretation with execContext().turtle and return resulting scene.")
 	.def("stepInterpretation", &Lsystem::stepInterpretation,"Apply interpretation step by step and display construction of the scene.")
-	.def("plot", (void(Lsystem::*)(AxialTree&,bool))&Lsystem::plot,(bp::arg("lstring"),bp::arg("checkLastComputedScene")=false),"Apply interpretation with execContext().turtle and plot the resulting scene. If checkLastComputedScene, check whether during last iteration a scene was computed. If yes reuse it.")
+	.def("plot", (void(Lsystem::*)(core::AxialTree&,bool))&Lsystem::plot,(bp::arg("lstring"),bp::arg("checkLastComputedScene")=false),"Apply interpretation with execContext().turtle and plot the resulting scene. If checkLastComputedScene, check whether during last iteration a scene was computed. If yes reuse it.")
 	.def("interpret", &Lsystem::interpret,"Apply interpretation rule and gives the resulting string.")
 	.def("productionRule", py_productionRule, return_internal_reference<>(), (bp::arg("ruleid")=0,bp::arg("group")=0))
 	.def("decompositionRule", py_decompositionRule, return_internal_reference<>(), (bp::arg("ruleid")=0,bp::arg("group")=0))
 	.def("interpretationRule", py_interpretationRule, return_internal_reference<>(), (bp::arg("ruleid")=0,bp::arg("group")=0))
 
-	.def("animate", (AxialTree(Lsystem::*)())&Lsystem::animate)
-	.def("animate", (AxialTree(Lsystem::*)(double))&Lsystem::animate)
-	.def("animate", (AxialTree(Lsystem::*)(double,size_t))&Lsystem::animate)
-	.def("animate", (AxialTree(Lsystem::*)(double,size_t,size_t))&Lsystem::animate)
-	.def("animate", (AxialTree(Lsystem::*)(const AxialTree&,double,size_t,size_t))&Lsystem::animate)
+	.def("animate", (core::AxialTree(Lsystem::*)())&Lsystem::animate)
+	.def("animate", (core::AxialTree(Lsystem::*)(double))&Lsystem::animate)
+	.def("animate", (core::AxialTree(Lsystem::*)(double,size_t))&Lsystem::animate)
+	.def("animate", (core::AxialTree(Lsystem::*)(double,size_t,size_t))&Lsystem::animate)
+	.def("animate", (core::AxialTree(Lsystem::*)(const core::AxialTree&,double,size_t,size_t))&Lsystem::animate)
 	.def("record",  (void(Lsystem::*)(const std::string&,const std::string&))&Lsystem::record,(bp::arg("prefix"),bp::arg("suffix")="png"))
 	.def("record",  (void(Lsystem::*)(const std::string&,size_t, const std::string&))&Lsystem::record,(bp::arg("prefix"),bp::arg("nbiteration"),bp::arg("suffix")="png"))
 	.def("record",  (void(Lsystem::*)(const std::string&,size_t, size_t, const std::string&))&Lsystem::record,(bp::arg("prefix"),bp::arg("begin"),bp::arg("nbiteration"),bp::arg("suffix")="png"))
-	.def("record",  (void(Lsystem::*)(const std::string&,const AxialTree&,size_t,size_t,const std::string&))&Lsystem::record,(bp::arg("prefix"),bp::arg("workstring"),bp::arg("begin"),bp::arg("nbiteration"),bp::arg("suffix")="png"))
+	.def("record",  (void(Lsystem::*)(const std::string&,const core::AxialTree&,size_t,size_t,const std::string&))&Lsystem::record,(bp::arg("prefix"),bp::arg("workstring"),bp::arg("begin"),bp::arg("nbiteration"),bp::arg("suffix")="png"))
 
 	.def("addRule",      (void(Lsystem::*)(const std::string&, int, size_t, const core::ConsiderFilterPtr))&Lsystem::addRule, "Add a rule",
 						 (bp::arg("code"),bp::arg("ruletype")=Lsystem::eProduction,bp::arg("group")=0,bp::arg("filter")=core::ConsiderFilterPtr()))

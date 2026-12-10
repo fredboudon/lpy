@@ -54,23 +54,14 @@ namespace lpy::python {
 
 
 struct RuleBackend {
-    using String = AxialTree;
     using Pattern = PatternString;
     using Matching = MatchingEngine;
     using Arguments = ArgList;
     using Filter = core::ConsiderFilterPtr;
-    using IteratorMap = AxialTree::IteratorMap;
+    using IteratorMap = core::AxialTree::IteratorMap;
 
     static LPY_API void append_captures(Arguments& destination, const Arguments& captures);
     static LPY_API void append_captures(Arguments& destination, Arguments&& captures);
-    static void insert_module(String& destination, const core::ParamModule& module, eDirection direction) {
-        if (direction == eForward) destination.append(module);
-        else destination.prepend(module);
-    }
-    static void insert_production(String& destination, const String& production, eDirection direction) {
-        if (direction == eForward) destination.append(production);
-        else destination.prepend(production);
-    }
 };
 
 
@@ -90,8 +81,8 @@ public:
 	void consider(const core::ConsiderFilterPtr consider);
 	void consider(const std::string& modules);
 	void ignore(const std::string& modules);
-	AxialTree apply(bool * isApplied = NULL) const;
-	AxialTree apply( const ArgList& args, bool * isApplied = NULL ) const ;
+	core::AxialTree apply(bool * isApplied = NULL) const;
+	core::AxialTree apply( const ArgList& args, bool * isApplied = NULL ) const ;
 //	boost::python::object apply( const boost::python::tuple& args ) const;
 
 	inline bool isCompiled() const {  return __function != boost::python::object(); }
@@ -107,34 +98,34 @@ public:
 	inline const boost::python::object& function() const
 	{ return __function; }
 
-	bool match(const AxialTree& src,
-			   AxialTree::const_iterator pos,
-			   const AxialTree& dest,
-			   AxialTree::const_iterator& endpos,
+	bool match(const core::AxialTree& src,
+			   core::AxialTree::const_iterator pos,
+			   const core::AxialTree& dest,
+			   core::AxialTree::const_iterator& endpos,
 			   ArgList& args,
-               AxialTree::IteratorMap* itermap = NULL,
+               core::AxialTree::IteratorMap* itermap = NULL,
                eDirection direction = eForward) const override;
 
-    inline bool reverse_match(const AxialTree& src,
-			   AxialTree::const_iterator pos,
-			   const AxialTree& dest,
-			   AxialTree::const_iterator& endpos,
+    inline bool reverse_match(const core::AxialTree& src,
+			   core::AxialTree::const_iterator pos,
+			   const core::AxialTree& dest,
+			   core::AxialTree::const_iterator& endpos,
                ArgList& args,
-               AxialTree::IteratorMap* itermap = NULL) const
+               core::AxialTree::IteratorMap* itermap = NULL) const
     { return match(src,pos,dest,endpos,args, itermap, eBackward); }
 
-	bool applyTo( AxialTree& dest,
+	bool applyTo( core::AxialTree& dest,
 				  const ArgList& args,
 				  size_t * length = NULL,
 				  eDirection direction = eForward) const;
 
-	inline bool reverseApplyTo( AxialTree& dest,
+	inline bool reverseApplyTo( core::AxialTree& dest,
 				  const ArgList& args,
 				  size_t * length = NULL,
 				  eDirection direction = eForward) const
 	{ return applyTo(dest,args,length,eBackward); }
 
-	AxialTree process( const AxialTree& src ) const;
+	core::AxialTree process( const core::AxialTree& src ) const;
 
 	std::string str() const ;
     inline const char * c_str() const { return str().c_str(); }
@@ -166,7 +157,7 @@ protected:
     boost::python::object __function;
     uint32_t __codelength;
     mutable LstringMatcherPtr __lstringmatcher;
-    mutable std::shared_ptr<const AxialTree> derivedContext_;
+    mutable std::shared_ptr<const core::AxialTree> derivedContext_;
 
     void prepareMatch(const MatchLocations& locations) const override;
     std::optional<Production> execute(const ArgList* arguments) const override;
@@ -178,7 +169,7 @@ private:
     void __precall_function( size_t nbargs = 0 ) const;
     void __precall_function( size_t nbargs,  const ArgList& obj ) const;
     boost::python::object __call_function( size_t nbargs,  const ArgList& obj ) const;
-    std::optional<AxialTree> __postcall_function(boost::python::object result) const;
+    std::optional<core::AxialTree> __postcall_function(boost::python::object result) const;
 
     std::shared_ptr<PglMutex> mutex;
 

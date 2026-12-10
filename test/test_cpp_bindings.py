@@ -1425,6 +1425,33 @@ A > ?I(cursor) B(n):
     assert [(module.name, module.args) for module in cursor] == [("B", [2]), ("D", [3])]
 
 
+@pytest.mark.parametrize(
+    "tree_type, module_type, pattern_type, context_type",
+    [
+        (lpy.AxialTreePython, lpy.ParamModule, lpy.PatternModule, lpy.LsysContext),
+        (AxialTreeCpp, ParamModuleCpp, PatternModuleCpp, LsysContextCpp),
+    ],
+)
+def test_shared_tree_search_and_empty_production(tree_type, module_type, pattern_type, context_type):
+    first = module_type("A")
+    second = module_type("A")
+    second.append(7)
+    tree = tree_type([first, second])
+    assert tree.count("A") == 2
+    assert tree.count("A", 1) == tree.count(second) == 1
+    assert tree.find("A", 1) == 1
+    assert tree.find(pattern_type("A"), 1) is None
+    assert tree.find("A", 2, 0) is None
+    context = context_type()
+    assert type(context.get_nproduction()) is tree_type
+
+
+def test_replace_multiple_module_predecessor_and_zero_width():
+    tree = lpy.AxialTreePython("ABCAB")
+    assert str(tree.replace("AB", "D")) == "DCD"
+    assert tree.replace(lpy.PatternString(""), "D") == tree
+
+
 def test_tree_module_access_retains_backend_semantics():
     payload = object()
     tree = lpy.AxialTreePython([lpy.ParamModule("A", payload)])

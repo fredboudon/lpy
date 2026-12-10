@@ -2,7 +2,7 @@
 #pragma once
 
 #include "contextquery.h"
-#include "module.h"
+#include "axialtree.h"
 #include "global.h"
 #include <algorithm>
 #include <array>
@@ -12,8 +12,8 @@
 
 namespace lpy::core {
 
-template<class String>
 class RuleProduction {
+    using String = AxialTree;
 public:
     using Module = typename String::ModuleType;
 
@@ -64,8 +64,8 @@ template<class Backend>
 class LsysRule {
 public:
     using BackendType = Backend;
-    using String = typename Backend::String;
-    using Production = RuleProduction<String>;
+    using String = AxialTree;
+    using Production = RuleProduction;
     using Iterator = typename String::const_iterator;
     using Pattern = typename Backend::Pattern;
     using Patterns = RulePatterns<Pattern>;
@@ -132,7 +132,7 @@ public:
         std::shared_ptr<String> derivedContext;
         if (direction == eForward && !newLeftContext().empty()) {
             derivedContext = std::make_shared<String>(destination);
-            Backend::insert_module(*derivedContext, *position, eForward);
+            derivedContext->append(*position);
             const String& anchored = *derivedContext;
             auto bound = std::prev(anchored.end());
             Arguments contextArgs;
@@ -145,7 +145,7 @@ public:
         Backend::append_captures(captures, std::move(predecessorArgs));
         if (direction == eBackward && !newRightContext().empty()) {
             derivedContext = std::make_shared<String>(destination);
-            Backend::insert_module(*derivedContext, *lastMatched, eForward);
+            derivedContext->append(*lastMatched);
             const String& anchored = *derivedContext;
             // Supply the predecessor's scale from the same sequence, just outside the scanned range.
             const auto contextEnd = std::prev(anchored.end());
@@ -206,7 +206,7 @@ public:
         if (const auto* module = production->single()) {
             const bool emit = !module->isNull();
             if (length) *length = emit ? 1 : 0;
-            if (emit) Backend::insert_module(destination, *module, direction);
+            if (emit) destination.appendInDirection(*module, direction);
         } else if (const auto* modules = production->sequence()) {
             insertProduction(destination, *modules, length, direction);
         } else if (length) {
@@ -221,8 +221,8 @@ private:
         const auto count = production.size();
         if (count && !production.begin()->isStar() && !production.begin()->isNone()) {
             if (length) *length = count;
-            if (count == 1) Backend::insert_module(destination, *production.begin(), direction);
-            else Backend::insert_production(destination, production, direction);
+            if (count == 1) destination.appendInDirection(*production.begin(), direction);
+            else destination.appendInDirection(production, direction);
         } else if (length) {
             *length = 0;
         }
@@ -243,7 +243,7 @@ public:
                               })) {
                 position = next;
             } else {
-                Backend::insert_module(destination, *position, direction);
+                destination.appendInDirection(*position, direction);
                 position = forward ? std::next(position) : position == begin ? end : std::prev(position);
             }
         }

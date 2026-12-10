@@ -12,7 +12,6 @@ namespace {
 using LPY(cpp::Lsystem);
 using LPY(cpp::LsysRule);
 using LPY(cpp::LsysContext);
-using LPY(cpp::AxialTree);
 
 std::string filesystem_path(const bp::object& filename)
 {
@@ -27,21 +26,21 @@ std::string filesystem_path(const bp::object& filename)
 Lsystem* load_lsystem(const bp::object& filename)
 { return new Lsystem(filesystem_path(filename)); }
 
-AxialTree axiom(const Lsystem& system) { return system.getAxiom(); }
+AxialTreeCpp axiom(const Lsystem& system) { return AxialTreeCpp(system.getAxiom()); }
 
 void set_axiom(Lsystem& system, const bp::object& modules)
 { system.setAxiom(module_string(modules)); }
 
-AxialTree derive_source(Lsystem& system, const bp::object& source, const bp::object& iterations)
+AxialTreeCpp derive_source(Lsystem& system, const bp::object& source, const bp::object& iterations)
 {
     const auto count = iterations.is_none() ? system.derivationLength() : bp::extract<std::size_t>(iterations)();
-    return system.derive(module_string(source), count);
+    return AxialTreeCpp(system.derive(module_string(source), count));
 }
 
-AxialTree simulate(Lsystem& system, const bp::object& iterations)
+AxialTreeCpp simulate(Lsystem& system, const bp::object& iterations)
 {
     const auto count = iterations.is_none() ? system.derivationLength() : bp::extract<std::size_t>(iterations)();
-    return system.interpret(system.derive(count));
+    return AxialTreeCpp(system.interpret(system.derive(count)));
 }
 
 template<Lsystem::eRuleType Type>
@@ -77,21 +76,21 @@ void export_cpp_lsystem()
         .def("empty", &Lsystem::empty)
         .def("clear", &Lsystem::clear)
         .def("derive", derive_source, (bp::arg("source"), bp::arg("iterations") = bp::object()))
-        .def("derive", static_cast<AxialTree (Lsystem::*)(std::size_t)>(&Lsystem::derive), bp::arg("iterations"))
-        .def("derive", static_cast<AxialTree (Lsystem::*)()>(&Lsystem::derive))
+        .def("derive", +[](Lsystem& s, std::size_t n) { return AxialTreeCpp(s.derive(n)); }, bp::arg("iterations"))
+        .def("derive", +[](Lsystem& s) { return AxialTreeCpp(s.derive()); })
         .def("simulate", simulate, (bp::arg("iterations") = bp::object()),
              "Derive the axiom and return its final interpretation as an AxialTreeCpp.")
         .def("interpret", +[](const Lsystem& system, const bp::object& source) {
-            return system.interpret(module_string(source));
+            return AxialTreeCpp(system.interpret(module_string(source)));
         }, bp::arg("source"))
         .def("sceneInterpretation", +[](const Lsystem& system, const bp::object& source) {
             return system.sceneInterpretation(module_string(source));
         }, bp::arg("source"), "Interpret a C++ module string directly as a PlantGL scene.")
         .def("decompose", +[](const Lsystem& system, const bp::object& source) {
-            return system.decompose(module_string(source));
+            return AxialTreeCpp(system.decompose(module_string(source)));
         }, bp::arg("source"))
         .def("partial_derivation", +[](const Lsystem& system, const bp::object& source, std::size_t offset, std::size_t length) {
-            return system.partial_derivation(module_string(source), offset, length);
+            return AxialTreeCpp(system.partial_derivation(module_string(source), offset, length));
         }, (bp::arg("source"), bp::arg("offset"), bp::arg("length")));
     system.attr("iterate") = system.attr("derive");
 }

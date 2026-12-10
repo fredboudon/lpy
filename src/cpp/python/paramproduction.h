@@ -108,16 +108,16 @@ public:
 	   if(next_arg_for_new) next_arg_for_new = false;
 	}
 
-	inline AxialTree generate(const boost::python::list& args) const {
+	inline core::AxialTree generate(const boost::python::list& args) const {
 		return generate(0,args);
 	}
 
-	inline AxialTree generate(const boost::python::tuple& args) const {
+	inline core::AxialTree generate(const boost::python::tuple& args) const {
 		return generate(1,args);
 	}
 
-	inline AxialTree generate(size_t i, const boost::python::object& args) const {
-		AxialTree res(__canvas);
+	inline core::AxialTree generate(size_t i, const boost::python::object& args) const {
+		core::AxialTree res(__canvas);
 		for(ArgPosList::const_iterator itArg = __arguments.begin(); itArg != __arguments.end(); ++itArg, ++i)
 			if(itArg->argid != modulearg){
 				if(itArg->isStarArg) {
@@ -143,7 +143,7 @@ public:
 	inline size_t nbArgs() const { return __arguments.size(); }
 	inline bool hasArgs() const { return !__arguments.empty(); }
 
-	inline AxialTree getCanvas() const { return __canvas; }
+	inline core::AxialTree getCanvas() const { return __canvas; }
 
 	static ParametricProductionPtr create();
 	static ParametricProductionPtr get(size_t pid);
@@ -153,7 +153,7 @@ public:
 protected:
 	ParametricProduction() : next_arg_for_new(false) { }
 
-	AxialTree __canvas;
+	core::AxialTree __canvas;
 	ArgPosList __arguments;
 	bool next_arg_for_new;
 	size_t __pid;

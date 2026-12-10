@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #pragma once
 
-#include "axialtree.h"
+#include "../core/axialtree.h"
 #include "patternmodule.h"
 #include "../core/matching.h"
 #include <limits>
@@ -30,7 +30,7 @@ namespace detail {
 struct NativeMatching : core::ModuleArgumentReader<ParamModule::ParameterList> {
     using PatternModule = cpp::PatternModule;
     using PatternString = cpp::PatternString;
-    using Iterator = AxialTree::const_iterator;
+    using Iterator = core::AxialTree::const_iterator;
     using IteratorMap = core::AxialIteratorMap<Iterator>;
     using Filter = const ModuleFilter*;
     using Arguments = MatchArguments;

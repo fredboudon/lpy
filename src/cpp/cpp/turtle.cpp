@@ -108,7 +108,7 @@ Lsystem::Lsystem()
     core::render::initializeModuleClasses();
 }
 
-PGL::ScenePtr Lsystem::sceneInterpretation(const AxialTree& source) const
+PGL::ScenePtr Lsystem::sceneInterpretation(const core::AxialTree& source) const
 {
     core::ContextMaintainer<LsysContext> scope(&context_);
     auto working = source;

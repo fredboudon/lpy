@@ -45,12 +45,12 @@ PGL_USING_NAMESPACE
 
 /* ----------------------------------------------------------------------- */
 
-object generateScene(AxialTree& a,PglTurtle& t){
+object generateScene(core::AxialTree& a,PglTurtle& t){
     ScenePtr sc = lpy::python::scene(a,t);
     return object(sc);
 }
 
-object generateScene1(AxialTree& a){
+object generateScene1(core::AxialTree& a){
     PglTurtle t;
     return generateScene(a,t);
 }
@@ -109,8 +109,8 @@ void pyCleanPlotter(){
 
 void export_plot()
 {
-  def("plot",(void(*)(AxialTree&,PglTurtle&))&lpy::python::plot);
-  def("plot",(void(*)(AxialTree&))&lpy::python::plot);
+  def("plot",(void(*)(core::AxialTree&,PglTurtle&))&lpy::python::plot);
+  def("plot",(void(*)(core::AxialTree&))&lpy::python::plot);
   def("generateScene",&generateScene);
   def("generateScene",&generateScene1);
   def("registerPlotter",&pyRegisterPlotter);

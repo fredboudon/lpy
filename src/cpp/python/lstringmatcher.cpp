@@ -36,13 +36,13 @@ namespace lpy::python {
 
 /*---------------------------------------------------------------------------*/
 
-LstringMatcher::LstringMatcher(AxialTree::const_iterator _begin,
-				   AxialTree::const_iterator _end,
-				   AxialTree::const_iterator _leftpos,
-				   AxialTree::const_iterator _rightpos,
-				   AxialTree::const_iterator _rightlastmatch,
+LstringMatcher::LstringMatcher(core::AxialTree::const_iterator _begin,
+				   core::AxialTree::const_iterator _end,
+				   core::AxialTree::const_iterator _leftpos,
+				   core::AxialTree::const_iterator _rightpos,
+				   core::AxialTree::const_iterator _rightlastmatch,
                    const core::ConsiderFilterPtr   _filter,
-                   AxialTree::IteratorMap*   _iteratormap):
+                   core::AxialTree::IteratorMap*   _iteratormap):
   query_(_begin, _end, _leftpos, _rightpos, _rightlastmatch, _filter, _iteratormap)
 {
 }
@@ -50,13 +50,13 @@ LstringMatcher::LstringMatcher(AxialTree::const_iterator _begin,
 /*---------------------------------------------------------------------------*/
 
 void
-LstringMatcher::set(AxialTree::const_iterator _begin,
-					 AxialTree::const_iterator _end,
-					 AxialTree::const_iterator _leftpos,
-					 AxialTree::const_iterator _rightpos,
-					 AxialTree::const_iterator _rightlastmatch,
+LstringMatcher::set(core::AxialTree::const_iterator _begin,
+					 core::AxialTree::const_iterator _end,
+					 core::AxialTree::const_iterator _leftpos,
+					 core::AxialTree::const_iterator _rightpos,
+					 core::AxialTree::const_iterator _rightlastmatch,
                      const core::ConsiderFilterPtr   _filter,
-                     AxialTree::IteratorMap*   _iteratormap)
+                     core::AxialTree::IteratorMap*   _iteratormap)
 {
     query_ = {_begin, _end, _leftpos, _rightpos, _rightlastmatch, _filter, _iteratormap};
 }

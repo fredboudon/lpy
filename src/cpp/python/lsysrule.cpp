@@ -209,10 +209,10 @@ void LsysRule::__precall_function( size_t nbargs, const ArgList& args ) const
 }
 
 
-std::optional<AxialTree> LsysRule::__postcall_function(boost::python::object result) const
+std::optional<core::AxialTree> LsysRule::__postcall_function(boost::python::object result) const
 {
-    std::optional<AxialTree> explicitProduction;
-    if (result != object()) explicitProduction.emplace(extract<boost::python::list>(result)());
+    std::optional<core::AxialTree> explicitProduction;
+    if (result != object()) explicitProduction.emplace(axialTreeFromList(extract<boost::python::list>(result)()));
     return LsysContext::currentContext()->finishProduction(std::move(explicitProduction));
 }
 
@@ -242,10 +242,10 @@ boost::python::object LsysRule::__call_function( size_t nbargs, const ArgList& a
 	}
 }
 
-AxialTree LsysRule::apply(const ArgList& arguments, bool* applied) const
+core::AxialTree LsysRule::apply(const ArgList& arguments, bool* applied) const
 { return Base::apply(arguments, applied); }
 
-AxialTree LsysRule::apply(bool* applied) const
+core::AxialTree LsysRule::apply(bool* applied) const
 { return Base::apply(applied); }
 
 std::optional<LsysRule::Production> LsysRule::execute(const ArgList* arguments) const
@@ -332,9 +332,9 @@ void LsysRule::keepOnlyRelevantVariables()
 /*---------------------------------------------------------------------------*/
 
 
-bool LsysRule::match(const AxialTree& source, AxialTree::const_iterator position,
-                     const AxialTree& destination, AxialTree::const_iterator& end,
-                     ArgList& arguments, AxialTree::IteratorMap* map, eDirection direction) const
+bool LsysRule::match(const core::AxialTree& source, core::AxialTree::const_iterator position,
+                     const core::AxialTree& destination, core::AxialTree::const_iterator& end,
+                     ArgList& arguments, core::AxialTree::IteratorMap* map, eDirection direction) const
 {
 #ifdef MULTICORE_ENABLED
     QMutexLocker lock(mutex.get());
@@ -349,10 +349,10 @@ void LsysRule::prepareMatch(const MatchLocations& match) const
     derivedContext_ = match.derivedContext;
 }
 
-bool LsysRule::applyTo(AxialTree& destination, const ArgList& arguments, size_t* length, eDirection direction) const
+bool LsysRule::applyTo(core::AxialTree& destination, const ArgList& arguments, size_t* length, eDirection direction) const
 { return Base::applyTo(destination, arguments, length, direction); }
 
-AxialTree LsysRule::process(const AxialTree& source) const
+core::AxialTree LsysRule::process(const core::AxialTree& source) const
 { return Base::process(source); }
 
 /*---------------------------------------------------------------------------*/

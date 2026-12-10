@@ -16,7 +16,7 @@ using LPY(cpp::LsysContext);
 void export_cpp_lsyscontext()
 {
     auto context = bp::class_<LsysContext, boost::noncopyable>("LsysContextCpp");
-    context.def(lpy::python::wrapper::ContextBindings<LsysContext>())
+    context.def(lpy::python::wrapper::ContextBindings<LsysContext, AxialTreeCpp>())
         .def("clear", &LsysContext::clear)
         .def("undeclare", &LsysContext::undeclare)
         .def("nproduce", +[](LsysContext& context, const bp::object& production) {

@@ -36,8 +36,8 @@ private:
     }
 };
 
-template<class Context>
-struct ContextBindings : boost::python::def_visitor<ContextBindings<Context>> {
+template<class Context, class Tree = decltype(std::declval<Context>().get_nproduction())>
+struct ContextBindings : boost::python::def_visitor<ContextBindings<Context, Tree>> {
     template<class Class>
     void visit(Class& cls) const {
         using namespace boost::python;
@@ -98,7 +98,7 @@ struct ContextBindings : boost::python::def_visitor<ContextBindings<Context>> {
                 return result;
             })
             .def("reset_nproduction", &Context::reset_nproduction)
-            .def("get_nproduction", &Context::get_nproduction);
+            .def("get_nproduction", +[](const Context& ctx) { return Tree(ctx.get_nproduction()); });
     }
 };
 

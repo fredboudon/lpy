@@ -1,4 +1,5 @@
 #include <lpy/lsystem.h>
+#include <lpy/axialtree.h>
 #include <lpy/lpyrun.h>
 #include <cstdlib>
 #include <exception>
@@ -9,8 +10,10 @@ LPY_USING_NAMESPACE
 
 static_assert(std::is_same_v<LPY::Lsystem, lpy::python::Lsystem>);
 
-static_assert(std::is_base_of_v<lpy::core::AxialTree, lpy::python::AxialTree>);
+static_assert(std::is_same_v<lpy::core::AxialTree, lpy::python::AxialTree>);
 static_assert(std::is_same_v<lpy::core::AxialTree::const_iterator, lpy::python::AxialTree::const_iterator>);
+
+static_assert(std::is_same_v<decltype(std::declval<lpy::python::Lsystem&>().derive()), lpy::core::AxialTree>);
 
 int main(int argc, char* argv[])
 {
@@ -22,7 +25,8 @@ int main(int argc, char* argv[])
     try {
         Lpy_Initialize();
         Lsystem system(argv[1]);
-        std::cout << "'" << system.derive().str() << "'\n";
+        LPY::AxialTree result = system.derive();
+        std::cout << "'" << result.str() << "'\n";
     } catch (const boost::python::error_already_set&) {
         PyErr_Print();
         Lpy_Finalize();

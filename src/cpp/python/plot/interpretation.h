@@ -36,19 +36,21 @@
 #include <string>
 #include <plantgl/algo/modelling/turtle.h>
 
+namespace lpy::core { class AxialTree; }
+
 namespace lpy::python {
 
-class AxialTree;
+
 
 /*---------------------------------------------------------------------------*/
 
 std::string LPY_API helpTurtle(const std::string& command );
 std::string LPY_API helpTurtle() ;
 
-void LPY_API turtle_interpretation(AxialTree& tree, PGL::Turtle& turtle);
-void LPY_API turtle_do_interpretation(AxialTree& tree, PGL::Turtle& turtle);
-void LPY_API turtle_partial_interpretation(AxialTree& tree, PGL::Turtle& turtle);
-void LPY_API turtle_interpretation(AxialTree& tree, PGL::Turtle& turtle, const core::StringMatching& matching);
+void LPY_API turtle_interpretation(core::AxialTree& tree, PGL::Turtle& turtle);
+void LPY_API turtle_do_interpretation(core::AxialTree& tree, PGL::Turtle& turtle);
+void LPY_API turtle_partial_interpretation(core::AxialTree& tree, PGL::Turtle& turtle);
+void LPY_API turtle_interpretation(core::AxialTree& tree, PGL::Turtle& turtle, const core::StringMatching& matching);
 
 /*---------------------------------------------------------------------------*/
 

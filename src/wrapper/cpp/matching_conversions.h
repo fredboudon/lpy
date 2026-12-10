@@ -3,6 +3,7 @@
 
 #include "conversions.h"
 #include "cpp/matching.h"
+#include "axialtree.h"
 #include <boost/python/stl_iterator.hpp>
 
 namespace lpy::cpp::wrapper {
@@ -31,16 +32,16 @@ bp::stl_input_iterator<Value> iterable_items(const bp::object& object)
     return bp::stl_input_iterator<Value>(iterator);
 }
 
-inline LPY(cpp::AxialTree) module_string(const bp::object& object)
+inline AxialTreeCpp module_string(const bp::object& object)
 {
-    const bp::extract<const LPY(cpp::AxialTree)&> sequence(object);
+    const bp::extract<const AxialTreeCpp&> sequence(object);
     if (sequence.check()) return sequence();
     const bp::extract<const LPY(cpp::ParamModule)&> module(object);
     if (module.check()) return {module()};
     return {iterable_items<LPY(cpp::ParamModule)>(object), bp::stl_input_iterator<LPY(cpp::ParamModule)>()};
 }
 
-inline LPY(cpp::AxialTree)::const_iterator starting_at(const LPY(cpp::AxialTree)& source, Py_ssize_t index)
+inline AxialTreeCpp::const_iterator starting_at(const AxialTreeCpp& source, Py_ssize_t index)
 {
     if (source.empty() && index == -1) return source.end();
     return source.begin() + checked_index(index, source.size(), true);

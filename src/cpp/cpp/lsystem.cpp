@@ -976,7 +976,7 @@ public:
         for (const auto& tokens : source.queries) bindings->queries.push_back(buildPattern(tokens));
     }
 
-    std::optional<AxialTree> readAxiom() const
+    std::optional<core::AxialTree> readAxiom() const
     {
         Production output{{}, {}, *bindings, nullptr, compiled};
         const auto status = compiled->axiom()(&output, emitModule, bindKeywords);

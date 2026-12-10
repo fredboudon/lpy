@@ -19,7 +19,6 @@ class Lsystem : public LsystemRuleTypes {
     template<class, class> friend class LsystemBuilder;
 
 public:
-    using Backend = typename Rule::BackendType;
     using String = typename Rule::String;
     using Iterator = typename Rule::Iterator;
     using IteratorMap = typename Rule::IteratorMap;
@@ -114,7 +113,7 @@ public:
                 current = next;
                 result.matched = true;
             } else {
-                Backend::insert_module(result.output, *current, direction);
+                result.output.appendInDirection(*current, direction);
                 identity(current, result.output);
                 current = forward ? std::next(current) : current == first ? limit : std::prev(current);
             }
@@ -239,11 +238,11 @@ protected:
             if (rewriteAt(source, rules, production, current, next, nullptr, eForward,
                           [&](Iterator candidate) { return candidate > current && candidate <= end; }, ApplyRule{})) {
                 if (depth > 1) production = recursiveStep(production, rules, depth - 1).output;
-                Backend::insert_production(result.output, production, eForward);
+                result.output.append(production);
                 current = next;
                 result.matched = true;
             } else {
-                Backend::insert_module(result.output, *current, eForward);
+                result.output.append(*current);
                 ++current;
             }
         }
@@ -284,7 +283,7 @@ protected:
                 if (depth > 1) traverseInterpretation(production, rules, depth - 1, interpreter, output, false);
                 else {
                     for (auto& module : production) interpreter.interpret(module);
-                    if (output) Backend::insert_production(*output, production, eForward);
+                    if (output) output->append(production);
                 }
                 const auto consumed = std::distance(position, next);
                 current += consumed;
@@ -292,7 +291,7 @@ protected:
             } else {
                 interpreter.interpret(*current);
                 if (withId) interpreter.incId(1);
-                if (output) Backend::insert_module(*output, *current, eForward);
+                if (output) output->append(*current);
                 ++current;
             }
         }

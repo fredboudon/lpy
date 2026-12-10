@@ -44,21 +44,21 @@ namespace lpy::python {
 
 class LstringMatcher : public TOOLS(RefCountObject) {
 public:
-	LstringMatcher(AxialTree::const_iterator _begin,
-				   AxialTree::const_iterator _end,
-				   AxialTree::const_iterator _leftpos,
-				   AxialTree::const_iterator _rightpos,
-				   AxialTree::const_iterator _rightlastmatch,
+	LstringMatcher(core::AxialTree::const_iterator _begin,
+				   core::AxialTree::const_iterator _end,
+				   core::AxialTree::const_iterator _leftpos,
+				   core::AxialTree::const_iterator _rightpos,
+				   core::AxialTree::const_iterator _rightlastmatch,
                    const core::ConsiderFilterPtr filter,
-                   AxialTree::IteratorMap* iteratormap);
+                   core::AxialTree::IteratorMap* iteratormap);
 
-	void set(AxialTree::const_iterator _begin,
-			 AxialTree::const_iterator _end,
-			 AxialTree::const_iterator _leftpos,
-			 AxialTree::const_iterator _rightpos,
-			 AxialTree::const_iterator _rightlastmatch,
+	void set(core::AxialTree::const_iterator _begin,
+			 core::AxialTree::const_iterator _end,
+			 core::AxialTree::const_iterator _leftpos,
+			 core::AxialTree::const_iterator _rightpos,
+			 core::AxialTree::const_iterator _rightlastmatch,
              const core::ConsiderFilterPtr filter,
-             AxialTree::IteratorMap* iteratormap);
+             core::AxialTree::IteratorMap* iteratormap);
 
 	bool pInLeftContext(size_t patternid, boost::python::dict& args);
 	bool inLeftContext(const PatternString& pattern, boost::python::dict& args);

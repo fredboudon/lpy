@@ -9,7 +9,6 @@ namespace lpy::cpp {
 namespace detail {
 
 struct RuleBackend {
-    using String = AxialTree;
     using Pattern = cpp::PatternString;
     using Matching = MatchingEngine;
     using Arguments = MatchArguments;
@@ -22,14 +21,6 @@ struct RuleBackend {
     static void append_captures(Arguments& destination, Arguments&& captures) {
         NativeMatching::append_args(destination, std::move(captures));
     }
-    static void insert_module(String& destination, const core::ParamModule& module, eDirection direction) {
-        if (direction == eForward) destination.push_back(module);
-        else destination.push_front(module);
-    }
-    static void insert_production(String& destination, const String& production, eDirection direction) {
-        if (direction == eForward) destination.append(production);
-        else destination.prepend(production);
-    }
 };
 
 } // namespace detail
@@ -39,8 +30,8 @@ class LsysRule : public core::LsysRule<detail::RuleBackend> {
 
 public:
     // An empty string consumes the predecessor. std::nullopt declines the match.
-    using Body = std::function<std::optional<AxialTree>(const MatchArguments&)>;
-    using ContextBody = std::function<std::optional<AxialTree>(const MatchArguments&, Query*)>;
+    using Body = std::function<std::optional<core::AxialTree>(const MatchArguments&)>;
+    using ContextBody = std::function<std::optional<core::AxialTree>(const MatchArguments&, Query*)>;
 
     LsysRule(Pattern predecessor, Body body, std::size_t id = 0, std::size_t group = 0, char prefix = 'p')
         : LsysRule(Patterns{std::move(predecessor), {}, {}, {}, {}}, std::move(body), id, group, prefix) {}
@@ -85,7 +76,7 @@ public:
 private:
     friend class Lsystem;
 
-    void setStaticProduction(AxialTree production) {
+    void setStaticProduction(core::AxialTree production) {
         markStatic();
         staticProduction_ = std::move(production);
     }
@@ -111,7 +102,7 @@ private:
         if (context) context->reset_nproduction();
         auto production = body_(captures, currentQuery());
         if (!context || !context->hasPendingProduction()) return production;
-        std::optional<AxialTree> modules;
+        std::optional<core::AxialTree> modules;
         if (production) modules = std::move(*production).takeString();
         return Production(context->finishProduction(std::move(modules)).value());
     }

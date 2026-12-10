@@ -567,7 +567,7 @@ LsysContext::start(){
 }
 
 boost::python::object
-LsysContext::start(AxialTree& lstring)
+LsysContext::start(core::AxialTree& lstring)
 { return controlMethod("Start",lstring); }
 
 
@@ -577,11 +577,11 @@ LsysContext::end(){
 }
 
 boost::python::object
-LsysContext::end(AxialTree& lstring)
+LsysContext::end(core::AxialTree& lstring)
 { return controlMethod("End",lstring); }
 
 boost::python::object
-LsysContext::end(AxialTree& lstring, const PGL::ScenePtr& scene)
+LsysContext::end(core::AxialTree& lstring, const PGL::ScenePtr& scene)
 { return controlMethod("End",lstring,scene); }
 
 
@@ -591,7 +591,7 @@ LsysContext::startEach(){
 }
 
 boost::python::object
-LsysContext::startEach(AxialTree& lstring){
+LsysContext::startEach(core::AxialTree& lstring){
   return controlMethod("StartEach", lstring);
 }
 
@@ -606,45 +606,45 @@ LsysContext::endEach(){
 }
 
 boost::python::object
-LsysContext::endEach(AxialTree& lstring)
+LsysContext::endEach(core::AxialTree& lstring)
 { return controlMethod("EndEach",lstring); }
 
 boost::python::object
-LsysContext::endEach(AxialTree& lstring, const PGL::ScenePtr& scene)
+LsysContext::endEach(core::AxialTree& lstring, const PGL::ScenePtr& scene)
 { return controlMethod("EndEach",lstring,scene); }
 
-AxialTree
-LsysContext::startInterpretation(boost::python::object pyturtle, const AxialTree& workingstring){
+core::AxialTree
+LsysContext::startInterpretation(boost::python::object pyturtle, const core::AxialTree& workingstring){
     if(hasStartInterpretationFunction()){
           size_t nbargs = func_nb_args(getObject("StartInterpretation"));
           if (nbargs == 0) func("StartInterpretation");
           else if (nbargs == 1) getObject("StartInterpretation")(pyturtle);
           else getObject("StartInterpretation")(pyturtle, workingstring);
-          return currentContext()->finishProduction(std::nullopt).value_or(AxialTree{});
+          return currentContext()->finishProduction(std::nullopt).value_or(core::AxialTree{});
     }
-    return AxialTree();
+    return core::AxialTree();
 }
 
 
-AxialTree
-LsysContext::endInterpretation(boost::python::object pyturtle, const AxialTree& workingstring){
+core::AxialTree
+LsysContext::endInterpretation(boost::python::object pyturtle, const core::AxialTree& workingstring){
     if(hasEndInterpretationFunction()){
           size_t nbargs = func_nb_args(getObject("EndInterpretation"));
           if (nbargs == 0) func("EndInterpretation");
           else if (nbargs == 1) getObject("EndInterpretation")(pyturtle);
           else getObject("EndInterpretation")(pyturtle, workingstring);
-          return currentContext()->finishProduction(std::nullopt).value_or(AxialTree{});
+          return currentContext()->finishProduction(std::nullopt).value_or(core::AxialTree{});
     }
-    return AxialTree();
+    return core::AxialTree();
 }
 
 
 
 boost::python::object
-LsysContext::controlMethod(const std::string& name, AxialTree& lstring){
+LsysContext::controlMethod(const std::string& name, core::AxialTree& lstring){
   ContextMaintainer c(this);
   if (hasObject(name)){
-	// reference_existing_object::apply<AxialTree*>::type converter;
+	// reference_existing_object::apply<core::AxialTree*>::type converter;
 	// PyObject* obj = converter( &lstring );
 	// object real_obj = object( handle<>( obj ) );
 	return getObject(name)(object(lstring));
@@ -653,11 +653,11 @@ LsysContext::controlMethod(const std::string& name, AxialTree& lstring){
 }
 
 boost::python::object
-LsysContext::controlMethod(const std::string& name, AxialTree& lstring, const PGL::ScenePtr& scene)
+LsysContext::controlMethod(const std::string& name, core::AxialTree& lstring, const PGL::ScenePtr& scene)
 {
   ContextMaintainer c(this);
   if (hasObject(name)){
-	// reference_existing_object::apply<AxialTree*>::type converter;
+	// reference_existing_object::apply<core::AxialTree*>::type converter;
 	// PyObject* obj = converter( &lstring );
 	// object real_obj = object( handle<>( obj ) );
 	return getObject(name)(lstring, scene);

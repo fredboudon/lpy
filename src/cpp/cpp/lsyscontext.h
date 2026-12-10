@@ -6,7 +6,7 @@
 
 namespace lpy::cpp {
 
-class LsysContext : public core::LsysContextWithProduction<AxialTree> {
+class LsysContext : public core::LsysContextWithProduction {
 public:
     ~LsysContext() override { detachContext(); }
 
@@ -50,7 +50,7 @@ private:
     mutable PendingProduction production_;
 };
 
-inline void nproduce(const AxialTree& production)
+inline void nproduce(const core::AxialTree& production)
 {
     auto* context = LsysContext::current();
     if (!context) throw std::logic_error("nproduce requires an active C++ L-system context");

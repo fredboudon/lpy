@@ -98,54 +98,54 @@ public:
   void addInterpretationRule( const std::string& rule, size_t group, const core::ConsiderFilterPtr filter);
 
   /** Axiom setter with resource locking. */
-  void setAxiom(const AxialTree& axiom);
+  void setAxiom(const core::AxialTree& axiom);
 
   /** Plot and interpret */
-  void plot( AxialTree& workstring, bool checkLastComputedScene =  false);
+  void plot( core::AxialTree& workstring, bool checkLastComputedScene =  false);
 
-  inline void turtle_interpretation( AxialTree& workstring)
+  inline void turtle_interpretation( core::AxialTree& workstring)
   { turtle_interpretation(workstring,__context.envturtle); }
-  void turtle_interpretation( AxialTree& workstring, PGL::Turtle& t );
-  PGL(ScenePtr) sceneInterpretation( AxialTree& workstring );
+  void turtle_interpretation( core::AxialTree& workstring, PGL::Turtle& t );
+  PGL(ScenePtr) sceneInterpretation( core::AxialTree& workstring );
 
-  AxialTree interpret(AxialTree& workstring);
+  core::AxialTree interpret(core::AxialTree& workstring);
 
   // interpret the string and plot it module by module
-  void stepInterpretation(AxialTree& workstring);
+  void stepInterpretation(core::AxialTree& workstring);
 
   /** derive */
-  inline AxialTree derive( )
+  inline core::AxialTree derive( )
   { return derive(axiom_, 0,derivationLength_); }
-  inline AxialTree derive( size_t nb_iter )
+  inline core::AxialTree derive( size_t nb_iter )
   { return derive(axiom_, 0, nb_iter); }
 
-  inline AxialTree derive( const AxialTree& workstring )
+  inline core::AxialTree derive( const core::AxialTree& workstring )
   { return derive(workstring, 0,derivationLength_); }
 
-  inline AxialTree derive( const AxialTree& workstring, size_t nb_iter )
+  inline core::AxialTree derive( const core::AxialTree& workstring, size_t nb_iter )
   { return derive(workstring, 0,nb_iter ); }
 
-  AxialTree derive( const AxialTree& workstring,
+  core::AxialTree derive( const core::AxialTree& workstring,
                      size_t starting_iter ,
                      size_t nb_iter ,
                      bool previouslyinterpreted = false  );
 
-  AxialTree partial_derivation(AxialTree& workingstring,
+  core::AxialTree partial_derivation(core::AxialTree& workingstring,
                                  size_t beg,
                                  size_t size);
 
-  AxialTree decompose( const AxialTree& workstring  );
+  core::AxialTree decompose( const core::AxialTree& workstring  );
 
   /** Animation */
-  inline AxialTree animate()
+  inline core::AxialTree animate()
   { return animate(__context.get_animation_timestep(),0,derivationLength_); }
-  inline AxialTree animate(double dt)
+  inline core::AxialTree animate(double dt)
   { return animate(dt,0,derivationLength_); }
-  inline AxialTree animate(double dt, size_t order)
+  inline core::AxialTree animate(double dt, size_t order)
   { return animate(dt,0,order); }
-  inline AxialTree animate(double dt, size_t beg, size_t nb_iter)
+  inline core::AxialTree animate(double dt, size_t beg, size_t nb_iter)
   { return animate(axiom_,dt,beg,nb_iter); }
-  AxialTree animate(const AxialTree& workstring, double, size_t beg, size_t nb_iter);
+  core::AxialTree animate(const core::AxialTree& workstring, double, size_t beg, size_t nb_iter);
 
   /** Record */
   inline void record(const std::string& prefix, const std::string& suffix = "png")
@@ -154,7 +154,7 @@ public:
   { record(prefix,axiom_,0,nb_iter,suffix); }
   inline void record(const std::string& prefix, size_t beg, size_t nb_iter, const std::string& suffix = "png")
   { return record(prefix,axiom_,beg,nb_iter,suffix); }
-  void record(const std::string& prefix, const AxialTree& workstring, size_t beg, size_t nb_iter, const std::string& suffix = "png");
+  void record(const std::string& prefix, const core::AxialTree& workstring, size_t beg, size_t nb_iter, const std::string& suffix = "png");
 
   /** context */
   inline LsysContext * context() { return &__context; }
@@ -198,15 +198,15 @@ public:
        void removeCodeBreakPointAt(uint32_t line) {
            if (!DebugBase::removeCodeBreakPointAt(line)) LsysError("Cannot remove code break point.");
        }
-       void insertLstringBreakPointAt(AxialTree::const_iterator position)
+       void insertLstringBreakPointAt(core::AxialTree::const_iterator position)
        { DebugBase::insertLstringBreakPointAt(sourcePosition(position)); }
-       void removeLstringBreakPointAt(AxialTree::const_iterator position) {
+       void removeLstringBreakPointAt(core::AxialTree::const_iterator position) {
            if (!DebugBase::removeLstringBreakPointAt(sourcePosition(position))) LsysError("Cannot remove lstring break point.");
        }
-       bool hasLstringBreakPointAt(AxialTree::const_iterator position) const
+       bool hasLstringBreakPointAt(core::AxialTree::const_iterator position) const
        { return DebugBase::hasLstringBreakPointAt(sourcePosition(position)); }
        using DebugBase::lstringHasBreakPointAt;
-       bool lstringHasBreakPointAt(AxialTree::const_iterator position) const
+       bool lstringHasBreakPointAt(core::AxialTree::const_iterator position) const
        { return hasLstringBreakPointAt(position); }
    };
    typedef RCPtr<Debugger> DebuggerPtr;
@@ -235,53 +235,53 @@ protected:
  Lsystem(const Lsystem& lsys);
  Lsystem& operator=(const Lsystem& lsys);
 
- AxialTree __homomorphism(AxialTree& workstring);
- void __plot(AxialTree& workstring, bool checkLastComputedScene =  false);
- void __turtle_interpretation(AxialTree& workstring, PGL::Turtle& t, boost::python::object pyturtle = boost::python::object());
- AxialTree __derive( size_t starting_iter ,
+ core::AxialTree __homomorphism(core::AxialTree& workstring);
+ void __plot(core::AxialTree& workstring, bool checkLastComputedScene =  false);
+ void __turtle_interpretation(core::AxialTree& workstring, PGL::Turtle& t, boost::python::object pyturtle = boost::python::object());
+ core::AxialTree __derive( size_t starting_iter ,
                       size_t nb_iter ,
-                      const AxialTree& workstring,
+                      const core::AxialTree& workstring,
                       bool previouslyinterpreted = false);
 
- AxialTree __decompose( const AxialTree& workstring );
+ core::AxialTree __decompose( const core::AxialTree& workstring );
 
- AxialTree __step(AxialTree& workingstring,
+ core::AxialTree __step(core::AxialTree& workingstring,
                    const RulePtrMap& ruleset,
                    bool query,bool& matching,
                    eDirection direction);
 
- AxialTree __parallelStep(AxialTree& workingstring,
+ core::AxialTree __parallelStep(core::AxialTree& workingstring,
                    const RulePtrMap& ruleset,
                    bool query,bool& matching,
                    eDirection direction);
 
- AxialTree __debugStep(AxialTree& workingstring, const RulePtrMap& ruleset,
+ core::AxialTree __debugStep(core::AxialTree& workingstring, const RulePtrMap& ruleset,
 					bool query, bool& matching, eDirection direction, Debugger& debugger);
 
- AxialTree __stepWithMatching(AxialTree& workingstring,
+ core::AxialTree __stepWithMatching(core::AxialTree& workingstring,
 				              const RulePtrMap& ruleset,
 				              bool query,
                               core::StringMatching& matching);
- AxialTree __recursiveSteps(AxialTree& workingstring,
+ core::AxialTree __recursiveSteps(core::AxialTree& workingstring,
 				            const RulePtrMap& ruleset,
                             size_t maxdepth, bool& matching);
 
- void __recursiveStepInterpretation(AxialTree& workingstring,
+ void __recursiveStepInterpretation(core::AxialTree& workingstring,
 				                const RulePtrMap& ruleset,
                                 PGL::PglTurtle& turtle,
                                 boost::python::object& pyturtle,
                                 size_t maxdepth);
 
  template<class Interpreter>
- AxialTree __interpretWithRules(AxialTree& source, const RulePtrMap& rules, Interpreter& interpreter,
+ core::AxialTree __interpretWithRules(core::AxialTree& source, const RulePtrMap& rules, Interpreter& interpreter,
                                size_t depth, bool collect);
- AxialTree __interpretWithTurtle(AxialTree& source, PGL::Turtle& turtle, boost::python::object pyturtle,
+ core::AxialTree __interpretWithTurtle(core::AxialTree& source, PGL::Turtle& turtle, boost::python::object pyturtle,
                                 bool collect);
 
  RulePtrMap __getRules(eRuleType type, size_t group, eDirection direction, bool * hasQuery = NULL);
 
- void __apply_pre_process(AxialTree& workstring, bool starteach = true);
- PGL(ScenePtr) __apply_post_process(AxialTree& workstring, bool endeach = true);
+ void __apply_pre_process(core::AxialTree& workstring, bool starteach = true);
+ PGL(ScenePtr) __apply_post_process(core::AxialTree& workstring, bool endeach = true);
 
   size_t __currentGroup = 0;
   LocalContext __context;
@@ -292,7 +292,7 @@ protected:
 
   DebuggerPtr __debugger;
   boost::python::object debuggerOwner_;
-  AxialTree stepProduction(AxialTree& source, const RulePtrMap& production, bool query, bool& matched,
+  core::AxialTree stepProduction(core::AxialTree& source, const RulePtrMap& production, bool query, bool& matched,
                           eDirection direction) override;
 
 private:

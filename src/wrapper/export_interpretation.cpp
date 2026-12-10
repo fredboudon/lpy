@@ -41,9 +41,9 @@ void export_Interpretation()
 {
   def("helpTurtle",(std::string(*)())&lpy::python::helpTurtle);
   def("helpTurtle",(std::string(*)(const std::string&))&lpy::python::helpTurtle);
-  def("turtle_interpretation",(void(*)(AxialTree&,Turtle&))&lpy::python::turtle_interpretation);
-  def("turtle_partial_interpretation",(void(*)(AxialTree&,Turtle&))&lpy::python::turtle_partial_interpretation);
-  def("turtle_interpretation",(void(*)(AxialTree&,Turtle&,const core::StringMatching&))&lpy::python::turtle_interpretation);
+  def("turtle_interpretation",(void(*)(core::AxialTree&,Turtle&))&lpy::python::turtle_interpretation);
+  def("turtle_partial_interpretation",(void(*)(core::AxialTree&,Turtle&))&lpy::python::turtle_partial_interpretation);
+  def("turtle_interpretation",(void(*)(core::AxialTree&,Turtle&,const core::StringMatching&))&lpy::python::turtle_interpretation);
 }
 
 } // namespace lpy::python::wrapper

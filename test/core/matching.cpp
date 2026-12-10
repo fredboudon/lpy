@@ -9,7 +9,7 @@ using LPY(cpp::MatchModule);
 using LPY(cpp::MatchValue);
 using LPY(cpp::MatchingEngine);
 using LPY(cpp::ModuleFilter);
-using LPY(cpp::ModuleString);
+using LPY(core::AxialTree);
 using LPY(cpp::PatternArgument);
 using LPY(cpp::PatternModule);
 using LPY(cpp::PatternValue);
@@ -104,7 +104,7 @@ void matchSubpatterns()
     many.append(PatternArgument::literal(std::int64_t{2}));
     const auto c = namedCapture("C", "tail");
     const PatternString pattern{many, c};
-    const ModuleString source{numbered("A", 1), numbered("A", 2), numbered("C", 3)};
+    const AxialTree source{numbered("A", 1), numbered("A", 2), numbered("C", 3)};
     auto next = source.end();
     auto matched = source.end();
     MatchArguments captures;
@@ -142,7 +142,7 @@ void matchSubpatterns()
 
 void matchAxialContext()
 {
-    ModuleString source{numbered("A", 1), MatchModule("["), numbered("B", 2), MatchModule("]"), numbered("C", 3)};
+    AxialTree source{numbered("A", 1), MatchModule("["), numbered("B", 2), MatchModule("]"), numbered("C", 3)};
     const PatternString right{namedCapture("C", "right")};
     const PatternString left{namedCapture("A", "left")};
     auto next = source.cend();
@@ -177,7 +177,7 @@ void matchAxialContext()
 
 void matchFilteredAndScaledContext()
 {
-    const ModuleString source{numbered("A", 1), numbered("B", 2), numbered("C", 3)};
+    const AxialTree source{numbered("A", 1), numbered("B", 2), numbered("C", 3)};
     const PatternString left{namedCapture("A", "left")};
     const PatternString right{namedCapture("C", "right")};
     struct IgnoreB : ModuleFilter {

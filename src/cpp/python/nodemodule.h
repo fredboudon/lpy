@@ -75,36 +75,36 @@ public:
   inline size_t position() const
   { return std::distance(__beg,__pos); }
 
-  static NodeModule generate(AxialTree::const_iterator pos, 
-             AxialTree::const_iterator beg, 
-             AxialTree::const_iterator end,
+  static NodeModule generate(core::AxialTree::const_iterator pos,
+             core::AxialTree::const_iterator beg,
+             core::AxialTree::const_iterator end,
              const core::ConsiderFilterPtr filter = core::ConsiderFilterPtr());
 
-  NodeModule(AxialTree::const_iterator pos, 
-             AxialTree::const_iterator beg, 
-             AxialTree::const_iterator end,
+  NodeModule(core::AxialTree::const_iterator pos,
+             core::AxialTree::const_iterator beg,
+             core::AxialTree::const_iterator end,
              const core::ConsiderFilterPtr filter = core::ConsiderFilterPtr());
 
 protected:
 
-  inline std::vector<NodeModule> make_nodes(const std::vector<AxialTree::const_iterator>& pos) const
+  inline std::vector<NodeModule> make_nodes(const std::vector<core::AxialTree::const_iterator>& pos) const
   { 
 	  std::vector<NodeModule> res;
-	  for(std::vector<AxialTree::const_iterator>::const_iterator itpos = pos.begin(); itpos != pos.end(); ++itpos)
+	  for(std::vector<core::AxialTree::const_iterator>::const_iterator itpos = pos.begin(); itpos != pos.end(); ++itpos)
 		  res.push_back(NodeModule(*itpos,__beg,__end, __filter));
 	  return res;
   }
-  inline NodeModule make_node(const AxialTree::const_iterator& pos) const
+  inline NodeModule make_node(const core::AxialTree::const_iterator& pos) const
   { 
 	  return NodeModule(pos,__beg,__end, __filter);
   }
 
- /* NodeModule(AxialTree::const_iterator beg, 
-			 AxialTree::const_iterator end);*/
+ /* NodeModule(core::AxialTree::const_iterator beg,
+			 core::AxialTree::const_iterator end);*/
 
-  AxialTree::const_iterator __pos;
-  AxialTree::const_iterator __beg; 
-  AxialTree::const_iterator __end;
+  core::AxialTree::const_iterator __pos;
+  core::AxialTree::const_iterator __beg;
+  core::AxialTree::const_iterator __end;
   core::ConsiderFilterPtr         __filter;
 
 private:

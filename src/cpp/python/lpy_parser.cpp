@@ -257,7 +257,7 @@ core::ModuleClassList resolveFilterModules(const std::string& modules)
 {
     core::ModuleClassList classes;
     if (!modules.empty()) {
-        const AxialTree tree(modules);
+        const auto tree = parseAxialTree(modules);
         classes.reserve(tree.size());
         for (const auto& module : tree) classes.push_back(module.getClass());
     }
@@ -741,7 +741,7 @@ public:
         system.__importPyFunctions();
     }
 
-    std::optional<AxialTree> readAxiom()
+    std::optional<core::AxialTree> readAxiom()
     {
         if (!context.hasObject(LsysContext::AxiomVariable)) return std::nullopt;
         if (axiomIsFunction) {
@@ -751,7 +751,7 @@ public:
             return axiom;
         }
         try {
-            return AxialTree(extract<boost::python::list>(context.getObject(LsysContext::AxiomVariable)));
+            return axialTreeFromList(extract<boost::python::list>(context.getObject(LsysContext::AxiomVariable))());
         } catch (const error_already_set&) {
             PyErr_Clear();
             LsysError("Axiom has an invalid value.", filename, axiomLine);

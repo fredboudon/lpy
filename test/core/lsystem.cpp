@@ -9,7 +9,7 @@ using LPY(cpp::Lsystem);
 using LPY(cpp::LsysRule);
 using LPY(cpp::MatchArguments);
 using LPY(cpp::MatchModule);
-using LPY(cpp::ModuleString);
+using LPY(core::AxialTree);
 using LPY(cpp::PatternArgument);
 using LPY(cpp::PatternModule);
 using LPY(cpp::PatternValue);
@@ -34,7 +34,7 @@ PatternModule capture(const char* name, const char* variable)
 LsysRule rename(const char* input, const char* output)
 {
     return LsysRule({capture(input, "value")}, [output](const MatchArguments& arguments) {
-        return ModuleString{numbered(output, std::get<std::int64_t>(std::get<PatternValue>(arguments[0].value)))};
+        return AxialTree{numbered(output, std::get<std::int64_t>(std::get<PatternValue>(arguments[0].value)))};
     });
 }
 
@@ -50,10 +50,10 @@ void derive_and_decompose()
     system.setDerivationLength(2);
     for (const auto direction : {LPY(core::eForward), LPY(core::eBackward)}) {
         system.setDirection(direction);
-        assert((system.derive(1) == ModuleString{numbered("SysD", 3), numbered("SysD", 5)}));
-        assert((system.derive() == ModuleString{numbered("SysE", 3), numbered("SysE", 5)}));
+        assert((system.derive(1) == AxialTree{numbered("SysD", 3), numbered("SysD", 5)}));
+        assert((system.derive() == AxialTree{numbered("SysE", 3), numbered("SysE", 5)}));
     }
-    assert((system.decompose({numbered("SysB", 3)}) == ModuleString{numbered("SysD", 3)}));
+    assert((system.decompose({numbered("SysB", 3)}) == AxialTree{numbered("SysD", 3)}));
     assert(system.nbTotalRules() == 4 && system.nbRules(Lsystem::eProduction, 9) == 0);
 }
 
@@ -63,14 +63,14 @@ void prioritize_group_and_fall_back_after_decline()
     system.setAxiom({numbered("SysP", 0), numbered("SysP", 1)});
     system.addProductionRule(rename("SysP", "SysFallback"));
     system.addProductionRule(LsysRule({capture("SysP", "value")}, [](const MatchArguments& arguments)
-                                                        -> std::optional<ModuleString> {
+                                                        -> std::optional<AxialTree> {
         if (std::get<std::int64_t>(std::get<PatternValue>(arguments[0].value)) == 0) return std::nullopt;
-        return ModuleString{};
+        return AxialTree{};
     }), 2);
     system.setGroup(2);
-    assert((system.derive(1) == ModuleString{numbered("SysFallback", 0)}));
+    assert((system.derive(1) == AxialTree{numbered("SysFallback", 0)}));
     system.setGroup(99);
-    assert((system.derive(1) == ModuleString{numbered("SysFallback", 0), numbered("SysFallback", 1)}));
+    assert((system.derive(1) == AxialTree{numbered("SysFallback", 0), numbered("SysFallback", 1)}));
 }
 
 void derive_with_new_contexts()
@@ -79,11 +79,11 @@ void derive_with_new_contexts()
     LsysRule::Patterns left;
     left.predecessor = {capture("SysP", "value")};
     left.newLeft = {capture("SysAnchor", "anchor")};
-    system.addProductionRule(LsysRule(left, [](const MatchArguments&) { return ModuleString{numbered("SysLeft", 12)}; }));
+    system.addProductionRule(LsysRule(left, [](const MatchArguments&) { return AxialTree{numbered("SysLeft", 12)}; }));
     LsysRule::Patterns right;
     right.predecessor = {capture("SysP", "value")};
     right.newRight = {capture("SysAnchor", "anchor")};
-    system.addProductionRule(LsysRule(right, [](const MatchArguments&) { return ModuleString{numbered("SysRight", 21)}; }));
+    system.addProductionRule(LsysRule(right, [](const MatchArguments&) { return AxialTree{numbered("SysRight", 21)}; }));
     const auto anchor = numbered("SysAnchor", 1);
     const auto predecessor = numbered("SysP", 2);
     const auto forward = system.derive({anchor, predecessor}, 1);
@@ -96,20 +96,20 @@ void derive_with_new_contexts()
 void enforce_partial_bounds_and_forward_cut()
 {
     Lsystem system;
-    const ModuleString source{MatchModule("SysA"), MatchModule("SysB"), MatchModule("SysC")};
+    const AxialTree source{MatchModule("SysA"), MatchModule("SysB"), MatchModule("SysC")};
     system.addProductionRule(LsysRule({PatternModule("SysA"), PatternModule("SysB")}, [](const MatchArguments&) {
-        return ModuleString{MatchModule("SysPair")};
+        return AxialTree{MatchModule("SysPair")};
     }));
-    assert((system.partial_derivation(source, 0, 1) == ModuleString{MatchModule("SysA")}));
-    assert((system.partial_derivation(source, 0, 2) == ModuleString{MatchModule("SysPair")}));
+    assert((system.partial_derivation(source, 0, 1) == AxialTree{MatchModule("SysA")}));
+    assert((system.partial_derivation(source, 0, 2) == AxialTree{MatchModule("SysPair")}));
     assert(system.partial_derivation(source, 99, 2).empty());
     system.setDirection(LPY(core::eBackward));
-    assert((system.partial_derivation(source, 1, 1) == ModuleString{MatchModule("SysB")}));
+    assert((system.partial_derivation(source, 1, 1) == AxialTree{MatchModule("SysB")}));
 
     system.setDirection(LPY(core::eForward));
-    const ModuleString branch{MatchModule("SysA"), MatchModule("["), MatchModule("%"), MatchModule("SysB"),
+    const AxialTree branch{MatchModule("SysA"), MatchModule("["), MatchModule("%"), MatchModule("SysB"),
                               MatchModule("]"), MatchModule("SysC")};
-    assert((system.derive(branch, 1) == ModuleString{MatchModule("SysA"), MatchModule("["),
+    assert((system.derive(branch, 1) == AxialTree{MatchModule("SysA"), MatchModule("["),
                                                    MatchModule("]"), MatchModule("SysC")}));
 }
 
@@ -125,24 +125,24 @@ void share_metadata_and_interpretation()
     assert(system.nbInterpretationRules(0) == 2 && system.interpretationRule(0, 0).predecessor().size() == 1);
     assert(system.nbProductionRules(0) == 0 && system.nbDecompositionRules(1) == 0);
     system.setInterpretationMaxDepth(2);
-    assert((system.interpret(system.getAxiom()) == ModuleString{numbered("SysDrawing", 3)}));
-    const ModuleString branch{MatchModule("["), numbered("SysInput", 3), MatchModule("%"), numbered("SysInput", 7),
+    assert((system.interpret(system.getAxiom()) == AxialTree{numbered("SysDrawing", 3)}));
+    const AxialTree branch{MatchModule("["), numbered("SysInput", 3), MatchModule("%"), numbered("SysInput", 7),
                               MatchModule("]")};
-    assert((system.interpret(branch) == ModuleString{MatchModule("["), numbered("SysDrawing", 3), MatchModule("]")}));
+    assert((system.interpret(branch) == AxialTree{MatchModule("["), numbered("SysDrawing", 3), MatchModule("]")}));
 }
 
 void debug_using_stable_positions()
 {
     struct Probe : Lsystem::Debugger {
-        using Iterator = ModuleString::const_iterator;
+        using Iterator = AxialTree::const_iterator;
         std::vector<std::size_t> matched;
         std::size_t failures = 0;
-        void total_match(Iterator first, Iterator last, const ModuleString&, std::size_t length,
+        void total_match(Iterator first, Iterator last, const AxialTree&, std::size_t length,
                          const LsysRule*, MatchArguments) override {
             assert(sourcePosition(last) == sourcePosition(first) + 1 && length == 1);
             matched.push_back(sourcePosition(first));
         }
-        bool error_match(Iterator, Iterator, const ModuleString&, const LsysRule*, MatchArguments) override {
+        bool error_match(Iterator, Iterator, const AxialTree&, const LsysRule*, MatchArguments) override {
             assert(std::current_exception());
             ++failures;
             return true;
@@ -151,7 +151,7 @@ void debug_using_stable_positions()
 
     Lsystem system;
     system.setAxiom({numbered("DbgA", 1), numbered("DbgA", 2)});
-    system.addProductionRule(LsysRule({capture("DbgA", "value")}, [](const MatchArguments&) -> ModuleString {
+    system.addProductionRule(LsysRule({capture("DbgA", "value")}, [](const MatchArguments&) -> AxialTree {
         throw std::runtime_error("rule declined through an exception");
     }));
     system.addProductionRule(rename("DbgA", "DbgB"));
@@ -161,7 +161,7 @@ void debug_using_stable_positions()
     system.setDebugger(debugger);
     for (const auto direction : {LPY(core::eForward), LPY(core::eBackward)}) {
         system.setDirection(direction);
-        assert((system.derive(1) == ModuleString{numbered("DbgB", 1), numbered("DbgB", 2)}));
+        assert((system.derive(1) == AxialTree{numbered("DbgB", 1), numbered("DbgB", 2)}));
     }
     assert((debugger->matched == std::vector<std::size_t>{1, 1}));
     assert(debugger->failures == 4);
@@ -171,6 +171,7 @@ void debug_using_stable_positions()
 int main()
 {
     static_assert(std::is_abstract_v<LPY(core::Lsystem)<LsysRule>>);
+    static_assert(std::is_same_v<decltype(std::declval<Lsystem&>().derive()), LPY(core::AxialTree)>);
     derive_and_decompose();
     prioritize_group_and_fall_back_after_decline();
     derive_with_new_contexts();

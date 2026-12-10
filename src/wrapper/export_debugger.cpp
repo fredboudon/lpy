@@ -47,32 +47,32 @@ public:
     PyLpyDebugger() : Lsystem::Debugger(), bp::wrapper<Lsystem::Debugger>()
       {  }
 
-	virtual void begin(const AxialTree& _src, eDirection dir) {
+	virtual void begin(const core::AxialTree& _src, eDirection dir) {
         PythonInterpreterAcquirer py;
         if (bp::override func = this->get_override("begin")){
-			reference_existing_object::apply<AxialTree*>::type lstringconverter;
+			reference_existing_object::apply<core::AxialTree*>::type lstringconverter;
 			bp::call<void>(func.ptr(),object( handle<>(lstringconverter(_src))),bp::object(dir)); 
 
 		}
 	}
 
-	virtual void end(const AxialTree& result) { 
+	virtual void end(const core::AxialTree& result) {
         PythonInterpreterAcquirer py;
         if (bp::override func = this->get_override("end")){
-			reference_existing_object::apply<AxialTree*>::type lstringconverter;
+			reference_existing_object::apply<core::AxialTree*>::type lstringconverter;
 			bp::call<void>(func.ptr(),object( handle<>(lstringconverter(result)))); 
 
 		}
 	}
 
-	virtual void partial_match(AxialTree::const_iterator match_beg, 
-							 AxialTree::const_iterator match_end,
-							 const AxialTree& dest, const LsysRule * rule,
+	virtual void partial_match(core::AxialTree::const_iterator match_beg,
+							 core::AxialTree::const_iterator match_end,
+							 const core::AxialTree& dest, const LsysRule * rule,
 							 const ArgList args) 
 	{ 
         PythonInterpreterAcquirer py;
         if (bp::override func = this->get_override("partial_match")){
-			reference_existing_object::apply<AxialTree*>::type lstringconverter;
+			reference_existing_object::apply<core::AxialTree*>::type lstringconverter;
 			reference_existing_object::apply<LsysRule*>::type ruleconverter;
 			bp::call<void>(func.ptr(),bp::object(sourcePosition(match_beg)),
 						   bp::object(sourcePosition(match_end)),
@@ -81,15 +81,15 @@ public:
 		}
 	}
 
-	virtual bool error_match(AxialTree::const_iterator match_beg, 
-							 AxialTree::const_iterator match_end,
-							 const AxialTree& dest, const LsysRule * rule,
+	virtual bool error_match(core::AxialTree::const_iterator match_beg,
+							 core::AxialTree::const_iterator match_end,
+							 const core::AxialTree& dest, const LsysRule * rule,
 							 const ArgList args) 
 	{ 
 
         PythonInterpreterAcquirer py;
         if (bp::override func = this->get_override("error_match")){
-			reference_existing_object::apply<AxialTree*>::type lstringconverter;
+			reference_existing_object::apply<core::AxialTree*>::type lstringconverter;
 			reference_existing_object::apply<LsysRule*>::type ruleconverter;
 			PyObject * ptype, * pvalue, * ptraceback;
 			PyErr_Fetch(&ptype, &pvalue, &ptraceback);
@@ -107,15 +107,15 @@ public:
 		return false;
 	}
 
-	virtual void total_match(AxialTree::const_iterator match_beg, 
-							 AxialTree::const_iterator match_end,
-							 const AxialTree& dest, size_t prodlength,
+	virtual void total_match(core::AxialTree::const_iterator match_beg,
+							 core::AxialTree::const_iterator match_end,
+							 const core::AxialTree& dest, size_t prodlength,
 							 const LsysRule * rule,
 							 const ArgList args) 
 	{
         PythonInterpreterAcquirer py;
         if (bp::override func = this->get_override("total_match")){
-			reference_existing_object::apply<AxialTree*>::type lstringconverter;
+			reference_existing_object::apply<core::AxialTree*>::type lstringconverter;
 			reference_existing_object::apply<LsysRule*>::type ruleconverter;
 			bp::call<void>(func.ptr(), bp::object(sourcePosition(match_beg)),
 						   bp::object(sourcePosition(match_end)),
@@ -124,12 +124,12 @@ public:
 						   toPyList(args)); 
 		}
 	}
-	virtual void identity(AxialTree::const_iterator match_pos, 
-							 const AxialTree& dest) 
+	virtual void identity(core::AxialTree::const_iterator match_pos,
+							 const core::AxialTree& dest)
 	{
         PythonInterpreterAcquirer py;
         if (bp::override func = this->get_override("identity")){
-			reference_existing_object::apply<AxialTree*>::type lstringconverter;
+			reference_existing_object::apply<core::AxialTree*>::type lstringconverter;
 			bp::call<void>(func.ptr(),bp::object(sourcePosition(match_pos)),
 						   object( handle<>(lstringconverter(dest)))); 
 		}

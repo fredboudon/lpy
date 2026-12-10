@@ -88,6 +88,30 @@ typename LString::const_iterator int_to_iter(const LString* tree, int pos)
 }
 
 
+// The element binding selects the parameter representation. The search uses only
+// the class name and arity, so both public tree types can share these overloads.
+template<class Tree, class Module, class Pattern>
+struct TreeSearchBindings : boost::python::def_visitor<TreeSearchBindings<Tree, Module, Pattern>> {
+    template<class Class>
+    void visit(Class& cls) const {
+        using namespace boost::python;
+        cls.def("count", +[](const Tree& tree, const std::string& name) { return tree.count(name); })
+           .def("count", +[](const Tree& tree, const std::string& name, std::size_t arity) { return tree.count(name, arity); })
+           .def("count", +[](const Tree& tree, const Module& module) { return tree.count(module); })
+           .def("find", +[](const Tree& tree, const std::string& name, int start, int stop) {
+               return iter_to_int(&tree, tree.find(name, bound(tree, start), bound(tree, stop)));
+           }, (arg("pattern"), arg("start") = 0, arg("end") = INT_MAX))
+           .def("find", +[](const Tree& tree, const Pattern& pattern, int start, int stop) {
+               return iter_to_int(&tree, tree.find(pattern.name(), pattern.size(), bound(tree, start), bound(tree, stop)));
+           }, (arg("pattern"), arg("start") = 0, arg("end") = INT_MAX));
+    }
+
+private:
+    static typename Tree::const_iterator bound(const Tree& tree, int index) {
+        return index == INT_MAX ? tree.end() : int_to_iter(&tree, index);
+    }
+};
+
 template<class LString>
 boost::python::object py_roots(const LString* tree, const core::ModuleFilter* filter = nullptr)
 { return veciter_to_list(tree,tree->roots(filter)); }

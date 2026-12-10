@@ -50,8 +50,8 @@ namespace lpy::python {
 
 /*---------------------------------------------------------------------------*/
 
-class LPY_API LsysContext : public core::LsysContextWithProduction<AxialTree> {
-  using Base = core::LsysContextWithProduction<AxialTree>;
+class LPY_API LsysContext : public core::LsysContextWithProduction {
+  using Base = core::LsysContextWithProduction;
 public:
   friend class Lsystem;
   friend class LsysRule;
@@ -81,23 +81,23 @@ public:
 
   /** The Start, End, StartEach, EndEach and PostDraw execution */
   boost::python::object start();
-  boost::python::object start(AxialTree&);
+  boost::python::object start(core::AxialTree&);
 
   boost::python::object startEach();
-  boost::python::object startEach(AxialTree&);
+  boost::python::object startEach(core::AxialTree&);
 
   boost::python::object end();
-  boost::python::object end(AxialTree&);
-  boost::python::object end(AxialTree&, const PGL::ScenePtr&);
+  boost::python::object end(core::AxialTree&);
+  boost::python::object end(core::AxialTree&, const PGL::ScenePtr&);
 
   boost::python::object endEach();
-  boost::python::object endEach(AxialTree&);
-  boost::python::object endEach(AxialTree&, const PGL::ScenePtr&);
+  boost::python::object endEach(core::AxialTree&);
+  boost::python::object endEach(core::AxialTree&, const PGL::ScenePtr&);
 
   void postDraw();
 
-  AxialTree startInterpretation(boost::python::object turtle = boost::python::object(), const AxialTree& workingstring = AxialTree());
-  AxialTree endInterpretation(boost::python::object turtle = boost::python::object(), const AxialTree& workingstring = AxialTree());
+  core::AxialTree startInterpretation(boost::python::object turtle = boost::python::object(), const core::AxialTree& workingstring = core::AxialTree());
+  core::AxialTree endInterpretation(boost::python::object turtle = boost::python::object(), const core::AxialTree& workingstring = core::AxialTree());
 
   inline bool hasStartFunction() const { return hasObject("Start"); }
   inline bool hasStartEachFunction() const { return hasObject("StartEach"); }
@@ -186,7 +186,7 @@ public:
   using Base::nproduce;
 
   inline void nproduce(const boost::python::list& prod)
-  { nproduce(AxialTree(prod)); }
+  { nproduce(axialTreeFromList(prod)); }
 
   /** parametric production */
   inline void add_pproduction(const ParametricProductionPtr pprod)
@@ -199,11 +199,11 @@ public:
   { return __paramproductions; }
 
 
-  inline AxialTree generate(size_t pprod_id, const bp::list& args)
+  inline core::AxialTree generate(size_t pprod_id, const bp::list& args)
   {  return ParametricProduction::get(pprod_id)->generate(args); }
 
 
-  inline AxialTree generate(const bp::tuple& args)
+  inline core::AxialTree generate(const bp::tuple& args)
   { size_t pprod_id = bp::extract<size_t>(args[0])();
 	return ParametricProduction::get(pprod_id)->generate(args); }
 
@@ -294,8 +294,8 @@ public:
 protected:
   boost::python::dict __locals;
 
-  boost::python::object controlMethod(const std::string&, AxialTree&);
-  boost::python::object controlMethod(const std::string&, AxialTree&, const PGL::ScenePtr&);
+  boost::python::object controlMethod(const std::string&, core::AxialTree&);
+  boost::python::object controlMethod(const std::string&, core::AxialTree&, const PGL::ScenePtr&);
 
   /// initialise context using python function in namespace.
   bool __initialise();
@@ -401,14 +401,14 @@ protected:
 
 /*---------------------------------------------------------------------------*/
 
-inline void LPY_API nproduce(const AxialTree& prod)
+inline void LPY_API nproduce(const core::AxialTree& prod)
 { LsysContext::currentContext()->nproduce(prod); }
 
 inline void LPY_API nproduce(const boost::python::list& prod)
 { LsysContext::currentContext()->nproduce(prod); }
 
 inline void LPY_API nproduce(const std::string& modules)
-{ LsysContext::currentContext()->nproduce(AxialTree(modules)); }
+{ LsysContext::currentContext()->nproduce(parseAxialTree(modules)); }
 
 inline void LPY_API pproduce(size_t id, const boost::python::list& args)
 { LsysContext::currentContext()->pproduce(id,args); }

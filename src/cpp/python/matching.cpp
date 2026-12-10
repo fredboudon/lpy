@@ -40,8 +40,8 @@ namespace {
 struct PythonMatching : ArgsCollector, core::ModuleArgumentReader<ParamModule::ParameterList> {
     using PatternModule = lpy::python::PatternModule;
     using PatternString = lpy::python::PatternString;
-    using Iterator = AxialTree::const_iterator;
-    using IteratorMap = AxialTree::IteratorMap;
+    using Iterator = core::AxialTree::const_iterator;
+    using IteratorMap = core::AxialTree::IteratorMap;
     using Filter = core::ConsiderFilterPtr;
     using Arguments = ArgList;
 
@@ -128,13 +128,13 @@ bool MatchingEngine::module_match(
 }
 
 bool MatchingEngine::match(
-    AxialTree::const_iterator matching_start,
-    AxialTree::const_iterator string_begin,
-    AxialTree::const_iterator string_end,
+    core::AxialTree::const_iterator matching_start,
+    core::AxialTree::const_iterator string_begin,
+    core::AxialTree::const_iterator string_end,
     PatternString::const_iterator pattern_begin,
     PatternString::const_iterator pattern_end,
-    AxialTree::const_iterator& matching_end,
-    AxialTree::const_iterator& last_matched,
+    core::AxialTree::const_iterator& matching_end,
+    core::AxialTree::const_iterator& last_matched,
     const core::ConsiderFilterPtr filter,
     ArgList& params)
 {
@@ -142,12 +142,12 @@ bool MatchingEngine::match(
 }
 
 bool MatchingEngine::reverse_match(
-    AxialTree::const_iterator matching_start,
-    AxialTree::const_iterator string_begin,
-    AxialTree::const_iterator string_end,
+    core::AxialTree::const_iterator matching_start,
+    core::AxialTree::const_iterator string_begin,
+    core::AxialTree::const_iterator string_end,
     PatternString::const_reverse_iterator pattern_rbegin,
     PatternString::const_reverse_iterator pattern_rend,
-    AxialTree::const_iterator& matching_end,
+    core::AxialTree::const_iterator& matching_end,
     const core::ConsiderFilterPtr filter,
     ArgList& params)
 {
@@ -155,30 +155,30 @@ bool MatchingEngine::reverse_match(
 }
 
 bool MatchingEngine::right_match(
-    AxialTree::const_iterator matching_start,
-    AxialTree::const_iterator string_begin,
-    AxialTree::const_iterator string_end,
+    core::AxialTree::const_iterator matching_start,
+    core::AxialTree::const_iterator string_begin,
+    core::AxialTree::const_iterator string_end,
     PatternString::const_iterator pattern_begin,
     PatternString::const_iterator pattern_end,
-    AxialTree::const_iterator& last_matched,
-    AxialTree::const_iterator& matching_end,
+    core::AxialTree::const_iterator& last_matched,
+    core::AxialTree::const_iterator& matching_end,
     const core::ConsiderFilterPtr filter,
     ArgList& params,
-    AxialTree::IteratorMap* itermap)
+    core::AxialTree::IteratorMap* itermap)
 {
     return Engine::right_match(matching_start, string_begin, string_end, pattern_begin, pattern_end, last_matched, matching_end, filter, params, itermap);
 }
 
 bool MatchingEngine::left_match(
-    AxialTree::const_iterator matching_start,
-    AxialTree::const_iterator string_begin,
-    AxialTree::const_iterator string_end,
+    core::AxialTree::const_iterator matching_start,
+    core::AxialTree::const_iterator string_begin,
+    core::AxialTree::const_iterator string_end,
     PatternString::const_reverse_iterator pattern_rbegin,
     PatternString::const_reverse_iterator pattern_rend,
-    AxialTree::const_iterator& matching_end,
+    core::AxialTree::const_iterator& matching_end,
     const core::ConsiderFilterPtr filter,
     ArgList& params,
-    AxialTree::IteratorMap* itermap)
+    core::AxialTree::IteratorMap* itermap)
 {
     return Engine::left_match(matching_start, string_begin, string_end, pattern_rbegin, pattern_rend, matching_end, filter, params, itermap);
 }
@@ -215,13 +215,13 @@ bool MatchingImplementation::module_matching_with_star_and_valueconstraints(
 }
 
 bool MatchingImplementation::string_exact_match(
-    AxialTree::const_iterator matching_start,
-    AxialTree::const_iterator string_begin,
-    AxialTree::const_iterator string_end,
+    core::AxialTree::const_iterator matching_start,
+    core::AxialTree::const_iterator string_begin,
+    core::AxialTree::const_iterator string_end,
     PatternString::const_iterator pattern_begin,
     PatternString::const_iterator pattern_end,
-    AxialTree::const_iterator& matching_end,
-    AxialTree::const_iterator& last_matched,
+    core::AxialTree::const_iterator& matching_end,
+    core::AxialTree::const_iterator& last_matched,
     const core::ConsiderFilterPtr filter,
     ArgList& params)
 {
@@ -229,12 +229,12 @@ bool MatchingImplementation::string_exact_match(
 }
 
 bool MatchingImplementation::string_exact_reverse_match(
-    AxialTree::const_iterator matching_start,
-    AxialTree::const_iterator string_begin,
-    AxialTree::const_iterator string_end,
+    core::AxialTree::const_iterator matching_start,
+    core::AxialTree::const_iterator string_begin,
+    core::AxialTree::const_iterator string_end,
     PatternString::const_reverse_iterator pattern_rbegin,
     PatternString::const_reverse_iterator pattern_rend,
-    AxialTree::const_iterator& matching_end,
+    core::AxialTree::const_iterator& matching_end,
     const core::ConsiderFilterPtr filter,
     ArgList& params)
 {
@@ -242,117 +242,117 @@ bool MatchingImplementation::string_exact_reverse_match(
 }
 
 bool MatchingImplementation::string_right_match(
-    AxialTree::const_iterator matching_start,
-    AxialTree::const_iterator string_begin,
-    AxialTree::const_iterator string_end,
+    core::AxialTree::const_iterator matching_start,
+    core::AxialTree::const_iterator string_begin,
+    core::AxialTree::const_iterator string_end,
     PatternString::const_iterator pattern_begin,
     PatternString::const_iterator pattern_end,
-    AxialTree::const_iterator& last_matched,
-    AxialTree::const_iterator& matching_end,
+    core::AxialTree::const_iterator& last_matched,
+    core::AxialTree::const_iterator& matching_end,
     const core::ConsiderFilterPtr filter,
     ArgList& params,
-    AxialTree::IteratorMap* itermap)
+    core::AxialTree::IteratorMap* itermap)
 {
     return Engine::right_match(matching_start, string_begin, string_end, pattern_begin, pattern_end, last_matched, matching_end, filter, params, itermap, Engine::eString);
 }
 
 bool MatchingImplementation::string_left_match(
-    AxialTree::const_iterator matching_start,
-    AxialTree::const_iterator string_begin,
-    AxialTree::const_iterator string_end,
+    core::AxialTree::const_iterator matching_start,
+    core::AxialTree::const_iterator string_begin,
+    core::AxialTree::const_iterator string_end,
     PatternString::const_reverse_iterator pattern_rbegin,
     PatternString::const_reverse_iterator pattern_rend,
-    AxialTree::const_iterator& matching_end,
+    core::AxialTree::const_iterator& matching_end,
     const core::ConsiderFilterPtr filter,
     ArgList& params,
-    AxialTree::IteratorMap* itermap)
+    core::AxialTree::IteratorMap* itermap)
 {
     return Engine::left_match(matching_start, string_begin, string_end, pattern_rbegin, pattern_rend, matching_end, filter, params, itermap, Engine::eString);
 }
 
 bool MatchingImplementation::tree_right_match(
-    AxialTree::const_iterator matching_start,
-    AxialTree::const_iterator string_beg,
-    AxialTree::const_iterator string_end,
+    core::AxialTree::const_iterator matching_start,
+    core::AxialTree::const_iterator string_beg,
+    core::AxialTree::const_iterator string_end,
     PatternString::const_iterator pattern_begin,
     PatternString::const_iterator pattern_end,
-    AxialTree::const_iterator& last_matched,
-    AxialTree::const_iterator& matching_end,
+    core::AxialTree::const_iterator& last_matched,
+    core::AxialTree::const_iterator& matching_end,
     const core::ConsiderFilterPtr filter,
     ArgList& params,
-    AxialTree::IteratorMap* itermap)
+    core::AxialTree::IteratorMap* itermap)
 {
     return Engine::right_match(matching_start, string_beg, string_end, pattern_begin, pattern_end, last_matched, matching_end, filter, params, itermap, Engine::eAxialTree);
 }
 
 bool MatchingImplementation::tree_left_match(
-    AxialTree::const_iterator matching_start,
-    AxialTree::const_iterator string_begin,
-    AxialTree::const_iterator string_end,
+    core::AxialTree::const_iterator matching_start,
+    core::AxialTree::const_iterator string_begin,
+    core::AxialTree::const_iterator string_end,
     PatternString::const_reverse_iterator pattern_rbegin,
     PatternString::const_reverse_iterator pattern_rend,
-    AxialTree::const_iterator& matching_end,
+    core::AxialTree::const_iterator& matching_end,
     const core::ConsiderFilterPtr filter,
     ArgList& params,
-    AxialTree::IteratorMap* itermap)
+    core::AxialTree::IteratorMap* itermap)
 {
     return Engine::left_match(matching_start, string_begin, string_end, pattern_rbegin, pattern_rend, matching_end, filter, params, itermap, Engine::eAxialTree);
 }
 
 bool MatchingImplementation::mstree_left_match(
-    AxialTree::const_iterator matching_start,
-    AxialTree::const_iterator string_begin,
-    AxialTree::const_iterator string_end,
+    core::AxialTree::const_iterator matching_start,
+    core::AxialTree::const_iterator string_begin,
+    core::AxialTree::const_iterator string_end,
     PatternString::const_reverse_iterator pattern_rbegin,
     PatternString::const_reverse_iterator pattern_rend,
-    AxialTree::const_iterator& matching_end,
+    core::AxialTree::const_iterator& matching_end,
     const core::ConsiderFilterPtr filter,
     ArgList& params,
-    AxialTree::IteratorMap* itermap)
+    core::AxialTree::IteratorMap* itermap)
 {
     return Engine::left_match(matching_start, string_begin, string_end, pattern_rbegin, pattern_rend, matching_end, filter, params, itermap, Engine::eMScaleAxialTree);
 }
 
 bool MatchingImplementation::mltree_left_match(
-    AxialTree::const_iterator matching_start,
-    AxialTree::const_iterator string_begin,
-    AxialTree::const_iterator string_end,
+    core::AxialTree::const_iterator matching_start,
+    core::AxialTree::const_iterator string_begin,
+    core::AxialTree::const_iterator string_end,
     PatternString::const_reverse_iterator pattern_rbegin,
     PatternString::const_reverse_iterator pattern_rend,
-    AxialTree::const_iterator& matching_end,
+    core::AxialTree::const_iterator& matching_end,
     const core::ConsiderFilterPtr filter,
     ArgList& params,
-    AxialTree::IteratorMap* itermap)
+    core::AxialTree::IteratorMap* itermap)
 {
     return Engine::left_match(matching_start, string_begin, string_end, pattern_rbegin, pattern_rend, matching_end, filter, params, itermap, Engine::eMLevelAxialTree);
 }
 
 bool MatchingImplementation::mstree_right_match(
-    AxialTree::const_iterator matching_start,
-    AxialTree::const_iterator string_beg,
-    AxialTree::const_iterator string_end,
+    core::AxialTree::const_iterator matching_start,
+    core::AxialTree::const_iterator string_beg,
+    core::AxialTree::const_iterator string_end,
     PatternString::const_iterator pattern_begin,
     PatternString::const_iterator pattern_end,
-    AxialTree::const_iterator& last_matched,
-    AxialTree::const_iterator& matching_end,
+    core::AxialTree::const_iterator& last_matched,
+    core::AxialTree::const_iterator& matching_end,
     const core::ConsiderFilterPtr filter,
     ArgList& params,
-    AxialTree::IteratorMap* itermap)
+    core::AxialTree::IteratorMap* itermap)
 {
     return Engine::right_match(matching_start, string_beg, string_end, pattern_begin, pattern_end, last_matched, matching_end, filter, params, itermap, Engine::eMScaleAxialTree);
 }
 
 bool MatchingImplementation::mltree_right_match(
-    AxialTree::const_iterator matching_start,
-    AxialTree::const_iterator string_beg,
-    AxialTree::const_iterator string_end,
+    core::AxialTree::const_iterator matching_start,
+    core::AxialTree::const_iterator string_beg,
+    core::AxialTree::const_iterator string_end,
     PatternString::const_iterator pattern_begin,
     PatternString::const_iterator pattern_end,
-    AxialTree::const_iterator& last_matched,
-    AxialTree::const_iterator& matching_end,
+    core::AxialTree::const_iterator& last_matched,
+    core::AxialTree::const_iterator& matching_end,
     const core::ConsiderFilterPtr filter,
     ArgList& params,
-    AxialTree::IteratorMap* itermap)
+    core::AxialTree::IteratorMap* itermap)
 {
     return Engine::right_match(matching_start, string_beg, string_end, pattern_begin, pattern_end, last_matched, matching_end, filter, params, itermap, Engine::eMLevelAxialTree);
 }

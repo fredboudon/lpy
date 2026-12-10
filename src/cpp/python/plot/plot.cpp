@@ -158,40 +158,40 @@ void saveImage(const std::string& fname, const std::string& format)
 
 /*---------------------------------------------------------------------------*/
 
-void plot(AxialTree& tree){
+void plot(core::AxialTree& tree){
   plot(tree,LsysContext::currentContext()->turtle);
 }
 
-void plot(AxialTree& tree, PglTurtle& turtle){
+void plot(core::AxialTree& tree, PglTurtle& turtle){
   // PGLViewerApplication::display(scene(tree,turtle));
   __PLOT(scene(tree,turtle));
 }
 
-void plot(AxialTree& tree,core::StringMatching& matching){
+void plot(core::AxialTree& tree,core::StringMatching& matching){
   plot(tree,matching,LsysContext::currentContext()->turtle);
 }
 
-void plot(AxialTree& tree,core::StringMatching& matching, PglTurtle& turtle){
+void plot(core::AxialTree& tree,core::StringMatching& matching, PglTurtle& turtle){
   // PGLViewerApplication::display(scene(tree,turtle));
   __PLOT(scene(tree,matching,turtle));
 }
 
 /*---------------------------------------------------------------------------*/
 
-ScenePtr scene(AxialTree& tree){
+ScenePtr scene(core::AxialTree& tree){
   return scene(tree,LsysContext::currentContext()->turtle);
 }
 
-ScenePtr scene(AxialTree& tree, PglTurtle& turtle){
+ScenePtr scene(core::AxialTree& tree, PglTurtle& turtle){
   turtle_interpretation(tree,turtle);
   return turtle.getScene();
 }
 
-ScenePtr scene(AxialTree& tree,core::StringMatching& matching){
+ScenePtr scene(core::AxialTree& tree,core::StringMatching& matching){
   return scene(tree,matching,LsysContext::currentContext()->turtle);
 }
 
-ScenePtr scene(AxialTree& tree,core::StringMatching& matching, PglTurtle& turtle){
+ScenePtr scene(core::AxialTree& tree,core::StringMatching& matching, PglTurtle& turtle){
   turtle_interpretation(tree,turtle,matching);
   return turtle.getScene();
 }

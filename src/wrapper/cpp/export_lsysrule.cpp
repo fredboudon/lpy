@@ -14,7 +14,6 @@ using LPY(cpp::MatchArguments);
 using LPY(cpp::ParamModule);
 using LPY(cpp::MatchValue);
 using LPY(cpp::ModuleFilter);
-using LPY(cpp::AxialTree);
 using LPY(cpp::PatternModule);
 using LPY(cpp::IteratorCapture);
 using PatternString = LsysRule::Pattern;
@@ -88,7 +87,7 @@ LsysRule* make_rule(const bp::object& predecessor, const bp::object& body, const
     patterns.right = pattern_string(right);
     patterns.newLeft = pattern_string(newLeft);
     patterns.newRight = pattern_string(newRight);
-    return new LsysRule(std::move(patterns), [body](const MatchArguments& captures) -> std::optional<AxialTree> {
+    return new LsysRule(std::move(patterns), [body](const MatchArguments& captures) -> std::optional<core::AxialTree> {
         const bp::object result = body(MatchValueConverter{}(captures));
         if (result.is_none()) return std::nullopt;
         return module_string(result);
@@ -99,7 +98,7 @@ bp::object apply(const LsysRule& rule, const bp::object& captures)
 {
     bool applied = false;
     auto production = captures.is_none() ? rule.apply(&applied) : rule.apply(from_captures(captures), &applied);
-    return applied ? bp::object(production) : bp::object();
+    return applied ? bp::object(AxialTreeCpp(production)) : bp::object();
 }
 
 // Own the inspected strings until the rule and any attached filter finish using their iterators.
@@ -107,7 +106,7 @@ template<LPY(core::eDirection) Direction>
 bp::object match(const LsysRule& rule, const bp::object& source, Py_ssize_t index, const bp::object& destination)
 {
     const auto input = module_string(source);
-    const auto output = destination.is_none() ? AxialTree{} : module_string(destination);
+    const auto output = destination.is_none() ? AxialTreeCpp{} : module_string(destination);
     const auto start = starting_at(input, index);
     auto next = start;
     MatchArguments captures;
@@ -141,11 +140,11 @@ void export_cpp_lsysrule()
                                                     bp::arg("destination") = bp::object()))
         .def("apply", apply, (bp::arg("captures") = bp::object()))
         .def("__call__", apply, (bp::arg("captures") = bp::object()))
-        .def("applyTo", +[](const LsysRule& rule, AxialTree& destination, const bp::object& captures, LPY(core::eDirection) direction) {
+        .def("applyTo", +[](const LsysRule& rule, AxialTreeCpp& destination, const bp::object& captures, LPY(core::eDirection) direction) {
             return rule.applyTo(destination, from_captures(captures), nullptr, direction);
         }, (bp::arg("destination"), bp::arg("captures"), bp::arg("direction") = LPY(core::eForward)))
         .def("process", +[](const LsysRule& rule, const bp::object& source, LPY(core::eDirection) direction) {
-            return rule.process(module_string(source), direction);
+            return AxialTreeCpp(rule.process(module_string(source), direction));
         }, (bp::arg("source"), bp::arg("direction") = LPY(core::eForward)));
 }
 

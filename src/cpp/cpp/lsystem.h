@@ -30,7 +30,7 @@ public:
 
     LsysContext& context() { return context_; }
     const LsysContext& context() const { return context_; }
-    void setAxiom(const AxialTree& axiom) {
+    void setAxiom(const core::AxialTree& axiom) {
         if (context_.axiomDecompositionEnabled()) {
             core::ContextMaintainer<LsysContext> scope(&context_);
             setDecomposedAxiom(axiom, getGroup());
@@ -46,37 +46,37 @@ public:
         context_.clear();
     }
 
-    AxialTree derive() { return derive(getAxiom(), derivationLength()); }
-    AxialTree derive(std::size_t iterations) { return derive(getAxiom(), iterations); }
-    AxialTree derive(const AxialTree& source, std::size_t iterations) {
-        AxialTree result = source;
+    core::AxialTree derive() { return derive(getAxiom(), derivationLength()); }
+    core::AxialTree derive(std::size_t iterations) { return derive(getAxiom(), iterations); }
+    core::AxialTree derive(const core::AxialTree& source, std::size_t iterations) {
+        core::AxialTree result = source;
         if (result.empty() || empty()) return result;
         core::ContextMaintainer<LsysContext> scope(&context_);
         context_.enableEarlyReturn(false);
         deriveSteps(result, iterations, context_.return_if_no_matching, false,
-                    [this](AxialTree&, std::size_t index) {
+                    [this](core::AxialTree&, std::size_t index) {
                         context_.setIterationNb(index + 1);
                         return IterationControl{getDirection(), getGroup()};
                     },
-                    [this](AxialTree&, std::size_t) { return !context_.isEarlyReturnEnabled(); });
+                    [this](core::AxialTree&, std::size_t) { return !context_.isEarlyReturnEnabled(); });
         context_.enableEarlyReturn(false);
         return result;
     }
 
-    AxialTree decompose(const AxialTree& source) const {
+    core::AxialTree decompose(const core::AxialTree& source) const {
         core::ContextMaintainer<LsysContext> scope(&context_);
         return decomposeString(source, getGroup());
     }
-    AxialTree partial_derivation(const AxialTree& source, std::size_t offset, std::size_t length) const {
+    core::AxialTree partial_derivation(const core::AxialTree& source, std::size_t offset, std::size_t length) const {
         core::ContextMaintainer<LsysContext> scope(&context_);
         return partialRewrite(source, offset, length, {getDirection(), getGroup()});
     }
-    AxialTree interpret(const AxialTree& source) const {
+    core::AxialTree interpret(const core::AxialTree& source) const {
         core::ContextMaintainer<LsysContext> scope(&context_);
         const auto rules = selectRules(eInterpretation, getGroup(), eForward);
         if (rules.empty()) return source;
-        AxialTree working = source;
-        AxialTree output;
+        core::AxialTree working = source;
+        core::AxialTree output;
         struct Interpreter {
             void interpret(core::ParamModule&) const {}
             void parameters(MatchArguments&) const {}
@@ -86,7 +86,7 @@ public:
         traverseInterpretation(working, rules, interpretationMaxDepth(), interpreter, &output, false);
         return output;
     }
-    LPY_API PGL::ScenePtr sceneInterpretation(const AxialTree& source) const;
+    LPY_API PGL::ScenePtr sceneInterpretation(const core::AxialTree& source) const;
 
     void setDebugger(std::shared_ptr<Debugger> debugger) { debugger_ = std::move(debugger); }
     std::shared_ptr<Debugger> getDebugger() const { return debugger_; }
@@ -97,10 +97,10 @@ private:
     class SourceBuilder;
     void loadDocument(const core::syntax::SourceDocument& document, const std::string& filename);
 
-    AxialTree stepProduction(AxialTree& source, const RuleMap& rules, bool, bool& matched,
+    core::AxialTree stepProduction(core::AxialTree& source, const RuleMap& rules, bool, bool& matched,
                                 eDirection direction) override {
         if (auto debugger = debugger_) {
-            const auto execute = [&](const LsysRule& rule, AxialTree& output, const Arguments& captures,
+            const auto execute = [&](const LsysRule& rule, core::AxialTree& output, const Arguments& captures,
                                      Iterator first, Iterator last, std::size_t* length, eDirection dir) {
                 try {
                     return rule.applyTo(output, captures, length, dir) ? RuleAttempt::Applied : RuleAttempt::Declined;

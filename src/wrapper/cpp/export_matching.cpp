@@ -12,7 +12,6 @@ using LPY(cpp::MatchArguments);
 using LPY(cpp::ParamModule);
 using LPY(cpp::MatchingEngine);
 using LPY(cpp::ModuleFilter);
-using LPY(cpp::AxialTree);
 using LPY(cpp::PatternArgument);
 using LPY(cpp::PatternModule);
 using PatternString = PatternArgument::Subpattern;
@@ -24,7 +23,7 @@ bp::object match_module(const ParamModule& module, const PatternModule& pattern)
     return MatchValueConverter{}(captures);
 }
 
-bp::object match_forward(const AxialTree& source, const PatternString& pattern, Py_ssize_t index)
+bp::object match_forward(const AxialTreeCpp& source, const PatternString& pattern, Py_ssize_t index)
 {
     const auto start = starting_at(source, index);
     auto next = start;
@@ -35,7 +34,7 @@ bp::object match_forward(const AxialTree& source, const PatternString& pattern, 
     return MatchValueConverter{}(captures);
 }
 
-bp::object match_reverse(const AxialTree& source, const PatternString& pattern, Py_ssize_t index)
+bp::object match_reverse(const AxialTreeCpp& source, const PatternString& pattern, Py_ssize_t index)
 {
     const auto start = starting_at(source, index);
     auto next = start;
@@ -47,7 +46,7 @@ bp::object match_reverse(const AxialTree& source, const PatternString& pattern, 
 
 // Own the sequences during callbacks so Python filters can mutate the caller's copies safely.
 template<bool Right>
-bp::object match_context(AxialTree source, PatternString pattern, Py_ssize_t index, const bp::object& filter)
+bp::object match_context(AxialTreeCpp source, PatternString pattern, Py_ssize_t index, const bp::object& filter)
 {
     const auto start = starting_at(source, index);
     const ModuleFilter* nativeFilter = filter.is_none() ? nullptr : bp::extract<const ModuleFilter*>(filter)();

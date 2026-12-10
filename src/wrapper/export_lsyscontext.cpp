@@ -70,10 +70,10 @@ boost::python::object py_pproduce(bp::tuple args, bp::dict kw) {
 }
 
 boost::python::object py_LcGetPProductions(LsysContext * c) {
-	std::vector<AxialTree> res;
+	std::vector<core::AxialTree> res;
 	for (ParametricProductionList::const_iterator it = c->get_pproductions().begin(); it != c->get_pproductions().end() ; ++it)
 		res.push_back((*it)->getCanvas());
-	return make_list<std::vector<AxialTree> >(res)();
+	return make_list<std::vector<core::AxialTree> >(res)();
 }
 
 boost::python::object py_get_globals(LsysContext * c) {
@@ -173,7 +173,7 @@ void export_LsysContext(){
 	.staticmethod("default")
 	.def("globalContext", &LsysContext::globalContext,return_value_policy<reference_existing_object>())
 	.staticmethod("globalContext")
-	.def("nproduce",  (void (LsysContext::*)(const AxialTree&) )&LsysContext::nproduce)
+	.def("nproduce",  (void (LsysContext::*)(const core::AxialTree&) )&LsysContext::nproduce)
     .def("nproduce",  (void (LsysContext::*)(const boost::python::list&) )&LsysContext::nproduce)
 	.def("frameDisplay",  &LsysContext::frameDisplay,(bp::arg("enabled")=true))
     .def("isFrameDisplayed",  &LsysContext::isFrameDisplayed)
@@ -195,7 +195,7 @@ void export_LsysContext(){
 	def("backward",      &py_backward);
 	def("forward",      &py_forward);
 	def("isForward",      &py_isForward);
-	def("nsproduce",  (void (*)(const AxialTree&) )&nproduce);
+	def("nsproduce",  (void (*)(const core::AxialTree&) )&nproduce);
     def("nsproduce",  (void (*)(const boost::python::list&) )&nproduce);
     def("nsproduce",  (void (*)(const std::string&) )&nproduce);
 	def("pproduce",  bp::raw_function(py_pproduce,1));
