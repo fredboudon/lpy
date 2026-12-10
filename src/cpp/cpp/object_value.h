@@ -1,19 +1,28 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 // Only the view and its lifetime callbacks cross the model ABI.
 LPY_MODEL_OBJECT(
+    struct CoordinateAccess {
+        std::size_t dimension;
+        void (*read)(const void*, double*);
+        void (*write)(void*, const double*);
+        void* (*copy)(const void*);
+        void (*destroy)(void*) noexcept;
+    };
+
     struct ObjectView {
         const void* value;
         const void* type;
         void (*retain)(const ObjectView*) noexcept;
         void (*release)(const ObjectView*) noexcept;
         bool modelBound;
+        const CoordinateAccess* coordinates;
     };
 
     class ObjectValue {
         template<class Owner>
         struct Storage : ObjectView {
-            Storage(const void* value, const void* type, Owner owner, bool modelBound)
-                : ObjectView{value, type, retainStorage, releaseStorage, modelBound}, owner(std::move(owner)) {}
+            Storage(const void* value, const void* type, Owner owner, bool modelBound, const CoordinateAccess* coordinates)
+                : ObjectView{value, type, retainStorage, releaseStorage, modelBound, coordinates}, owner(std::move(owner)) {}
 
             static void retainStorage(const ObjectView* view) noexcept {
                 static_cast<const Storage*>(view)->references.fetch_add(1, std::memory_order_relaxed);
@@ -28,8 +37,8 @@ LPY_MODEL_OBJECT(
 
     public:
         template<class Owner>
-        static ObjectValue make(const void* value, const void* type, Owner owner, bool modelBound = false) {
-            return ObjectValue(new Storage<Owner>(value, type, std::move(owner), modelBound));
+        static ObjectValue make(const void* value, const void* type, Owner owner, bool modelBound = false, const CoordinateAccess* coordinates = nullptr) {
+            return ObjectValue(new Storage<Owner>(value, type, std::move(owner), modelBound, coordinates));
         }
         static ObjectValue share(const ObjectView& view) noexcept {
             view.retain(&view);

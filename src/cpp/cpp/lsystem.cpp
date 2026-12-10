@@ -106,6 +106,7 @@ void writeSource(std::ostream& output, const SourceModel& model)
 {
     // Only scalar views and opaque handles cross the shared-library boundary.
     output << R"cpp(
+#include <algorithm>
 #include <array>
 #include <atomic>
 #include <cmath>
@@ -238,7 +239,7 @@ struct LpyRecord {
     LpyScalar at(std::size_t i) const {
         if (i >= ops->count) throw std::out_of_range("module argument index");
         const auto field = ops->field(owner.view()->value, i);
-        if (field.type) return LpyScalar(ObjectValue::make(field.address, field.type, owner));
+        if (field.type) return LpyScalar(ObjectValue::make(field.address, field.type, owner, false, field.coordinates));
         return LpyScalar(field.scalar);
     }
 };
@@ -448,6 +449,49 @@ T lpy_typed_argument(Arg&& value) {
     else return T(std::forward<Arg>(value));
 }
 
+// A model may opt a field type into turtle vector conversion by defining these
+// functions alongside the type. The write operation is optional.
+template<std::size_t N, std::enable_if_t<N == 2 || N == 3, int> = 0>
+const std::array<double, N>& lpy_turtle_coordinates(const std::array<double, N>& value) { return value; }
+
+template<std::size_t N>
+void lpy_set_turtle_coordinates(std::array<double, N>& value, const std::array<double, N>& coordinates) {
+    value = coordinates;
+}
+
+template<class T, class Coordinates, class = void>
+struct CoordinatesWriter {
+    static constexpr void (*write)(void*, const double*) = nullptr;
+};
+template<class T, class Coordinates>
+struct CoordinatesWriter<T, Coordinates, std::void_t<decltype(lpy_set_turtle_coordinates(
+                               std::declval<T&>(), std::declval<const Coordinates&>()))>> {
+    static void write(void* address, const double* source) {
+        Coordinates coordinates{};
+        std::copy_n(source, coordinates.size(), coordinates.begin());
+        lpy_set_turtle_coordinates(*static_cast<T*>(address), coordinates);
+    }
+};
+
+template<class T, class = void>
+struct CoordinatesReader { static const CoordinateAccess* access() { return nullptr; } };
+template<class T>
+struct CoordinatesReader<T, std::void_t<decltype(lpy_turtle_coordinates(std::declval<const T&>()))>> {
+    using Coordinates = std::decay_t<decltype(lpy_turtle_coordinates(std::declval<const T&>()))>;
+    static const CoordinateAccess* access() {
+        static constexpr auto dimension = std::tuple_size<Coordinates>::value;
+        static_assert(dimension == 2 || dimension == 3, "Turtle vectors need two or three coordinates");
+        static const CoordinateAccess ops{dimension, [](const void* address, double* output) {
+            const auto& coordinates = lpy_turtle_coordinates(*static_cast<const T*>(address));
+            std::copy_n(coordinates.begin(), dimension, output);
+        }, CoordinatesWriter<T, Coordinates>::write, [](const void* address) -> void* {
+            if constexpr (std::is_copy_constructible_v<T>) return new T(*static_cast<const T*>(address));
+            else throw std::invalid_argument("Turtle coordinates cannot be copied for mutation");
+        }, [](void* address) noexcept { delete static_cast<T*>(address); }};
+        return &ops;
+    }
+};
+
 template<class Params, auto Field>
 FieldView lpy_read_field(const void* address) {
     const auto& value = static_cast<const Params*>(address)->*Field;
@@ -457,10 +501,24 @@ FieldView lpy_read_field(const void* address) {
         field.scalar.kind = ScalarKind::Text;
         field.scalar.text = value.data();
         field.scalar.textSize = value.size();
-    } else if constexpr (std::is_arithmetic_v<T>) field.scalar = LpyScalar(value).view();
+    } else if constexpr (std::is_same_v<T, bool>) {
+        field.scalar.kind = ScalarKind::Boolean;
+        field.scalar.boolean = value;
+    } else if constexpr (std::is_integral_v<T> && std::is_signed_v<T>) {
+        field.scalar.kind = ScalarKind::Signed;
+        field.scalar.signedInteger = value;
+    } else if constexpr (std::is_integral_v<T>) {
+        field.scalar.kind = ScalarKind::Unsigned;
+        field.scalar.unsignedInteger = value;
+    } else if constexpr (std::is_floating_point_v<T>) {
+        field.scalar.kind = ScalarKind::Real;
+        field.scalar.real = value;
+    }
     else {
         field.address = &value;
         field.type = &lpy_object_type<T>;
+        field.coordinates = CoordinatesReader<T>::access();
+        field.scalar.kind = ScalarKind::Object;
     }
     return field;
 }
@@ -933,7 +991,7 @@ void emitModule(void* output, const char* name, std::size_t length,
             if (view.kind == ScalarKind::Object && view.object && !view.object->modelBound) {
                 // Release the model's object before releasing its library.
                 auto owner = std::make_pair(production.model, ObjectValue::share(*view.object));
-                module.append(ObjectValue::make(view.object->value, view.object->type, std::move(owner), true));
+                module.append(ObjectValue::make(view.object->value, view.object->type, std::move(owner), true, view.object->coordinates));
             } else {
                 module.append(readScalar(view));
             }
@@ -1200,8 +1258,13 @@ public:
 
     void finish(Builder&)
     {
-        for (const auto& [type, staged] : metadata) {
-            if (staged.parameters) staged.type->setParameterNames(*staged.parameters);
+        for (auto& [type, staged] : metadata) {
+            if (staged.parameters && type->isPredefined()) {
+                if (!staged.attributes) staged.attributes = std::make_shared<core::ModuleClassAttributes>();
+                auto& names = staged.attributes->scopedParameterNames.emplace();
+                for (std::size_t i = 0; i < staged.parameters->size(); ++i)
+                    names.emplace((*staged.parameters)[i], i);
+            } else if (staged.parameters) staged.type->setParameterNames(*staged.parameters);
             if (staged.attributes) attributes.emplace_back(staged.type, staged.attributes);
         }
     }
@@ -1211,6 +1274,7 @@ public:
 private:
     void rememberClass(const core::ModuleClassPtr& type)
     {
+        if (type->isPredefined()) return;
         if (std::find(declarations.begin(), declarations.end(), type) == declarations.end())
             declarations.push_back(type);
     }

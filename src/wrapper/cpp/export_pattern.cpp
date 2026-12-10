@@ -95,7 +95,7 @@ void export_cpp_patterns()
             tree.reserve(source.size());
             for (const auto& module : source) {
                 lpy::python::ParamModule converted(module.getClass(), bp::tuple());
-                for (const auto& value : module.readArguments<ParamModule::ParameterList>()) converted.append(python_value(value));
+                for (std::size_t i = 0; i < module.size(); ++i) converted.append(python_field(module, i));
                 tree.append(converted);
             }
             return tree;

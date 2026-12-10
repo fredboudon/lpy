@@ -160,11 +160,11 @@ the interpretation rules and render the turtle commands directly in PlantGL.
 The C++ derivation returns an ``AxialTreeCpp``.
 The Python tree type is exported as ``AxialTreePython`` and also available
 as ``AxialTree``. An ``AxialTreeCpp`` contains ``ParamModuleCpp`` modules,
-whose arguments can be booleans, integers, floats or strings.
-Declarations in ``.lcpp`` may specify a C++ type before each parameter name,
-as in ``module Shoot(double length), Segment(double length)``. LPy records
-these signatures in the parsed model. Rule arguments currently use the
-scalar types of the values produced by the model.
+whose numeric, boolean and string arguments are accessible from Python.
+A typed declaration such as ``module A(double length, Position pos, double diameter)``
+stores the three values in a generated C++ structure. A rule can read a
+model-defined field with ``const Position& p = pos.as<Position>();``. The tree
+keeps the compiled model alive for as long as it needs the stored fields.
 L-Py preserves these types through the axiom, captures and the
 ``produce``, ``nproduce`` and ``makestring`` commands. For example,
 ``produce Segment(x)`` forwards a capture with its original type. Use
@@ -174,6 +174,21 @@ also convert to ``double`` for arithmetic or functions that take a
 ``double``. For templates that deduce their argument types, specify the
 type explicitly when mixing captures with numeric literals, for example
 ``std::max<double>(x, 0.0)``.
+
+To use a model-defined position with turtle commands such as ``MoveTo``,
+define a coordinate conversion in the same C++ namespace as the type.
+The getter returns a two- or three-element ``std::array<double, N>``.
+Provide a setter when a turtle query such as ``GetPos`` should write the field.
+
+.. code-block:: cpp
+
+    struct Position { double x, y, z; };
+    std::array<double, 3> lpy_turtle_coordinates(const Position& p) {
+        return {p.x, p.y, p.z};
+    }
+    void lpy_set_turtle_coordinates(Position& p, const std::array<double, 3>& coords) {
+        p = {coords[0], coords[1], coords[2]};
+    }
 
 .. code-block:: shell
 

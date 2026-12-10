@@ -29,9 +29,13 @@ struct ModuleBindings : bp::def_visitor<ModuleBindings<Module>> {
     static Parameter convert(const bp::object& value) {
         return native_value(value, static_cast<Parameter*>(nullptr));
     }
+    static bp::object field(const Module& module, std::size_t index) {
+        if constexpr (std::is_same_v<Module, ParamModule>) return python_field(module, index);
+        else return value_to_python(module.getAt(index));
+    }
     static bp::list arguments(const Module& module) {
         bp::list values;
-        for (const auto& value : module.getParameterList()) values.append(value_to_python(value));
+        for (std::size_t i = 0; i < module.size(); ++i) values.append(field(module, i));
         return values;
     }
     static bp::list parameter_names(const Module& module) {
@@ -55,7 +59,7 @@ struct ModuleBindings : bp::def_visitor<ModuleBindings<Module>> {
                                                   (bp::arg("module_class"), bp::arg("args"))))
             .def("__iter__", +[](const Module& module) { return arguments(module).attr("__iter__")(); })
             .def("__getitem__", +[](const Module& module, Py_ssize_t index) {
-                return value_to_python(module.getAt(checked_index(index, module.size())));
+                return field(module, checked_index(index, module.size()));
             })
             .def("__setitem__", +[](Module& module, Py_ssize_t index, const bp::object& value) {
                 module.setAt(checked_index(index, module.size()), convert(value));

@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #pragma once
+#include <optional>
 
 #include "lpy_config.h"
 #include "tracker.h"
@@ -196,19 +197,21 @@ public:
 
     std::vector<std::string> getParameterNames() const {
         std::vector<std::string> names;
-        names.reserve(parameters_.size());
-        for (const auto& entry : parameters_) names.push_back(entry.first);
+        const auto& parameters = getParameterNameDict();
+        names.reserve(parameters.size());
+        for (const auto& entry : parameters) names.push_back(entry.first);
         std::sort(names.begin(), names.end(), [&](const auto& a, const auto& b) {
-            return parameters_.at(a) < parameters_.at(b);
+            return parameters.at(a) < parameters.at(b);
         });
         return names;
     }
 
-    const ParameterNameDict& getParameterNameDict() const { return parameters_; }
-    std::size_t getNamedParameterNb() const { return parameters_.size(); }
+    const ParameterNameDict& getParameterNameDict() const;
+    std::size_t getNamedParameterNb() const { return getParameterNameDict().size(); }
     std::size_t getParameterPosition(const std::string& name) const {
-        const auto found = parameters_.find(name);
-        return found == parameters_.end() ? NOPOS : found->second;
+        const auto& parameters = getParameterNameDict();
+        const auto found = parameters.find(name);
+        return found == parameters.end() ? NOPOS : found->second;
     }
     bool hasParameter(const std::string& name) const { return getParameterPosition(name) != NOPOS; }
 
@@ -240,6 +243,7 @@ class ModuleClassAttributes {
 public:
     virtual ~ModuleClassAttributes() = default;
 
+    std::optional<ParameterNameDict> scopedParameterNames;
     int scale = ModuleClass::DEFAULT_SCALE;
     const ModuleClassList& bases() const { return bases_; }
     bool hasBaseClasses() const { return !bases_.empty(); }
@@ -296,6 +300,12 @@ private:
     ModuleClassList bases_;
     std::unordered_map<const ModuleClass*, std::size_t> baseIds_;
 };
+
+inline const ParameterNameDict& ModuleClass::getParameterNameDict() const {
+    if (contextAttributes_ && contextAttributes_->scopedParameterNames)
+        return *contextAttributes_->scopedParameterNames;
+    return parameters_;
+}
 
 inline ModuleClassAttributes& ModuleClass::mutableAttributes()
 {

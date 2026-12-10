@@ -1909,6 +1909,55 @@ endlsystem
     assert len(lpy.Lsystem().sceneInterpretation(drawable)) == 1
 
 
+def test_turtle_reads_and_writes_user_coordinates_in_typed_fields():
+    from openalea.plantgl.all import BoundingBox
+
+    system = LsystemCpp()
+    system.setCode("""\
+struct Position { double x, y, z; };
+std::array<double, 3> lpy_turtle_coordinates(const Position& p) { return {p.x, p.y, p.z}; }
+double last_z = -1;
+void lpy_set_turtle_coordinates(Position& p, const std::array<double, 3>& coords) {
+    p = Position{coords[0], coords[1], coords[2]};
+    last_z = p.z;
+}
+module MoveTo(Position point), GetPos(Position point), F(double length)
+Axiom: MoveTo(Position{2, 3, 4}) F(2) GetPos(Position{0, 0, 0})
+production:
+GetPos(p):
+    produce RecordedCoordinates(p.as<Position>().z, last_z)
+endlsystem
+""")
+    tree = system.axiom
+    scene = system.sceneInterpretation(tree)
+    assert len(scene) == 1
+    bounds = BoundingBox(scene[0].geometry)
+    assert bounds.lowerLeftCorner.z == pytest.approx(4)
+    assert bounds.upperRightCorner.z == pytest.approx(6)
+    # The turtle writes its working copy; the source still contains Position{0,0,0}.
+    assert system.derive(tree, 1)[-1].args == [0, 6]
+
+
+def test_turtle_reads_captured_position_in_an_undeclared_graphic_module():
+    from openalea.plantgl.all import BoundingBox
+
+    system = LsystemCpp()
+    system.setCode("""\
+struct Point { double z; };
+std::array<double, 3> lpy_turtle_coordinates(const Point& p) { return {0, 0, p.z}; }
+module Mark(Point point)
+Axiom: Mark(Point{5})
+interpretation:
+Mark(p):
+    produce MoveTo(p) F(2)
+endlsystem
+""")
+    scene = system.sceneInterpretation(system.axiom)
+    bounds = BoundingBox(scene[0].geometry)
+    assert bounds.lowerLeftCorner.z == pytest.approx(5)
+    assert bounds.upperRightCorner.z == pytest.approx(7)
+
+
 def test_native_scene_matches_python_turtle_on_branching_model():
     from pathlib import Path
 

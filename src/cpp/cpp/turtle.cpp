@@ -15,10 +15,14 @@ public:
 
     real_t real(std::size_t index) const override {
         if (index < size()) {
-            return std::visit([&](const auto& value) -> real_t {
-                if constexpr (std::is_arithmetic_v<std::decay_t<decltype(value)>>) return value;
-                else invalidArgument(index, "a number");
-            }, module_.readArguments<ParamModule::ParameterList>().at(index));
+            const auto value = field(index).scalar;
+            switch (value.kind) {
+            case detail::ScalarKind::Boolean: return value.boolean;
+            case detail::ScalarKind::Signed: return static_cast<real_t>(value.signedInteger);
+            case detail::ScalarKind::Unsigned: return static_cast<real_t>(value.unsignedInteger);
+            case detail::ScalarKind::Real: return value.real;
+            default: break;
+            }
         }
         invalidArgument(index, "a number");
     }
@@ -39,8 +43,8 @@ public:
 
     std::string string(std::size_t index) const override {
         if (index < size()) {
-            auto field = module_.readArguments<ParamModule::ParameterList>().at(index);
-            if (const auto* value = std::get_if<std::string>(&field)) return *value;
+            const auto value = field(index).scalar;
+            if (value.kind == detail::ScalarKind::Text) return std::string(value.text, value.textSize);
         }
         invalidArgument(index, "a string");
     }
@@ -49,6 +53,10 @@ public:
 
     void setVector(const TOOLS(Vector3)& vector) override {
         const auto count = size();
+        if (count == 1 && field(0).coordinates) {
+            writeVector(0, vector);
+            return;
+        }
         for (std::size_t i = 0; i < (count == 0 ? 3 : std::min<std::size_t>(count, 3)); ++i) {
             const auto value = static_cast<double>(vector[i]);
             if (count == 0) module_.editArguments<ParamModule::ParameterList>().push_back(value);
@@ -56,9 +64,13 @@ public:
         }
     }
 
-    void setFrame(const TOOLS(Vector3)&, const TOOLS(Vector3)&,
-                  const TOOLS(Vector3)&, const TOOLS(Vector3)&) override {
-        error("The turtle frame requires vector arguments in module '" + name() + "'.");
+    void setFrame(const TOOLS(Vector3)& position, const TOOLS(Vector3)& heading,
+                  const TOOLS(Vector3)& up, const TOOLS(Vector3)& left) override {
+        if (size() != 4) error("The turtle frame requires four vector fields in module '" + name() + "'.");
+        writeVector(0, position);
+        writeVector(1, heading);
+        writeVector(2, up);
+        writeVector(3, left);
     }
 
     void warning(const std::string& message) const override { std::clog << message << '\n'; }
@@ -66,6 +78,10 @@ public:
 
 protected:
     bool readObject(std::size_t index, Object& value, bool checkOnly) const override {
+        if (auto* vector = std::get_if<TOOLS(Vector3)>(&value))
+            return readVector<3>(index, *vector, checkOnly);
+        if (auto* vector = std::get_if<TOOLS(Vector2)>(&value))
+            return readVector<2>(index, *vector, checkOnly);
         if (auto* result = std::get_if<bool>(&value)) {
             if (!checkOnly) *result = boolean(index);
             return true;
@@ -83,6 +99,32 @@ protected:
     }
 
 private:
+    detail::FieldView field(std::size_t index) const {
+        return module_.readArguments<NativeArguments>().field(index);
+    }
+    template<std::size_t N, class Vector>
+    bool readVector(std::size_t index, Vector& vector, bool checkOnly) const {
+        if (index < size()) {
+            const auto value = field(index);
+            if (value.coordinates && value.coordinates->dimension == N) {
+                if (!checkOnly) {
+                    double coordinates[N];
+                    value.coordinates->read(value.address, coordinates);
+                    for (std::size_t i = 0; i < N; ++i) vector[i] = coordinates[i];
+                }
+                return true;
+            }
+        }
+        if (!checkOnly) invalidArgument(index, "a vector");
+        return false;
+    }
+    void writeVector(std::size_t index, const TOOLS(Vector3)& vector) {
+        const auto info = field(index);
+        if (!info.coordinates || info.coordinates->dimension != 3 || !info.coordinates->write)
+            invalidArgument(index, "a writable three-dimensional vector");
+        const double coordinates[] = {vector[0], vector[1], vector[2]};
+        module_.editArguments<NativeArguments>().setCoordinates(index, coordinates);
+    }
     [[noreturn]] void invalidArgument(std::size_t index, const char* expected) const {
         throw std::invalid_argument("Invalid parameter " + std::to_string(index + 1) +
                                     " in turtle module '" + name() + "': expected " + expected);

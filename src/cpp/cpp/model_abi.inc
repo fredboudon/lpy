@@ -20,6 +20,7 @@ LPY_MODEL_ABI(
         ScalarView scalar;
         const void* address = nullptr;
         const void* type = nullptr;
+        const CoordinateAccess* coordinates = nullptr;
     };
     struct RecordOps {
         std::size_t count;

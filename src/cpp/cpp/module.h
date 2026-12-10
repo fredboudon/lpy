@@ -53,11 +53,39 @@ public:
     Iterator end() const { return {this, static_cast<std::ptrdiff_t>(size())}; }
     ParameterValue front() const { return at(0); }
     ParameterValue operator[](std::size_t index) const { return at(index); }
+    // The returned pointers borrow the module until its next modification.
+    detail::FieldView field(std::size_t index) const {
+        if (index >= size()) throw std::out_of_range("module argument index");
+        if (record_) return record_.descriptor().field(record_.data(), index);
+        detail::FieldView field{detail::viewScalar(dynamic_[index])};
+        if (field.scalar.kind == detail::ScalarKind::Object && field.scalar.object) {
+            field.address = field.scalar.object->value;
+            field.coordinates = field.scalar.object->coordinates;
+        }
+        return field;
+    }
+    void setCoordinates(std::size_t index, const double* coords) {
+        const auto initial = field(index);
+        if (!initial.coordinates || !initial.coordinates->write)
+            throw std::invalid_argument("C++ module field has no writable coordinates");
+        if (!record_) {
+            auto owner = std::get<detail::ObjectValue>(dynamic_.at(index));
+            const auto* original = owner.view();
+            std::shared_ptr<void> copy(initial.coordinates->copy(initial.address), initial.coordinates->destroy);
+            initial.coordinates->write(copy.get(), coords);
+            auto* address = copy.get();
+            dynamic_[index] = detail::ObjectValue::make(address, original->type,
+                std::make_pair(std::move(owner), std::move(copy)), true, initial.coordinates);
+            return;
+        }
+        const auto writable = record_.descriptor().field(record_.writable(), index);
+        writable.coordinates->write(const_cast<void*>(writable.address), coords);
+    }
     ParameterValue at(std::size_t index) const {
         if (!record_) return dynamic_.at(index);
         if (index >= size()) throw std::out_of_range("module argument index");
         const auto field = record_.descriptor().field(record_.data(), index);
-        if (field.type) return detail::ObjectValue::make(field.address, field.type, record_.owner(), true);
+        if (field.type) return detail::ObjectValue::make(field.address, field.type, record_.owner(), true, field.coordinates);
         return detail::readScalar(field.scalar);
     }
     void set(std::size_t index, const ParameterValue& value) {

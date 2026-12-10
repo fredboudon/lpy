@@ -61,6 +61,21 @@ inline bp::object python_value(const LPY(cpp::PatternValue)& value)
     }, value);
 }
 
+inline bp::object python_field(const core::ParamModule& module, std::size_t index)
+{
+    const auto value = module.readArguments<NativeArguments>().field(index).scalar;
+    switch (value.kind) {
+    case detail::ScalarKind::Boolean: return bp::object(value.boolean);
+    case detail::ScalarKind::Signed: return bp::object(value.signedInteger);
+    case detail::ScalarKind::Unsigned: return bp::object(value.unsignedInteger);
+    case detail::ScalarKind::Real: return bp::object(value.real);
+    case detail::ScalarKind::Text: return bp::object(std::string(value.text, value.textSize));
+    case detail::ScalarKind::Object:
+        python_error(PyExc_TypeError, "a model-defined C++ object has no Python conversion");
+    }
+    return {};
+}
+
 inline LPY(cpp::ParameterValue) native_value(const bp::object& object, LPY(cpp::ParameterValue)*)
 { return pattern_value(object); }
 inline LPY(cpp::PatternArgument) native_value(const bp::object& object, LPY(cpp::PatternArgument)*)
