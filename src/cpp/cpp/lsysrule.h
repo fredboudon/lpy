@@ -22,7 +22,7 @@ struct RuleBackend {
     static void append_captures(Arguments& destination, Arguments&& captures) {
         NativeMatching::append_args(destination, std::move(captures));
     }
-    static void insert_module(String& destination, const ParamModule& module, eDirection direction) {
+    static void insert_module(String& destination, const core::ParamModule& module, eDirection direction) {
         if (direction == eForward) destination.push_back(module);
         else destination.push_front(module);
     }

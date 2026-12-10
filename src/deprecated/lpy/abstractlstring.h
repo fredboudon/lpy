@@ -2,13 +2,13 @@
 #pragma once
 
 #include "error.h"
-#if __has_include("../../cpp/core/axialtree.h")
-#include "../../cpp/core/axialtree.h"
+#if __has_include("../../cpp/core/axialsequence.h")
+#include "../../cpp/core/axialsequence.h"
 #else
-#include "../../lpy/core/axialtree.h"
+#include "../../lpy/core/axialsequence.h"
 #endif
 
 namespace lpy::python::legacy {
 template<class Module>
-using AbstractLString = lpy::core::AxialTree<Module, PythonExc_IndexError>;
+using AbstractLString = lpy::core::AxialSequence<Module, PythonExc_IndexError>;
 }

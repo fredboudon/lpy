@@ -59,7 +59,7 @@ bp::object py_components_at_scale(const NodeModule* obj, int s) { return transla
 
 void export_NodeModule(){
 
-	class_<NodeModule,  bases<ParamModule> >("NodeModule",no_init)
+	class_<NodeModule,  bases<core::ParamModule> >("NodeModule",no_init)
 	.def("parent", &py_parent)
 	.def("children", &py_children)
 	.def("lateral_children", &py_lateral_children)

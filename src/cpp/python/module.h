@@ -53,6 +53,7 @@ class ParamModule;
 
 void initializeModuleClasses();
 void clearModuleClasses();
+void interpretTreeModule(core::ParamModule& module, PGL::Turtle& turtle);
 void interpretModule(const core::ModuleClass& type, ParamModule& module, PGL::Turtle& turtle);
 LPY_API extern boost::python::object getFunctionRepr();
 
@@ -225,6 +226,7 @@ public:
 
   ParamModule(const std::string& name);
   ParamModule(const ParamModule& name);
+  explicit ParamModule(const core::ParamModule& module) : BaseType(module) {}
   ParamModule(size_t classid);
   ParamModule(size_t classid, const std::string& args);
 

@@ -125,7 +125,7 @@ void turtle_do_interpretation(AxialTree& tree, Turtle& turtle){
 }
 
 void turtle_partial_interpretation(AxialTree& tree, Turtle& turtle){
-  core::render::interpretCommands(tree, turtle, [&](ParamModule& module) { module.interpret(turtle); });
+  core::render::interpretCommands(tree, turtle, [&](core::ParamModule& module) { interpretTreeModule(module, turtle); });
 }
 
 void turtle_interpretation(AxialTree& tree, Turtle& turtle, const core::StringMatching& matching){
@@ -133,7 +133,7 @@ void turtle_interpretation(AxialTree& tree, Turtle& turtle, const core::StringMa
   core::StringMatching::const_iterator _iditer = matching.begin();
   turtle.setId(*_iditer);
   for(AxialTree::iterator _it = tree.begin();_it != tree.end(); ++_it,++_iditer){
-        _it->interpret(turtle);
+        interpretTreeModule(*_it, turtle);
         if(turtle.getId() != Shape::NOID)turtle.setId(*_iditer);
   }
   turtle.stop();

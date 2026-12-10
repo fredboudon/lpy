@@ -142,17 +142,17 @@ void matchSubpatterns()
 
 void matchAxialContext()
 {
-    const ModuleString source{numbered("A", 1), MatchModule("["), numbered("B", 2), MatchModule("]"), numbered("C", 3)};
+    ModuleString source{numbered("A", 1), MatchModule("["), numbered("B", 2), MatchModule("]"), numbered("C", 3)};
     const PatternString right{namedCapture("C", "right")};
     const PatternString left{namedCapture("A", "left")};
-    auto next = source.end();
-    auto matched = source.begin();
+    auto next = source.cend();
+    auto matched = source.cbegin();
     MatchingEngine::IteratorMap map;
     MatchArguments captures;
-    assert(MatchingEngine::right_match(source.begin(), source.begin(), source.end(), right.begin(), right.end(),
+    assert(MatchingEngine::right_match(source.cbegin(), source.cbegin(), source.cend(), right.begin(), right.end(),
                                        matched, next, nullptr, captures, &map));
     assert(captures.size() == 1 && integer(captures[0]) == 3);
-    assert(MatchingEngine::left_match(source.end() - 1, source.begin(), source.end(), left.rbegin(), left.rend(),
+    assert(MatchingEngine::left_match(source.cend() - 1, source.cbegin(), source.cend(), left.rbegin(), left.rend(),
                                       next, nullptr, captures, &map));
     assert(captures.size() == 1 && integer(captures[0]) == 1);
 
@@ -162,12 +162,17 @@ void matchAxialContext()
     PatternModule iteratorCapture("?I");
     iteratorCapture.append(PatternArgument::capture("position"));
     const PatternString special{iteratorCapture, moduleCapture};
-    matched = source.begin();
-    assert(MatchingEngine::right_match(source.end() - 1, source.begin(), source.end(), special.begin(), special.end(),
+    matched = source.cbegin();
+    assert(MatchingEngine::right_match(source.cend() - 1, source.cbegin(), source.cend(), special.begin(), special.end(),
                                        matched, next, nullptr, captures));
     assert(captures.size() == 2);
     assert(std::get<LPY(cpp::IteratorCapture)>(captures[0].value).position == 4);
     assert(std::get<MatchModule>(captures[1].value).sameName(source.back()));
+    source.clear();
+    const auto& suffix = *std::get<LPY(cpp::IteratorCapture)>(captures[0].value).remaining;
+    assert(suffix.size() == 1 && suffix.front().name() == "C");
+    const auto& args = suffix.front().readArguments<MatchModule::ParameterList>();
+    assert(std::get<std::int64_t>(args.at(0)) == 3);
 }
 
 void matchFilteredAndScaledContext()

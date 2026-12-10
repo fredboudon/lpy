@@ -107,7 +107,7 @@ protected:
 	bool processfirst;
 };
 
-typedef PyLstringIterator<AxialTree> PyAxialTreeIterator;
+typedef PyLstringIterator<core::AxialTree> PyAxialTreeIterator;
 
 /*---------------------------------------------------------------------------*/
 

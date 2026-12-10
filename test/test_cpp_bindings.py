@@ -1425,6 +1425,25 @@ A > ?I(cursor) B(n):
     assert [(module.name, module.args) for module in cursor] == [("B", [2]), ("D", [3])]
 
 
+def test_tree_module_access_retains_backend_semantics():
+    payload = object()
+    tree = lpy.AxialTreePython([lpy.ParamModule("A", payload)])
+    indexed = tree[0]
+    iterated = next(iter(tree))
+    assert type(indexed) is type(iterated) is lpy.ParamModule
+    assert iterated[0] is payload
+    indexed.append(2)
+    assert iterated.args == [payload, 2]
+    iterated[1] = 3
+    assert tree[0][1] == 3
+
+    native = AxialTreeCpp([ParamModuleCpp("A", [1, "leaf"])])
+    copied = native[0]
+    assert type(copied) is type(next(iter(native))) is ParamModuleCpp
+    copied[0] = 2
+    assert native[0].args == [1, "leaf"]
+
+
 def test_axial_tree_backend_names_and_copy_on_write():
     assert lpy.AxialTreePython is lpy.AxialTree
     assert lpy.AxialTreePython.__name__ == "AxialTreePython"

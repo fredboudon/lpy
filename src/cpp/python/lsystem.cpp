@@ -610,8 +610,8 @@ struct TurtleInterpreter {
 			}
 		}
 
-		inline void interpret(ParamModule& module){
-			  module.interpret(turtle);
+		inline void interpret(core::ParamModule& module){
+			  interpretTreeModule(module, turtle);
 		}
 		inline void incId(size_t nb = 1){
               turtle.incId(nb);
@@ -659,13 +659,13 @@ struct TurtleStepInterpreter {
 			else { turtle.reset(); }
 		}
 
-		inline void interpret(ParamModule& module){
-			 module.interpret(turtle);
+		inline void interpret(core::ParamModule& module){
+			 interpretTreeModule(module, turtle);
 			 timer.touch();
 			 if (module.getClass() && module.getClass()->isPredefined()){
 				lpy::python::plot(turtle.partialView());
 			 }
-			 displayMessage(module.str());
+			 displayMessage(ParamModule(module).str());
 			 timer.setTimeStep(context.get_animation_timestep());
 		}
 
@@ -914,7 +914,7 @@ AxialTree Lsystem::__interpretWithTurtle(AxialTree& source, PGL::Turtle& turtle,
     turtle.start();
     turtle.setNoId();
     auto initial = __context.startInterpretation(pyturtle, source);
-    for (auto& module : initial) module.interpret(turtle);
+    for (auto& module : initial) interpretTreeModule(module, turtle);
     turtle.setId(0);
     turtle_do_interpretation(source, turtle);
     turtle.setNoId();
@@ -923,7 +923,7 @@ AxialTree Lsystem::__interpretWithTurtle(AxialTree& source, PGL::Turtle& turtle,
         initial += source;
         initial += final;
     }
-    for (auto& module : final) module.interpret(turtle);
+    for (auto& module : final) interpretTreeModule(module, turtle);
     return collect ? initial : AxialTree{};
 }
 

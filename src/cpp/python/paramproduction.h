@@ -90,7 +90,7 @@ public:
 		  __canvas.last().setName(bp::extract<std::string>(value)());
 		  next_arg_for_new = false;
 	  }
-	  else __canvas.last().append(value); 
+	  else __canvas.last().editArguments<ParamModule::ParameterList>().push_back(value);
 	}
 
 	inline void append_module_variable() 
@@ -98,7 +98,7 @@ public:
 	   assert(!__canvas.empty()); 
 	   __arguments.push_back(ArgPos(__canvas.size()-1,__canvas.last().size(),false,next_arg_for_new));
 	   if(next_arg_for_new) next_arg_for_new = false;
-	   else __canvas.last().append(bp::object()); 
+	   else __canvas.last().editArguments<ParamModule::ParameterList>().push_back(bp::object());
 	}
 
 	inline void append_module_star_variable() 
@@ -121,7 +121,7 @@ public:
 		for(ArgPosList::const_iterator itArg = __arguments.begin(); itArg != __arguments.end(); ++itArg, ++i)
 			if(itArg->argid != modulearg){
 				if(itArg->isStarArg) {
-					ParamModule& m = res[itArg->moduleid];
+					ParamModule m(res[itArg->moduleid]);
 					bp::object argi  = bp::object(args[i]);
 					if(itArg->isNewName){
                         bp::extract<bp::dict> pdict(argi);
@@ -129,10 +129,11 @@ public:
                         else m.setName(bp::extract<std::string>(argi[0])());
                     }
                     m.appendArgumentList(argi);
+                    res.setAt(itArg->moduleid, m);
 				}
 				else {
 					if(itArg->isNewName)res[itArg->moduleid].setName(bp::extract<std::string>(args[i])());
-					else res[itArg->moduleid].setAt(itArg->argid,args[i]);
+					else res[itArg->moduleid].editArguments<ParamModule::ParameterList>().at(itArg->argid) = args[i];
 				}
 			}
 			else res.setAt(itArg->moduleid,bp::extract<ParamModule>(args[i])());

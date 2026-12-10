@@ -31,7 +31,6 @@
 #ifndef __pattern_lstring_h__
 #define __pattern_lstring_h__
 
-#include "../core/axialtree.h"
 #include "../core/patternstring.h"
 #include "patternmodule.h"
 #include <queue>
@@ -40,11 +39,11 @@ namespace lpy::python {
 
 /*---------------------------------------------------------------------------*/
 
-class LPY_API PatternString : public core::PatternString<core::AxialTree<PatternModule, PythonExc_IndexError>> {
-  using PatternBase = core::PatternString<core::AxialTree<PatternModule, PythonExc_IndexError>>;
+class LPY_API PatternString : public core::PatternString<PatternModule, PythonExc_IndexError> {
+  using PatternBase = core::PatternString<PatternModule, PythonExc_IndexError>;
 
 public:
-  typedef core::AxialTree<PatternModule, PythonExc_IndexError> BaseType;
+  typedef core::AxialSequence<PatternModule, PythonExc_IndexError> BaseType;
 
   PatternString();
   PatternString(const PatternString&);

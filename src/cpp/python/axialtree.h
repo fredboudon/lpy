@@ -47,9 +47,9 @@ class PatternString;
 /*---------------------------------------------------------------------------*/
 
 
-class LPY_API AxialTree  : public core::AxialTree<ParamModule, PythonExc_IndexError>  {
+class LPY_API AxialTree  : public core::AxialTree  {
 public:
-  typedef core::AxialTree<ParamModule, PythonExc_IndexError> BaseType;
+  typedef core::AxialTree BaseType;
 
   typedef BaseType::iterator iterator;
   typedef BaseType::const_iterator const_iterator;
@@ -123,9 +123,7 @@ public:
 					    const_iterator start,
 						const_iterator stop) const;
 
-	inline bool match(const PatternModule& pattern, 
-			   const_iterator pos) const
-	{ return pos->match(pattern); }
+	bool match(const PatternModule& pattern, const_iterator pos) const;
 
 	inline bool match(const PatternString& pattern, 
 			   const_iterator  pos) const

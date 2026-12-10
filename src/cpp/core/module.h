@@ -190,7 +190,6 @@ public:
         }
     }
 
-protected:
     template<class List>
     List& editArguments() {
         if (!arguments_) arguments_ = std::make_shared<Arguments<List>>();
@@ -219,6 +218,7 @@ template<class Parameter, class List = std::vector<Parameter>>
 class ParamModuleWithArguments : public ParamModule {
 public:
     using ParamModule::ParamModule;
+    explicit ParamModuleWithArguments(const ParamModule& module) : ParamModule(module) {}
     using ParameterType = Parameter;
     using ParameterList = List;
 

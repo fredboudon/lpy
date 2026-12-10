@@ -270,8 +270,10 @@ public:
 
     LpyModule current() const {
         CaptureView view;
-        if (at_end() || !read_(snapshot_.get(), offset_, &view))
+        if (at_end())
             throw std::out_of_range("End of captured LPy iterator");
+        if (!read_(snapshot_.get(), offset_, &view))
+            throw std::invalid_argument("Captured module has incompatible native parameters");
         return capturedModule(view);
     }
 
@@ -756,7 +758,7 @@ void emitModule(void* output, const char* name, std::size_t length,
     auto& production = *static_cast<Production*>(output);
     if (production.error) return;
     try {
-        const auto* original = static_cast<const ParamModule*>(captured);
+        const auto* original = static_cast<const core::ParamModule*>(captured);
         const std::string spelling = length ? std::string(name, length) : std::string{};
         ParamModule module(original && spelling == original->name() ? original->getClass()
                                                                     : production.modulesByName.getClass(spelling));
@@ -810,18 +812,18 @@ void deleteCapturePayload(const void* payload) noexcept
     delete static_cast<const Payload*>(payload);
 }
 
-CaptureView moduleCaptureView(const ParamModule& module) noexcept
+CaptureView moduleCaptureView(const core::ParamModule& module)
 {
     CaptureView view;
     view.kind = CaptureKind::Module;
-    view.count = module.size();
+    view.count = module.readArguments<ParamModule::ParameterList>().size();
     view.text = module.name().data();
     view.textSize = module.name().size();
     view.payload = &module;
-    view.copyPayload = copyCapturePayload<ParamModule>;
-    view.deletePayload = deleteCapturePayload<ParamModule>;
+    view.copyPayload = copyCapturePayload<core::ParamModule>;
+    view.deletePayload = deleteCapturePayload<core::ParamModule>;
     view.argumentAt = [](const void* payload, std::size_t index) noexcept {
-        return viewScalar(static_cast<const ParamModule*>(payload)->getAt(index));
+        return viewScalar(static_cast<const core::ParamModule*>(payload)->readArguments<ParamModule::ParameterList>()[index]);
     };
     return view;
 }
@@ -860,8 +862,12 @@ CaptureView captureView(const MatchValue& argument, CaptureStorage& storage)
         view.readIterator = [](const void* payload, std::size_t index, CaptureView* item) noexcept {
             const auto& remaining = *static_cast<const IteratorCapture*>(payload)->remaining;
             if (index >= remaining.size()) return false;
-            *item = moduleCaptureView(remaining[index]);
-            return true;
+            try {
+                *item = moduleCaptureView(remaining[index]);
+                return true;
+            } catch (const std::bad_cast&) {
+                return false;
+            }
         };
         return view;
     }

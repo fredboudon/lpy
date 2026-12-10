@@ -78,7 +78,7 @@ public:
         AxialTree working = source;
         AxialTree output;
         struct Interpreter {
-            void interpret(ParamModule&) const {}
+            void interpret(core::ParamModule&) const {}
             void parameters(MatchArguments&) const {}
             void incId(std::size_t) const {}
             bool earlyReturn() const { return false; }

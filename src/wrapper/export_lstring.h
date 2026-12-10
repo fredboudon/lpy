@@ -163,12 +163,12 @@ template<class LString>
 LString& py_iadd_lstring(LString * first, const LString& pattern) 
 { first->append(pattern);  return *first; }
 
-template<class LString>
-LString& py_iadd_lstring_mod(LString * first, const typename LString::ModuleType& pattern) 
+template<class LString, class Module>
+LString& py_iadd_lstring_mod(LString * first, const Module& pattern)
 { first->append(pattern);  return *first; }
 
-template<class LString>
-LString py_add_lstring_mod(LString * first, const typename LString::ModuleType& pattern) 
+template<class LString, class Module>
+LString py_add_lstring_mod(LString * first, const Module& pattern)
 {  LString res(*first); res.append(pattern);  return res; }
 
 template<class LString>
@@ -224,10 +224,10 @@ void py_delslice(LString& tree, const boost::python::slice& input)
     }
 }
 
-template<class LString, bool BorrowModule = true>
-class lstring_func : public boost::python::def_visitor<lstring_func<LString, BorrowModule>>
+template<class LString, bool BorrowModule = true, class Module = typename LString::ModuleType>
+class lstring_func : public boost::python::def_visitor<lstring_func<LString, BorrowModule, Module>>
 {
-    using Module = typename LString::ModuleType;
+
     friend class boost::python::def_visitor_access;
 
     template<class Class>
@@ -255,19 +255,19 @@ class lstring_func : public boost::python::def_visitor<lstring_func<LString, Bor
          .def("clear", &LString::clear)
          .def("__len__", &LString::size)
          .def("__getitem__",&py_getslice<LString>)
-		 .def("__setitem__",&LString::setItemAt)
+		 .def("__setitem__",+[](LString& s, int i, const Module& m) { s.setItemAt(i, m); })
 		 .def("__delitem__",&LString::removeItemAt)
 		 .def("__delitem__",&py_delslice<LString>)
-		 .def("append",(void(LString::*)(const Module&))&LString::append)
-		 .def("append",(void(LString::*)(const LString&))&LString::append)
+		 .def("append",+[](LString& s, const Module& m) { s.append(m); })
+		 .def("append",+[](LString& s, const LString& other) { s.append(other); })
 		 .def("__iadd__",&py_iadd_lstring<LString>, boost::python::return_internal_reference<1>())
-		 .def("__iadd__",&py_iadd_lstring_mod<LString>, boost::python::return_internal_reference<1>())
+		 .def("__iadd__",&py_iadd_lstring_mod<LString, Module>, boost::python::return_internal_reference<1>())
 		 .def("__add__",&py_add_lstring<LString>)
-		 .def("__add__",&py_add_lstring_mod<LString>)
-		 .def("prepend",(void(LString::*)(const Module&))&LString::prepend)
-		 .def("prepend",(void(LString::*)(const LString&))&LString::prepend)
-		 .def("insertAt",(void(LString::*)(int,const Module&))&LString::insertItemAt)
-		 .def("insertAt",(void(LString::*)(int,const LString&))&LString::insertItemAt)
+		 .def("__add__",&py_add_lstring_mod<LString, Module>)
+		 .def("prepend",+[](LString& s, const Module& m) { s.prepend(m); })
+		 .def("prepend",+[](LString& s, const LString& other) { s.prepend(other); })
+		 .def("insertAt",+[](LString& s, int i, const Module& m) { s.insertItemAt(i,m); })
+		 .def("insertAt",+[](LString& s, int i, const LString& other) { s.insertItemAt(i, other); })
 		 .def("__mul__",&py_lstring_mult<LString>)
 		 .def("__imul__",&py_lstring_imult<LString>, boost::python::return_internal_reference<1>())
 

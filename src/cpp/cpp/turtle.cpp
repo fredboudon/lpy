@@ -9,7 +9,7 @@ namespace {
 
 class NativeTurtleArguments : public core::render::TurtleArguments {
 public:
-    explicit NativeTurtleArguments(ParamModule& module) : TurtleArguments(*module.getClass()), module_(module) {}
+    explicit NativeTurtleArguments(core::ParamModule& module) : TurtleArguments(*module.getClass()), module_(module) {}
 
     std::size_t size() const override { return module_.size(); }
 
@@ -18,7 +18,7 @@ public:
             return std::visit([&](const auto& value) -> real_t {
                 if constexpr (std::is_arithmetic_v<std::decay_t<decltype(value)>>) return value;
                 else invalidArgument(index, "a number");
-            }, std::as_const(module_).getAt(index));
+            }, module_.readArguments<ParamModule::ParameterList>().at(index));
         }
         invalidArgument(index, "a number");
     }
@@ -39,7 +39,7 @@ public:
 
     std::string string(std::size_t index) const override {
         if (index < size())
-            if (const auto* value = std::get_if<std::string>(&std::as_const(module_).getAt(index))) return *value;
+            if (const auto* value = std::get_if<std::string>(&module_.readArguments<ParamModule::ParameterList>().at(index))) return *value;
         invalidArgument(index, "a string");
     }
 
@@ -49,8 +49,8 @@ public:
         const auto count = size();
         for (std::size_t i = 0; i < (count == 0 ? 3 : std::min<std::size_t>(count, 3)); ++i) {
             const auto value = static_cast<double>(vector[i]);
-            if (count == 0) module_.append(value);
-            else module_.setAt(i, value);
+            if (count == 0) module_.editArguments<ParamModule::ParameterList>().push_back(value);
+            else module_.editArguments<ParamModule::ParameterList>().at(i) = value;
         }
     }
 
@@ -86,13 +86,13 @@ private:
                                     " in turtle module '" + name() + "': expected " + expected);
     }
 
-    ParamModule& module_;
+    core::ParamModule& module_;
 };
 
 struct NativeTurtleInterpreter {
     PGL::Turtle& turtle;
 
-    void interpret(ParamModule& module) const {
+    void interpret(core::ParamModule& module) const {
         NativeTurtleArguments arguments(module);
         core::render::interpretModule(arguments, turtle);
     }
@@ -119,7 +119,7 @@ PGL::ScenePtr Lsystem::sceneInterpretation(const AxialTree& source) const
 
     const auto rules = selectRules(eInterpretation, getGroup(), eForward);
     if (rules.empty()) {
-        core::render::interpretCommands(working, turtle, [&](ParamModule& module) { interpreter.interpret(module); });
+        core::render::interpretCommands(working, turtle, [&](core::ParamModule& module) { interpreter.interpret(module); });
     } else traverseInterpretation(working, rules, interpretationMaxDepth(), interpreter, nullptr);
 
     turtle.stop();

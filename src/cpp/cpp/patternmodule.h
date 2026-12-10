@@ -2,7 +2,6 @@
 #pragma once
 
 #include "../core/patternmodule.h"
-#include "../core/axialtree.h"
 #include "../core/patternstring.h"
 #include "module.h"
 #include <cstdint>
@@ -17,7 +16,7 @@ template<class Variable, class Access>
 using BasicPatternModule = core::PatternModule<core::AbstractParamModule<Variable>, Access>;
 
 class PatternModule;
-using PatternString = core::PatternString<core::AxialTree<PatternModule>>;
+using PatternString = core::PatternString<PatternModule>;
 struct MatchValue;
 namespace detail {
 struct PatternAccess;

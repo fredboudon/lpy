@@ -256,7 +256,7 @@ struct AxialTreePickle : pickle_suite {
     {
         list modules;
         for (const auto& module : tree)
-            modules.append(bp::make_tuple(module.name(), module.getPyArgs()));
+            modules.append(bp::make_tuple(module.name(), ParamModule(module).getPyArgs()));
         return bp::make_tuple(modules);
     }
 

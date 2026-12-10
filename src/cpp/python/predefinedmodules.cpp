@@ -70,6 +70,13 @@ private:
 
 } // namespace
 
+void interpretTreeModule(core::ParamModule& stored, PGL::Turtle& turtle)
+{
+    ParamModule module(stored);
+    module.interpret(turtle);
+    stored = module;
+}
+
 void initializeModuleClasses()
 {
     core::render::initializeModuleClasses();

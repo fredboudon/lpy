@@ -6,8 +6,8 @@
 
 namespace lpy::cpp {
 
-class AxialTree : public core::AxialTree<ParamModule> {
-    using Base = core::AxialTree<ParamModule>;
+class AxialTree : public core::AxialTree {
+    using Base = core::AxialTree;
 public:
     using Base::Base;
 };

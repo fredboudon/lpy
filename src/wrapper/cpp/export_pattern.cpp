@@ -19,9 +19,12 @@ using LPY(cpp::PatternVariable);
 using NativePatternString = PatternArgument::Subpattern;
 
 template<class Sequence>
+using SequenceModule = std::conditional_t<std::is_same_v<Sequence, NativeAxialTree>, ParamModule, typename Sequence::value_type>;
+
+template<class Sequence>
 Sequence* make_sequence(const bp::object& modules)
 {
-    using Element = typename Sequence::value_type;
+    using Element = SequenceModule<Sequence>;
     auto sequence = std::make_unique<Sequence>();
     for (bp::stl_input_iterator<Element> it(modules), end; it != end; ++it)
         sequence->push_back(*it);
@@ -29,7 +32,7 @@ Sequence* make_sequence(const bp::object& modules)
 }
 
 template<class Sequence>
-Sequence* make_single_module_sequence(const typename Sequence::value_type& module)
+Sequence* make_single_module_sequence(const SequenceModule<Sequence>& module)
 { return new Sequence{module}; }
 
 template<class Sequence>
@@ -39,7 +42,9 @@ struct SequenceConstructors : bp::def_visitor<SequenceConstructors<Sequence>> {
         cls.def("__init__", bp::make_constructor(&make_sequence<Sequence>, bp::default_call_policies(), bp::arg("modules")))
             .def("__init__", bp::make_constructor(&make_single_module_sequence<Sequence>, bp::default_call_policies(), bp::arg("module")))
             .def(bp::init<const Sequence&>((bp::arg("other"))))
-            .def("__iter__", +[](const Sequence& sequence) { return python_list(sequence).attr("__iter__")(); });
+            .def("__iter__", +[](const Sequence& sequence) { bp::list modules;
+                for (const auto& module : sequence) modules.append(SequenceModule<Sequence>(module));
+                return modules.attr("__iter__")(); });
     }
 };
 
@@ -83,13 +88,13 @@ void export_cpp_patterns()
 
     bp::class_<NativeAxialTree>("AxialTreeCpp")
         .def(SequenceConstructors<NativeAxialTree>())
-        .def(lpy::python::wrapper::lstring_func<NativeAxialTree, false>())
+        .def(lpy::python::wrapper::lstring_func<NativeAxialTree, false, ParamModule>())
         .def("toAxialTree", +[](const NativeAxialTree& source) {
             lpy::python::AxialTree tree;
             tree.reserve(source.size());
             for (const auto& module : source) {
                 lpy::python::ParamModule converted(module.getClass(), bp::tuple());
-                for (const auto& value : module.getParameterList()) converted.append(python_value(value));
+                for (const auto& value : module.readArguments<ParamModule::ParameterList>()) converted.append(python_value(value));
                 tree.append(converted);
             }
             return tree;

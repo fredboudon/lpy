@@ -100,6 +100,19 @@ MATCHING(match3);*/
 
 
 
+namespace {
+template<class... Args>
+core::ParamModule* makeParameterModule(Args... args) {
+    return new core::ParamModule(ParamModule(args...));
+}
+
+struct PythonModuleConverter {
+    static PyObject* convert(const ParamModule& module) {
+        return incref(object(static_cast<const core::ParamModule&>(module)).ptr());
+    }
+};
+}
+
 void export_Module(){
 
 	class_<PackedArgs> ("PackedArgs", init<boost::python::object>("PackedArgs"));
@@ -126,44 +139,28 @@ void export_Module(){
 	.def("isConsidered", &Module::isConsidered<core::ConsiderFilterPtr>)
 	;
 
-  {
-  scope in_mod = class_<ParamModule,  bases<Module> >
-	("ParamModule", init<const std::string&>("ParamModule(name[,args])"))
-	.def(init<const ParamModule &>("ParamModule(ParamModule)"))
-    .def(init<boost::python::tuple>("ParamModule(tuple)"))
-    .def(init<const core::ModuleClassPtr,boost::python::tuple>("ParamModule(mclass,tuple)"))
-	.def(init<boost::python::list>("ParamModule(list)"))
-	.def(init<const std::string&,
-	          const boost::python::object &>("ParamModule(name[,args])"))
-	.def(init<const std::string&,
-	          const boost::python::object &,
-			  const boost::python::object &>("ParamModule(name[,args])"))
-	.def(init<const std::string&,
-	          const boost::python::object &,
-			  const boost::python::object &,
-			  const boost::python::object &>("ParamModule(name[,args])"))
-	.def(init<const std::string&,
-	          const boost::python::object &,
-			  const boost::python::object &,
-			  const boost::python::object &,
-			  const boost::python::object &>("ParamModule(name[,args])"))
-	.def(init<const std::string&,
-	          const boost::python::object &,
-			  const boost::python::object &,
-			  const boost::python::object &,
-			  const boost::python::object &,
-			  const boost::python::object &>("ParamModule(name[,args])"))
-    
-    .def(module_func<ParamModule>())
+  using Stored = core::ParamModule;
+  using Obj = const object&;
+  using Name = const std::string&;
+  class_<Stored, bases<Module>>("ParamModule", no_init)
+    .def("__init__", make_constructor(&makeParameterModule<Name>))
+    .def("__init__", make_constructor(&makeParameterModule<const Stored&>))
+    .def("__init__", make_constructor(&makeParameterModule<tuple>))
+    .def("__init__", make_constructor(&makeParameterModule<core::ModuleClassPtr, tuple>))
+    .def("__init__", make_constructor(&makeParameterModule<list>))
+    .def("__init__", make_constructor(&makeParameterModule<Name, Obj>))
+    .def("__init__", make_constructor(&makeParameterModule<Name, Obj, Obj>))
+    .def("__init__", make_constructor(&makeParameterModule<Name, Obj, Obj, Obj>))
+    .def("__init__", make_constructor(&makeParameterModule<Name, Obj, Obj, Obj, Obj>))
+    .def("__init__", make_constructor(&makeParameterModule<Name, Obj, Obj, Obj, Obj, Obj>))
+    .def("__str__", +[](const Stored& m) { return ParamModule(m).str(); })
+    .def("__repr__", +[](const Stored& m) { return ParamModule(m).repr(); })
+    .def(module_func<ParamModule, Stored>())
+    .def("match", +[](const Stored& m, Name name, size_t count) { return m.name() == name && m.size() == count; })
+    .def("__eq__", +[](const Stored& m, Name name) { return m.name() == name; });
 
-//	.def("match",  &match)
-	.def("match", (bool(ParamModule::*)(const std::string&,size_t)const)
-					  &ParamModule::match)
-	.def("__eq__", (bool(ParamModule::*)(const std::string&)const) &ParamModule::operator==)
-	.def("__eq__", (bool(ParamModule::*)(const ParamModule&)const) &ParamModule::operator==)
-	;
-
-  }
+  implicitly_convertible<Stored, ParamModule>();
+  to_python_converter<ParamModule, PythonModuleConverter>();
 }
 
 } // namespace lpy::python::wrapper

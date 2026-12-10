@@ -54,32 +54,59 @@ void py_delslice(T * module, boost::python::slice sl) {
 
 }
 
-template<class ParamModule>
-class module_func : public boost::python::def_visitor<module_func<ParamModule> >
-{
+template<class Module, class Stored = Module>
+class module_func : public boost::python::def_visitor<module_func<Module, Stored>> {
     friend class boost::python::def_visitor_access;
+    using Parameter = typename Module::ParameterType;
 
-    template <class classT>
-    void visit(classT& c) const
-	{
-		c.def("__tuple__",  &ParamModule::toTuple)
-		 .def("__getitem__",&ParamModule::getItemAt)
-		 .def("__setitem__",&ParamModule::setItemAt)
-		 .def("__delitem__",&ParamModule::delItemAt)
-		 .def("__getitem__",&py_getslice<ParamModule>)
-		 .def("__delitem__",&py_delslice<ParamModule>)
-		 .def("append",&ParamModule::append)
-		 .def("prepend",&ParamModule::prepend)
+    // Tree elements are core values. Borrow their argument block for reads and
+    // publish the updated block after a write. Pattern modules are already typed.
+    static decltype(auto) read(const Stored& stored) {
+        if constexpr (std::is_same_v<Module, Stored>) return (stored);
+        else return Module(stored);
+    }
+    template<class Edit>
+    static void edit(Stored& stored, Edit operation) {
+        if constexpr (std::is_same_v<Module, Stored>) operation(stored);
+        else {
+            Module module(stored);
+            operation(module);
+            stored = module;
+        }
+    }
 
-		 .def(boost::python::self == boost::python::self)
-		 .def(boost::python::self != boost::python::self)
-		 .add_property("args",&ParamModule::getPyArgs,&ParamModule::setPyArgs)
-		 .def("getParameterNames",&ParamModule::getParameterNames)
-		 .def(lpy::python::wrapper::ParameterMetadataBindings<ParamModule>())
-		 .def("getParameter",&ParamModule::getParameter)
-		 .def("setParameter",&ParamModule::setParameter)
-         .def("getNamedParameters",&ParamModule::getNamedParameters,(boost::python::arg("receiver"),boost::python::arg("fromIndex")=0))
-        ;
+    template<class Class>
+    void visit(Class& c) const {
+        c.def("__tuple__", +[](const Stored& m) { return read(m).toTuple(); })
+         .def("__getitem__", +[](const Stored& m, int i) { return read(m).getItemAt(i); })
+         .def("__getitem__", +[](const Stored& m, boost::python::slice s) {
+             const auto& module = read(m);
+             return py_getslice(&module, s);
+         })
+         .def("__setitem__", +[](Stored& m, int i, const Parameter& v) {
+             edit(m, [&](Module& module) { module.setItemAt(i, v); });
+         })
+         .def("__delitem__", +[](Stored& m, int i) {
+             edit(m, [&](Module& module) { module.delItemAt(i); });
+         })
+         .def("__delitem__", +[](Stored& m, boost::python::slice s) {
+             edit(m, [&](Module& module) { py_delslice(&module, s); });
+         })
+         .def("append", +[](Stored& m, const Parameter& v) { edit(m, [&](Module& module) { module.append(v); }); })
+         .def("prepend", +[](Stored& m, const Parameter& v) { edit(m, [&](Module& module) { module.prepend(v); }); })
+         .def(boost::python::self == boost::python::self)
+         .def(boost::python::self != boost::python::self)
+         .add_property("args", +[](const Stored& m) { return read(m).getPyArgs(); },
+             +[](Stored& m, const boost::python::list& args) { edit(m, [&](Module& module) { module.setPyArgs(args); }); })
+         .def("getParameterNames", &Stored::getParameterNames)
+         .def(ParameterMetadataBindings<Stored>())
+         .def("getParameter", +[](const Stored& m, const std::string& name) { return read(m).getParameter(name); })
+         .def("setParameter", +[](Stored& m, const std::string& name, const Parameter& v) {
+             edit(m, [&](Module& module) { module.setParameter(name, v); });
+         })
+         .def("getNamedParameters", +[](const Stored& m, boost::python::dict& args, size_t from) {
+             read(m).getNamedParameters(args, from);
+         }, (boost::python::arg("receiver"), boost::python::arg("fromIndex") = 0));
     }
 };
 

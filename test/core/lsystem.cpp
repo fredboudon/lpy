@@ -21,8 +21,8 @@ MatchModule numbered(const char* name, std::int64_t value)
     return module;
 }
 
-std::int64_t value(const MatchModule& module)
-{ return std::get<std::int64_t>(module.getAt(0)); }
+std::int64_t value(const LPY(core::ParamModule)& module)
+{ return std::get<std::int64_t>(module.readArguments<MatchModule::ParameterList>().at(0)); }
 
 PatternModule capture(const char* name, const char* variable)
 {

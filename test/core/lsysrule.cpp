@@ -17,6 +17,10 @@ using LPY(cpp::PatternValue);
 using PatternString = PatternArgument::Subpattern;
 
 std::int64_t number(const PatternValue& value) { return std::get<std::int64_t>(value); }
+std::int64_t firstArgument(const LPY(core::ParamModule)& module)
+{
+    return number(module.readArguments<MatchModule::ParameterList>().at(0));
+}
 std::int64_t capture(const MatchValue& value) { return number(std::get<PatternValue>(value.value)); }
 
 MatchModule numbered(const char* name, std::int64_t value)
@@ -47,7 +51,7 @@ void match_and_apply_contexts()
     const ModuleString source{numbered("RuleLeft", 1), numbered("RuleSource", 2), numbered("RuleRight", 3)};
     for (const auto direction : {LPY(core::eForward), LPY(core::eBackward)}) {
         const auto result = rule.process(source, direction);
-        assert(result.size() == 3 && result[1].name() == "RuleOutput" && number(result[1].getAt(0)) == 123);
+        assert(result.size() == 3 && result[1].name() == "RuleOutput" && firstArgument(result[1]) == 123);
     }
 }
 
@@ -63,7 +67,7 @@ void match_derived_contexts()
     const auto second = numbered("RuleSource", 2);
     auto produced = forwardRule.process({first, second});
     assert(forwardRule.forwardCompatible() && !forwardRule.backwardCompatible());
-    assert(produced.size() == 2 && number(produced.back().getAt(0)) == 12);
+    assert(produced.size() == 2 && firstArgument(produced.back()) == 12);
 
     LsysRule::Patterns backward;
     backward.predecessor = pattern("RuleSource", "value");
@@ -75,7 +79,7 @@ void match_derived_contexts()
     for (const auto mode : {MatchingEngine::eString, MatchingEngine::eAxialTree, MatchingEngine::eMScaleAxialTree}) {
         MatchingEngine::setStringMatchingMethod(mode);
         produced = backwardRule.process({second, first}, LPY(core::eBackward));
-        assert(produced.size() == 2 && number(produced.front().getAt(0)) == 21);
+        assert(produced.size() == 2 && firstArgument(produced.front()) == 21);
     }
     MatchingEngine::setStringMatchingMethod(MatchingEngine::eDefaultStringMatching);
 }

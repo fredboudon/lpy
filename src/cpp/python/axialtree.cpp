@@ -117,15 +117,20 @@ AxialTree::~AxialTree()
 std::string AxialTree::str_slice(const_iterator beg, const_iterator end) const{
   std::string str;
   for(ModuleList::const_iterator _it = beg; _it != end; _it++)
-		 str += _it->str();
+		 str += ParamModule(*_it).str();
   return str;
+}
+
+bool AxialTree::match(const PatternModule& pattern, const_iterator pos) const {
+    ArgList captures;
+    return MatchingEngine::module_match(*pos, pattern, captures);
 }
 
 std::string AxialTree::repr() const{
   std::string str = "AxialTree(";
   for(ModuleList::const_iterator _it = const_begin();
 	  _it != const_end(); _it++)
-		 str += _it->repr();
+		 str += ParamModule(*_it).repr();
   str +=')';
   return str;
 }

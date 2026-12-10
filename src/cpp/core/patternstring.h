@@ -1,15 +1,16 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #pragma once
 
-#include "lpy_config.h"
+#include "axialsequence.h"
 #include <cstddef>
 #include <string>
 #include <vector>
 
 namespace lpy::core {
 
-template<class Storage>
-class PatternString : public Storage {
+template<class PatternModule, class IndexError = std::out_of_range>
+class PatternString : public AxialSequence<PatternModule, IndexError> {
+    using Storage = AxialSequence<PatternModule, IndexError>;
 public:
     using Storage::Storage;
 
