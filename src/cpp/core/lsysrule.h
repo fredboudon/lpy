@@ -60,8 +60,30 @@ struct RulePatterns {
     }
 };
 
-template<class Backend>
 class LsysRule {
+public:
+    virtual ~LsysRule() = default;
+
+    std::size_t getId() const { return id_; }
+    void setId(std::size_t id) { id_ = id; }
+    std::size_t getGroupId() const { return groupId_; }
+    void setGroupId(std::size_t id) { groupId_ = id; }
+    bool hasQuery() const { return hasQuery_; }
+    virtual bool isCompatible(eDirection direction) const = 0;
+    virtual std::vector<std::size_t> predecessorClassIds(eDirection direction) const = 0;
+
+protected:
+    LsysRule(std::size_t id, std::size_t group, char prefix)
+        : id_(id), groupId_(group), prefix_(prefix) {}
+
+    std::size_t id_;
+    std::size_t groupId_;
+    char prefix_;
+    bool hasQuery_ = false;
+};
+
+template<class Backend>
+class MatchingRule : public LsysRule {
 public:
     using BackendType = Backend;
     using String = AxialTree;
@@ -75,12 +97,6 @@ public:
     using Filter = typename Backend::Filter;
     using Query = ContextQuery<Matching>;
 
-    virtual ~LsysRule() = default;
-
-    std::size_t getId() const { return id_; }
-    void setId(std::size_t id) { id_ = id; }
-    std::size_t getGroupId() const { return groupId_; }
-    void setGroupId(std::size_t id) { groupId_ = id; }
     Filter getConsiderFilter() const { return filter_; }
     const Pattern& predecessor() const { return patterns_.predecessor; }
     const Pattern& leftContext() const { return patterns_.left; }
@@ -91,7 +107,9 @@ public:
     std::size_t nbParameters() const { return parameterCount_; }
     bool isStatic() const { return static_; }
     String getStaticProduction() const { return staticProduction_; }
-    bool hasQuery() const { return hasQuery_; }
+    std::vector<std::size_t> predecessorClassIds(eDirection direction) const final {
+        return direction == eForward ? predecessor().getFirstClassId() : predecessor().getLastClassId();
+    }
 
     std::size_t nbContexts() const {
         return std::size_t(!leftContext().empty()) + std::size_t(!newLeftContext().empty()) +
@@ -100,7 +118,7 @@ public:
     bool isContextFree() const { return nbContexts() == 0; }
     bool forwardCompatible() const { return newRightContext().empty(); }
     bool backwardCompatible() const { return newLeftContext().empty(); }
-    bool isCompatible(eDirection direction) const {
+    bool isCompatible(eDirection direction) const final {
         return direction == eForward ? forwardCompatible() : backwardCompatible();
     }
 
@@ -251,8 +269,8 @@ public:
     }
 
 protected:
-    explicit LsysRule(std::size_t id = 0, std::size_t group = 0, char prefix = 'p')
-        : id_(id), groupId_(group), prefix_(prefix) {}
+    explicit MatchingRule(std::size_t id = 0, std::size_t group = 0, char prefix = 'p')
+        : LsysRule(id, group, prefix) {}
 
     struct MatchLocations {
         Iterator begin;
@@ -279,13 +297,13 @@ private:
 
     // The source and iterator map are only valid during the matched application.
     struct MatchScope {
-        const LsysRule& rule;
+        const MatchingRule& rule;
         std::optional<Query> query;
         std::shared_ptr<const String> derivedContext;
         MatchScope* previous;
         bool collecting = true;
 
-        explicit MatchScope(const LsysRule& rule)
+        explicit MatchScope(const MatchingRule& rule)
             : rule(rule), previous(activeMatch_) { activeMatch_ = this; }
         ~MatchScope() { activeMatch_ = previous; }
     };
@@ -351,13 +369,9 @@ protected:
         return result;
     }
 
-    std::size_t id_;
-    std::size_t groupId_;
-    char prefix_;
     Patterns patterns_;
     std::vector<std::string> formalParameters_;
     std::size_t parameterCount_ = 0;
-    bool hasQuery_ = false;
     bool static_ = false;
     String staticProduction_;
     Filter filter_{};

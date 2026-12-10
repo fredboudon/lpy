@@ -461,18 +461,18 @@ private:
     template<class Accept, class Apply>
     static bool rewriteAt(const String& source, const RuleMap& rules, String& destination, Iterator current,
                           Iterator& next, IteratorMap* map, eDirection direction, Accept accept, Apply apply) {
-        for (const auto* rule : rules[current->getClassId()]) {
+        return rules.anyCandidate(current->getClassId(), [&](const Rule& rule) {
             auto candidate = current;
-            if (rule->matchAndApply(source, current, destination, candidate, map, direction,
+            if (rule.matchAndApply(source, current, destination, candidate, map, direction,
                                     [&](Arguments& captures) {
                                         return accept(candidate) &&
-                                               apply(*rule, destination, captures, current, candidate, direction);
+                                               apply(rule, destination, captures, current, candidate, direction);
                                     })) {
                 next = candidate;
                 return true;
             }
-        }
-        return false;
+            return false;
+        });
     }
 };
 

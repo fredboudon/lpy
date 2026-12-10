@@ -103,7 +103,7 @@ void distinguish_decline_from_empty_production()
 
 int main()
 {
-    static_assert(std::is_abstract_v<LPY(core::LsysRule)<LPY(cpp::detail::RuleBackend)>>);
+    static_assert(std::is_abstract_v<LPY(core::LsysRule)>);
     match_and_apply_contexts();
     match_derived_contexts();
     distinguish_decline_from_empty_production();

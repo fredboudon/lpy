@@ -25,8 +25,8 @@ struct RuleBackend {
 
 } // namespace detail
 
-class LsysRule : public core::LsysRule<detail::RuleBackend> {
-    using Base = core::LsysRule<detail::RuleBackend>;
+class LsysRule : public core::MatchingRule<detail::RuleBackend> {
+    using Base = core::MatchingRule<detail::RuleBackend>;
 
 public:
     // An empty string consumes the predecessor. std::nullopt declines the match.

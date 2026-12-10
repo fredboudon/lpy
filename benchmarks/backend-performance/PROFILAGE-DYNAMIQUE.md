@@ -42,3 +42,16 @@ Les builds Release de `8d735d4` et `895b266` utilisent Apple Clang et `-O2`, y c
 Sur huit paires alternant l’ordre des versions, les écarts médians par paire sont de +0,13 % en Python statique, +2,58 % en C++ dynamique, −0,80 % en C++ statique et −0,66 % en Python avec capture. Le C++ dynamique ralentit dans les huit paires. Les profils CPU montrent que la boucle de réécriture C++ appelée depuis Python passe de `liblpy` à une instanciation dans `__lpy_kernel__`.
 
 La version appelée `candidate` dans le CSV déplace la définition de `cpp::Lsystem::derive` dans `lsystem.cpp`. Les six permutations des trois versions mesurent respectivement 385,6 ms pour le parent, 388,5 ms pour `895b266` et 369,8 ms après correction en C++ dynamique (médianes des médianes de processus). Le correctif gagne dans les six séries. Sur quatre paires supplémentaires face à `895b266`, les écarts médians sont de −0,49 % en Python statique, −1,04 % en C++ statique et +1,21 % en Python avec capture. [530 mesures individuelles](test-perf-step-production.csv)
+
+## Extraction de la règle abstraite et de l’index commun
+
+Six paires comparent le parent `80c7e5a` (`before`) à l’index commun de ce commit (`after`). L’ordre des versions alterne à chaque paire. Chaque processus vérifie les empreintes des chaînes dérivées et interprétées, puis chronomètre cinq dérivations de 100 itérations après échauffement. Les deux moteurs et les corps C++ générés sont compilés avec `-O2`.
+
+| Modèle | Avant (ms) | Après (ms) | Écart médian par paire |
+| --- | ---: | ---: | ---: |
+| Python statique | 158,62 | 158,22 | −0,08 % |
+| C++ dynamique | 369,25 | 366,56 | +0,14 % |
+| C++ statique | 77,41 | 77,29 | −0,19 % |
+| Python avec capture | 1 670,25 | 1 706,63 | +0,32 % |
+
+Les durées sont les médianes des six médianes par processus. L’écart est calculé dans chaque paire avant de prendre sa médiane. Pour chaque modèle, chaque version gagne trois paires. [240 mesures individuelles](test-perf-rule-index.csv)

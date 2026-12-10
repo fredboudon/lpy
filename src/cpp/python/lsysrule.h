@@ -65,8 +65,8 @@ struct RuleBackend {
 };
 
 
-class LPY_API LsysRule : public core::LsysRule<python::RuleBackend> {
-    using Base = core::LsysRule<python::RuleBackend>;
+class LPY_API LsysRule : public core::MatchingRule<python::RuleBackend> {
+    using Base = core::MatchingRule<python::RuleBackend>;
 
 public:
 
