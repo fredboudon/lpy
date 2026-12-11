@@ -111,7 +111,12 @@ public:
             return value_.get<T>();
         } else {
             const auto view = value_.view();
-            if (view.kind != ScalarKind::Object || !view.object || view.object->type != &lpy_object_type<T>)
+            if (view.kind != ScalarKind::Object || !view.object)
+                throw std::invalid_argument("Unexpected type for a captured C++ object");
+            if constexpr (std::is_same_v<T, TurtleVector>) {
+                if (view.object->isTurtleVector()) return *static_cast<const T*>(view.object->value);
+            }
+            if (view.object->type != &lpy_object_type<T>)
                 throw std::invalid_argument("Unexpected type for a captured C++ object");
             return *static_cast<const T*>(view.object->value);
         }

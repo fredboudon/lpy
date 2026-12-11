@@ -29,7 +29,7 @@ namespace example {
 namespace core = lpy::core;
 using core::AxialTree;
 using core::PatternVariable;
-using Value = std::variant<int, std::string>;
+using Value = std::variant<int, std::string, TOOLS(Vector3)>;
 using Module = core::ParamModuleWithArguments<Value>;
 extern const core::render::TurtleAdapter turtleAdapter;
 
@@ -141,16 +141,19 @@ public:
     bool isNone(std::size_t) const override { return false; }
 
     void setVector(const TOOLS(Vector3)& vector) override {
-        if (size() != 0 && size() != 3) error("Expected zero or three coordinate fields");
-        Module::ParameterList coordinates;
-        for (std::size_t i = 0; i < 3; ++i) {
-            const double value = vector[i];
-            if (!std::isfinite(value) || value != std::trunc(value) ||
-                value < std::numeric_limits<int>::min() || value > std::numeric_limits<int>::max())
-                error("This backend can only store integer turtle coordinates");
-            coordinates.emplace_back(static_cast<int>(value));
-        }
-        module_.editArguments<Module::ParameterList>() = std::move(coordinates);
+        core::render::writeTurtleVector(size(), vector,
+            [&](const TOOLS(Vector3)& value) { args().emplace_back(value); },
+            [&](const TOOLS(Vector3)& value) {
+                if (!std::holds_alternative<TOOLS(Vector3)>(field(0))) return false;
+                args().at(0) = value;
+                return true;
+            },
+            [&](std::size_t index, double value) {
+                if (!std::isfinite(value) || value != std::trunc(value) ||
+                    value < std::numeric_limits<int>::min() || value > std::numeric_limits<int>::max())
+                    error("This backend can only store integer scalar coordinates");
+                args().at(index) = static_cast<int>(value);
+            });
     }
 
     void setFrame(const TOOLS(Vector3)&, const TOOLS(Vector3)&,
@@ -162,13 +165,20 @@ public:
     [[noreturn]] void error(const std::string& message) const override { throw std::invalid_argument(message); }
 
 protected:
-    bool readObject(std::size_t, Object&, bool checkOnly) const override {
+    bool readObject(std::size_t index, Object& result, bool checkOnly) const override {
+        if (auto* vector = std::get_if<TOOLS(Vector3)>(&result)) {
+            if (const auto* value = std::get_if<TOOLS(Vector3)>(&field(index))) {
+                if (!checkOnly) *vector = *value;
+                return true;
+            }
+        }
         if (checkOnly) return false;
-        error("This backend does not store PlantGL objects");
+        error("This backend only stores three-dimensional vectors as turtle objects");
     }
 
 private:
     const Value& field(std::size_t index) const { return module_.readArguments<Module::ParameterList>().at(index); }
+    Module::ParameterList& args() { return module_.editArguments<Module::ParameterList>(); }
     core::ParamModule& module_;
 };
 
@@ -243,6 +253,6 @@ int main()
     system.applyTurtleQueries(commands);
     const Module::ParameterList expectedPosition{0, 0, 3};
     if (position->readArguments<Module::ParameterList>() != expectedPosition ||
-        emptyQuery->readArguments<Module::ParameterList>() != expectedPosition)
+        emptyQuery->readArguments<Module::ParameterList>() != Module::ParameterList{TOOLS(Vector3)(0, 0, 3)})
         throw std::runtime_error("Expected GetPos to write the turtle position in the command tree");
 }

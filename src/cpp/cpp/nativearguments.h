@@ -4,7 +4,9 @@
 #include "../core/module.h"
 #include "../core/parameterrecord.h"
 #include <boost/iterator/iterator_facade.hpp>
+#include <algorithm>
 #include <any>
+#include <array>
 #include <atomic>
 #include <cstdint>
 #include <string>
@@ -24,6 +26,24 @@ namespace detail {
 #undef LPY_DYNAMIC_SCALAR
 
     using ScalarValue = std::variant<bool, std::int64_t, std::uint64_t, double, std::string, ObjectValue>;
+
+    inline ObjectValue makeTurtleVector(TurtleVector value) {
+        static const CoordinateAccess coordinates{
+            3,
+            [](const void* input, double* output) {
+                const auto& vector = *static_cast<const TurtleVector*>(input);
+                std::copy(vector.begin(), vector.end(), output);
+            },
+            [](void* output, const double* input) {
+                auto& vector = *static_cast<TurtleVector*>(output);
+                std::copy_n(input, vector.size(), vector.begin());
+            },
+            [](const void* input) -> void* { return new TurtleVector(*static_cast<const TurtleVector*>(input)); },
+            [](void* value) noexcept { delete static_cast<TurtleVector*>(value); }
+        };
+        auto owner = std::make_shared<TurtleVector>(value);
+        return ObjectValue::make(owner.get(), nullptr, owner, false, &coordinates);
+    }
 
     inline ScalarView viewScalar(const ScalarValue& value) noexcept {
         return std::visit([](const auto& scalar) { return scalarViewOf(scalar); }, value);

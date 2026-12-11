@@ -30,6 +30,7 @@
 
 
 #include "../core/keywordarguments.h"
+#include "../core/render/turtle.h"
 #include "module.h"
 #include "patternmodule.h"
 #include "matching.h"
@@ -301,37 +302,17 @@ ParamModule::_getString(int i) const
 void 
 ParamModule::_setValues(real_t x,real_t y,real_t z)
 { 
-  ParameterList& args = __args();
-  size_t nbArg = args.size();
-  if (nbArg > 3) nbArg = 3;
-  switch(nbArg){
-  case 3:
-	args[2] = object(z);
-  case 2:
-	args[1] = object(y);
-	args[0] = object(x);
-	break;
-  case 1:
-      {
-       extract<float> ext(args[0]); 
-        if (ext.check()){
-            args[0] = object(x);
-        }
-        else {
-            int size = len(args[0]);
-            if (size > 0)args[0].attr("__setitem__")(0,x);
-            if (size > 1)args[0].attr("__setitem__")(1,y);
-            if (size > 2)args[0].attr("__setitem__")(2,z);
-        }
-	    break;
-      }
-  case 0:
-      appendParam(args,object(TOOLS(Vector3(x,y,z))));
-	// appendParam(__args,object(y));
-	// appendParam(__args,object(z));
-  default :
-	break;
-  }
+    auto& args = __args();
+    core::render::writeTurtleVector(args.size(), TOOLS(Vector3)(x, y, z),
+        [&](const TOOLS(Vector3)& value) { appendParam(args, object(value)); },
+        [&](const TOOLS(Vector3)& value) {
+            if (extract<float>(args[0]).check()) return false;
+            const auto count = len(args[0]);
+            for (std::size_t i = 0; i < 3 && i < count; ++i)
+                args[0].attr("__setitem__")(i, value[i]);
+            return true;
+        },
+        [&](std::size_t index, real_t value) { args[index] = object(value); });
 }
 
 void ParamModule::_setFrameValues(const TOOLS(Vector3)& p, const TOOLS(Vector3)& h, 

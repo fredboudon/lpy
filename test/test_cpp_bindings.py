@@ -2883,11 +2883,47 @@ def test_getpos_preserves_argument_representations(host_type):
     host_type().applyTurtleQueries(tree)
 
     assert python_query.args == [Vector3(0, 0, 2)]
-    assert native_query.args == [0, 0, 2]
+    assert native_query.args == [Vector3(0, 0, 2)]
     assert list_query.args[0] is coordinates
     assert coordinates == [0, 0, 2]
-    expected_fallback = [Vector3(0, 0, 2)] if host_type is lpy.Lsystem else [0, 0, 2]
-    assert fallback_query.args == expected_fallback
+    assert fallback_query.args == [Vector3(0, 0, 2)]
+
+
+@pytest.mark.parametrize("host_type", [lpy.Lsystem, LsystemCpp])
+def test_turtle_query_writes_existing_fields(host_type):
+    from openalea.plantgl.all import Vector3
+
+    system = host_type()
+    tree = AxialTree([system.makeModule("MoveTo", Vector3(1, 2, 3)),
+                      system.makeModule("GetPos", 0),
+                      system.makeModule("GetPos", 0, 0),
+                      system.makeModule("GetPos", 0, 0, 0, "kept"),
+                      system.makeModule("GetPos", Vector3(0, 0, 0)),
+                      system.makeModule("GetHead")])
+    system.applyTurtleQueries(tree)
+    assert [module.args for module in tree[1:]] == [
+        [1], [1, 2], [1, 2, 3, "kept"], [Vector3(1, 2, 3)], [Vector3(0, 0, 1)]
+    ]
+
+
+def test_native_rule_captures_and_emits_default_getpos_vector():
+    from openalea.plantgl.all import Vector3
+
+    system = LsystemCpp()
+    system.setCode("""\
+using Position = std::array<double, 3>;
+module CapturedHeight(double height)
+Axiom: F(2) GetPos
+production:
+GetPos(p):
+    const auto height = p.as<Position>()[2];
+    produce MoveTo(p) CapturedHeight(height)
+""")
+    derived = system.derive()
+    assert [module.args for module in derived] == [[2], [Vector3(0, 0, 2)], [2]]
+    commands = derived + AxialTree([system.makeModule("GetPos")])
+    system.applyTurtleQueries(commands)
+    assert commands[-1].args == [Vector3(0, 0, 2)]
 
 
 def test_interpretation_rules_read_mixed_fields_on_demand():

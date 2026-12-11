@@ -289,8 +289,9 @@ The same methods are available on both backends in Python and C++.
 * ``applyTurtleQueries(commands)`` executes the turtle commands in order and
   writes query results such as ``GetPos`` into the supplied tree.
 * ``renderScene(commands)`` builds a PlantGL scene from an already interpreted
-  chain of commands. It executes commands on a copy, so query results do not
-  change the supplied tree.
+  chain of commands. It executes commands on a copy. A mutable Python object
+  shared with the source tree can still be updated in place if it was passed
+  as the query target.
 
 .. code-block:: python
 
@@ -300,6 +301,15 @@ The same methods are available on both backends in Python and C++.
 
 The query pass is optional when you only need the scene. The explicit command
 passes skip interpretation rules and hooks.
+
+``GetPos()`` fills one argument with a vector on both backends. Python
+callers read a PlantGL ``Vector3``. C++ rules can capture it with
+``GetPos(p)`` and read it with ``p.as<std::array<double, 3>>()``.
+Use ``GetPos(0, 0, 0)`` in a C++ model that captures three scalar
+arguments with ``GetPos(x, y, z)``. Existing coordinate slots are filled up
+to the third, and an existing writable vector is updated as one field.
+Python mutable sequences supplied as the sole argument are updated in place.
+The same layout applies to ``GetHead``, ``GetUp``, ``GetLeft`` and ``GetRight``.
 
 In both backends, ``derive()`` interprets the working tree before a production
 step whose selected rules match a turtle query such as ``GetPos``. The
@@ -414,8 +424,8 @@ with the storage and declarations of that system. For example, given the
 C++ declaration ``module Segment(double length)``,
 ``system.makeModule("Segment", 2).getParameter("length")`` returns ``2.0``.
 The Python backend accepts arbitrary Python objects. For C++ models, the
-factory accepts numeric, boolean and string arguments. Fields of model-defined
-C++ types can be constructed inside the model.
+factory accepts numeric, boolean, string and PlantGL ``Vector3`` arguments.
+Fields of model-defined C++ types can be constructed inside the model.
 A typed declaration such as ``module A(double length, Position pos, double diameter)``
 stores the three values in a generated C++ structure. A rule can read a
 model-defined field with ``const Position& p = pos.as<Position>();``. The tree
@@ -491,12 +501,13 @@ for fixed-arity named captures, a context based on
 It constructs the axiom and rules in memory. Its test checks that ``nproduce``
 emits a parameterized marker before the explicit production, that the
 interpretation rule preserves an integer argument, and that the core uses
-``F`` to create a PlantGL scene and ``GetPos`` to write three integer coordinates
-to the command tree. It also checks that the system reports an active
-derivation inside the rule and restores the caller's context when it returns.
+``F`` to create a PlantGL scene and ``GetPos`` to write either a vector or
+three existing integer fields in the command tree. It also checks that the
+system reports an active derivation inside the rule and restores the caller's
+context when it returns.
 
-The example stores integers and strings with
-``ParamModuleWithArguments<std::variant<int, std::string>>``. The core owns
+The example stores integers, strings and PlantGL vectors using
+``ParamModuleWithArguments`` and a ``std::variant``. The core owns
 the storage and provides typed access. The backend supplies the value type,
 fills the argument list, and chooses which captures it can represent. This
 is enough for the example's typed parameters. The larger implementation

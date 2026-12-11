@@ -54,16 +54,21 @@ public:
     bool isNone(std::size_t) const override { return false; }
 
     void setVector(const TOOLS(Vector3)& vector) override {
-        const auto count = size();
-        if (count == 1 && field(0).coordinates) {
-            writeVector(0, vector);
-            return;
-        }
-        for (std::size_t i = 0; i < (count == 0 ? 3 : std::min<std::size_t>(count, 3)); ++i) {
-            const auto value = static_cast<double>(vector[i]);
-            if (count == 0) module_.editArguments<ParamModule::ParameterList>().push_back(value);
-            else module_.editArguments<ParamModule::ParameterList>().set(i, value);
-        }
+        core::render::writeTurtleVector(size(), vector,
+            [&](const TOOLS(Vector3)& value) {
+                args().push_back(detail::makeTurtleVector({value.x(), value.y(), value.z()}));
+            },
+            [&](const TOOLS(Vector3)& value) {
+                const auto target = field(0);
+                if (target.coordinates) {
+                    writeVector(0, value, true);
+                    return true;
+                }
+                if (target.scalar.kind == detail::ScalarKind::Text || target.scalar.kind == detail::ScalarKind::Object)
+                    invalidArgument(0, "a number or a writable vector");
+                return false;
+            },
+            [&](std::size_t index, real_t value) { args().set(index, static_cast<double>(value)); });
     }
 
     void setFrame(const TOOLS(Vector3)& position, const TOOLS(Vector3)& heading,
@@ -101,6 +106,8 @@ protected:
     }
 
 private:
+    NativeArguments& args() { return module_.editArguments<NativeArguments>(); }
+
     detail::FieldView field(std::size_t index) const {
         return module_.readArguments<NativeArguments>().field(index);
     }
@@ -120,12 +127,13 @@ private:
         if (!checkOnly) invalidArgument(index, "a vector");
         return false;
     }
-    void writeVector(std::size_t index, const TOOLS(Vector3)& vector) {
+    void writeVector(std::size_t index, const TOOLS(Vector3)& vector, bool allowVector2 = false) {
         const auto info = field(index);
-        if (!info.coordinates || info.coordinates->dimension != 3 || !info.coordinates->write)
-            invalidArgument(index, "a writable three-dimensional vector");
+        if (!info.coordinates || !info.coordinates->write ||
+            (info.coordinates->dimension != 3 && !(allowVector2 && info.coordinates->dimension == 2)))
+            invalidArgument(index, allowVector2 ? "a writable vector" : "a writable three-dimensional vector");
         const double coordinates[] = {vector[0], vector[1], vector[2]};
-        module_.editArguments<NativeArguments>().setCoordinates(index, coordinates);
+        args().setCoordinates(index, coordinates);
     }
     [[noreturn]] void invalidArgument(std::size_t index, const char* expected) const {
         throw std::invalid_argument("Invalid parameter " + std::to_string(index + 1) +
@@ -145,7 +153,13 @@ std::string formatField(const core::ParamModule& module, std::size_t index, cons
     case detail::ScalarKind::Unsigned: return format.unsignedInteger(value.unsignedInteger, repr);
     case detail::ScalarKind::Real: return format.real(value.real, repr);
     case detail::ScalarKind::Text: return format.text({value.text, value.textSize}, repr);
-    case detail::ScalarKind::Object: return "<C++ object>";
+    case detail::ScalarKind::Object:
+        if (value.object && value.object->isTurtleVector()) {
+            const auto& vector = *static_cast<const detail::TurtleVector*>(value.object->value);
+            return "Vector3(" + format.real(vector[0], repr) + ',' + format.real(vector[1], repr) + ',' +
+                   format.real(vector[2], repr) + ')';
+        }
+        return "<C++ object>";
     }
     throw std::logic_error("Unknown native field type");
 }

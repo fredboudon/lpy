@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 // Only the view and its lifetime callbacks cross the model ABI.
 LPY_MODEL_OBJECT(
+    using TurtleVector = std::array<double, 3>;
+
     struct CoordinateAccess {
         std::size_t dimension;
         void (*read)(const void*, double*);
@@ -16,6 +18,9 @@ LPY_MODEL_OBJECT(
         void (*release)(const ObjectView*) noexcept;
         bool modelBound;
         const CoordinateAccess* coordinates;
+
+        // A coordinate object with no model type is the built-in query vector.
+        bool isTurtleVector() const noexcept { return !type && coordinates && coordinates->dimension == 3; }
     };
 
     class ObjectValue {
@@ -51,6 +56,9 @@ LPY_MODEL_OBJECT(
 
         const ObjectView* view() const noexcept { return view_; }
         bool operator==(const ObjectValue& other) const noexcept {
+            if (view_ && other.view_ && view_->isTurtleVector() && other.view_->isTurtleVector())
+                return *static_cast<const TurtleVector*>(view_->value) ==
+                       *static_cast<const TurtleVector*>(other.view_->value);
             return view_ == other.view_ || (view_ && other.view_ && view_->type == other.view_->type &&
                                             view_->value == other.view_->value);
         }

@@ -3,6 +3,7 @@
 
 #include "../moduleclass.h"
 #include <plantgl/algo/modelling/pglturtle.h>
+#include <algorithm>
 #include <variant>
 
 namespace lpy::core::render {
@@ -66,6 +67,22 @@ LPY_API std::string helpTurtle(const std::string& command);
 LPY_API void initializeModuleClasses();
 void clearModuleClasses();
 LPY_API void interpretModule(TurtleArguments& arguments, PGL::Turtle& turtle);
+
+// Query result layout. A single existing argument may accept the full vector;
+// otherwise it receives x, just like the first of several scalar arguments.
+template<class AppendVector, class WriteVector, class WriteScalar>
+void writeTurtleVector(std::size_t count, const TOOLS(Vector3)& vector,
+                       AppendVector appendVector, WriteVector writeVector, WriteScalar writeScalar) {
+    if (count == 0) {
+        appendVector(vector);
+        return;
+    }
+    if (count == 1 && writeVector(vector)) return;
+    for (auto remaining = std::min<std::size_t>(count, 3); remaining != 0; --remaining) {
+        const auto index = remaining - 1;
+        writeScalar(index, vector[index]);
+    }
+}
 
 template<class String, class Interpret, class Advance>
 void visitCommands(String& source, Interpret interpret, Advance advance) {

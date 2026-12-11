@@ -3,6 +3,7 @@
 
 #include "cpp/nativearguments.h"
 #include <boost/python.hpp>
+#include <plantgl/math/util_vector.h>
 
 namespace lpy::python::interop {
 namespace bp = boost::python;
@@ -36,16 +37,30 @@ inline cpp::ParameterValue pattern_value(const bp::object& object)
         if (!text) bp::throw_error_already_set();
         return std::string(text, static_cast<std::size_t>(size));
     }
-    python_error(PyExc_TypeError, "expected a bool, int, float or str for a C++ value");
+    const bp::extract<TOOLS(Vector3)> vector(object);
+    if (vector.check()) {
+        const auto coordinates = vector();
+        return cpp::detail::makeTurtleVector({coordinates.x(), coordinates.y(), coordinates.z()});
+    }
+    python_error(PyExc_TypeError, "expected a bool, int, float, str or Vector3 for a C++ value");
     return false;
+}
+
+inline bp::object python_object(const cpp::detail::ObjectView* object)
+{
+    if (object && object->isTurtleVector()) {
+        const auto& vector = *static_cast<const cpp::detail::TurtleVector*>(object->value);
+        return bp::object(TOOLS(Vector3)(vector[0], vector[1], vector[2]));
+    }
+    python_error(PyExc_TypeError, "a model-defined C++ object has no Python conversion");
+    return {};
 }
 
 inline bp::object python_value(const cpp::ParameterValue& value)
 {
     return std::visit([](const auto& scalar) -> bp::object {
         if constexpr (std::is_same_v<std::decay_t<decltype(scalar)>, LPY(cpp::detail::ObjectValue)>) {
-            python_error(PyExc_TypeError, "a model-defined C++ object has no Python conversion");
-            return {};
+            return python_object(scalar.view());
         } else {
             return bp::object(scalar);
         }
@@ -62,7 +77,7 @@ inline bp::object python_field(const core::ParamModule& module, std::size_t inde
     case cpp::detail::ScalarKind::Real: return bp::object(value.real);
     case cpp::detail::ScalarKind::Text: return bp::object(std::string(value.text, value.textSize));
     case cpp::detail::ScalarKind::Object:
-        python_error(PyExc_TypeError, "a model-defined C++ object has no Python conversion");
+        return python_object(value.object);
     }
     return {};
 }
