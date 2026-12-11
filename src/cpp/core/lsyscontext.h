@@ -86,6 +86,13 @@ public:
     virtual double get_animation_timestep() const { return animationTimestep_.load(std::memory_order_relaxed); }
     virtual void set_animation_timestep(double step) { animationTimestep_.store(step, std::memory_order_relaxed); }
 
+    bool isSelectionAlwaysRequired() const { return selection_.alwaysRequired; }
+    void setSelectionAlwaysRequired(bool enabled);
+    void requestSelection(const std::string& message);
+    bool isSelectionRequested() const { return selection_.requested; }
+    const std::string& getSelectionMessage() const { return selection_.message; }
+    void selectionAcquired() { selection_.requested = false; }
+
     static LsysContext* activeContext();
     virtual LsysContextWithProduction* productionContext() { return nullptr; }
     bool isCurrent() const { return activeContext() == this; }
@@ -107,7 +114,7 @@ protected:
     enum class OptionRegistration { Standard, Deferred };
     explicit LsysContext(OptionRegistration registration = OptionRegistration::Standard);
     LsysContext(const LsysContext& other, OptionRegistration registration = OptionRegistration::Standard);
-    enum class ExecutionOption { Optimization, NoMatch, AxiomDecomposition, BracketMapping };
+    enum class ExecutionOption { Optimization, NoMatch, AxiomDecomposition, BracketMapping, Selection };
     void addExecutionOption(ExecutionOption option);
     void syncOptionSelection(const char* name, std::size_t selection);
     LsysContext& operator=(const LsysContext& other);
@@ -117,6 +124,12 @@ protected:
     void resetDerivationState();
     virtual void resetBackendState() {}
     virtual void clearBackendResources() {}
+
+    struct SelectionState {
+        bool alwaysRequired = false;
+        bool requested = false;
+        std::string message;
+    };
 
     struct ExecutionState {
         eDirection direction;
@@ -130,6 +143,7 @@ protected:
         bool frameDisplayed;
         bool animationEnabled;
         double animationTimestep;
+        SelectionState selection;
     };
     ExecutionState executionState() const;
     void restoreExecutionState(const ExecutionState& state);
@@ -185,6 +199,7 @@ private:
     bool frameDisplayed_ = true;
     bool animationEnabled_ = false;
     std::atomic<double> animationTimestep_{0.05};
+    SelectionState selection_;
     ModuleClassList modules_;
     std::unordered_map<std::string, Alias> aliases_;
     std::unordered_map<ModuleClassPtr, std::shared_ptr<ModuleClassAttributes>> attributes_;

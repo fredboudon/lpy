@@ -2852,6 +2852,52 @@ X --> X F
 
 
 @pytest.mark.parametrize("system_type", [lpy.Lsystem, LsystemCpp])
+def test_context_selection_runs_before_the_next_step(system_type):
+    system = system_type()
+    if system_type is lpy.Lsystem:
+        hook = '''def StartEach():
+    if context().getIterationNb() == 1:
+        requestSelection("Select a module")
+'''
+    else:
+        hook = '''void StartEach(DerivationEvent& event) {
+    if (event.iteration == 1) event.requestSelection("Select a module");
+}
+'''
+    system.setCode(hook + '''module Selected
+Axiom: A F
+production:
+A --> A
+X --> Selected
+''')
+    events = []
+
+    class Plotter:
+        def plot(self, scene):
+            events.append(("plot", len(scene)))
+
+        def waitSelection(self, message):
+            events.append(("wait", message))
+            return 1
+
+        def selection(self):
+            events.append(("selection",))
+            return [1, 0, 100]
+
+    lpy.registerPlotter(Plotter())
+    try:
+        assert [module.name for module in system.derive(2)] == ["A", "Selected", "F"]
+        assert events == [("plot", 1), ("wait", "Select a module")]
+        assert not system.context().isSelectionRequested()
+        system.context().setSelectionAlwaysRequired(True)
+        events.clear()
+        assert [module.name for module in system.derive(1)] == ["Selected", "A", "Selected", "F"]
+        assert events == [("selection",)]
+    finally:
+        lpy.cleanPlotter()
+
+
+@pytest.mark.parametrize("system_type", [lpy.Lsystem, LsystemCpp])
 def test_derivation_evaluates_turtle_queries_before_production(system_type):
     system = system_type()
     system.setCode("""\

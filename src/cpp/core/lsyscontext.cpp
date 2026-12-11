@@ -48,7 +48,7 @@ LsysContext::LsysContext(const LsysContext& other, OptionRegistration registrati
     : return_if_no_matching(other.return_if_no_matching), optimizationLevel(other.optimizationLevel),
       direction_(other.direction_), group_(other.group_), axiomDecomposition_(other.axiomDecomposition_),
       frameDisplayed_(other.frameDisplayed_), animationEnabled_(other.animationEnabled_),
-      animationTimestep_(other.get_animation_timestep())
+      animationTimestep_(other.get_animation_timestep()), selection_{other.isSelectionAlwaysRequired(), false, {}}
 {
     (void)stack();
     if (registration == OptionRegistration::Standard) addStandardOptions();
@@ -66,6 +66,8 @@ LsysContext& LsysContext::operator=(const LsysContext& other)
     animationEnabled_ = other.animationEnabled_;
     set_animation_timestep(other.get_animation_timestep());
     enableEarlyReturn(false);
+    selection_.alwaysRequired = other.isSelectionAlwaysRequired();
+    selection_.requested = false;
     return *this;
 }
 
@@ -77,6 +79,7 @@ void LsysContext::addStandardOptions()
     addExecutionOption(ExecutionOption::NoMatch);
     addExecutionOption(ExecutionOption::AxiomDecomposition);
     addExecutionOption(ExecutionOption::BracketMapping);
+    addExecutionOption(ExecutionOption::Selection);
 }
 
 void LsysContext::addExecutionOption(ExecutionOption entry)
@@ -110,6 +113,12 @@ void LsysContext::addExecutionOption(ExecutionOption entry)
         option->addValue("As preprocessing", this, &LsysContext::setBracketMappingOptimLevel, 2, "Map brackets before each step.");
         break;
     }
+    case ExecutionOption::Selection: {
+        auto* option = options.add("Selection Always Required", "Read the selection before each derivation step.", "Interaction");
+        option->addValue("Disabled", this, &LsysContext::setSelectionAlwaysRequired, false, "Disable Selection Check.");
+        option->addValue("Enabled", this, &LsysContext::setSelectionAlwaysRequired, true, "Enable Selection Check.");
+        break;
+    }
     }
 }
 
@@ -138,6 +147,20 @@ void LsysContext::enableAxiomDecomposition(bool enabled)
     syncOptionSelection("Axiom decomposition", enabled);
 }
 
+void LsysContext::setSelectionAlwaysRequired(bool enabled)
+{
+    if (selection_.alwaysRequired == enabled) return;
+    selection_.alwaysRequired = enabled;
+    syncOptionSelection("Selection Always Required", enabled);
+}
+
+void LsysContext::requestSelection(const std::string& message)
+{
+    selection_.message = message;
+    selection_.requested = true;
+    frameDisplay(true);
+}
+
 HookResult LsysContext::invokeHook(const HookEvent& event)
 {
     if (event.editable) onDerivationHook(event.hook, *event.editable);
@@ -151,6 +174,8 @@ HookResult LsysContext::invokeHook(const HookEvent& event)
 void LsysContext::clear()
 {
     resetDerivationState();
+    selection_.alwaysRequired = false;
+    selection_.requested = false;
     resetBackendState();
     clearDeclarations();
     if (auto* production = productionContext()) production->reset_nproduction();
@@ -161,7 +186,7 @@ LsysContext::ExecutionState LsysContext::executionState() const
 {
     return {getDirection(), getGroup(), getIterationNb(), brackectMappingOptimLevel(),
             optimizationLevel, axiomDecompositionEnabled(), isEarlyReturnEnabled(),
-            return_if_no_matching, isFrameDisplayed(), isAnimationEnabled(), get_animation_timestep()};
+            return_if_no_matching, isFrameDisplayed(), isAnimationEnabled(), get_animation_timestep(), selection_};
 }
 
 void LsysContext::restoreExecutionState(const ExecutionState& saved)
@@ -177,6 +202,7 @@ void LsysContext::restoreExecutionState(const ExecutionState& saved)
     frameDisplay(saved.frameDisplayed);
     setAnimationEnabled(saved.animationEnabled);
     set_animation_timestep(saved.animationTimestep);
+    selection_ = saved.selection;
 }
 
 void LsysContext::resetDerivationState()

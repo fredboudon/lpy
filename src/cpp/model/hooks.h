@@ -102,6 +102,9 @@ struct DerivationEvent {
     void backward() const { access.setForward(context, false); }
     void stop() const { access.stop(context); }
     void frameDisplay(bool enabled) const { access.frameDisplay(context, enabled); }
+    void requestSelection(std::string_view message) const {
+        access.requestSelection(context, message.data(), message.size());
+    }
 
 private:
     HookScene createScene(bool render) const {

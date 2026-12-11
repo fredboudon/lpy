@@ -173,9 +173,6 @@ void export_LsysContext(){
 	.staticmethod("globalContext")
 	.def("nproduce",  (void (LsysContext::*)(const core::AxialTree&) )&LsysContext::nproduce)
     .def("nproduce",  (void (LsysContext::*)(const boost::python::list&) )&LsysContext::nproduce)
-    .def("isSelectionAlwaysRequired", &LsysContext::isSelectionAlwaysRequired)
-    .def("setSelectionAlwaysRequired", &LsysContext::setSelectionAlwaysRequired)
-    .def("requestSelection", &LsysContext::requestSelection,(bp::arg("message")))
 
 	.def("set_nproduction", &LsysContext::set_nproduction)
 	.add_property("__production_buffer__",&LsysContext::get_nproduction,&LsysContext::set_nproduction)

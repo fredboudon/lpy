@@ -183,8 +183,6 @@ private:
     LsysContext& backendContext() const { return __context; }
     core::render::TreeInterpreter commandInterpreter(PGL::Turtle& turtle) const;
     PrepareInterpretationArguments prepareInterpretationRuleArguments() const;
-    void beforeDerivationStep(core::AxialTree& source);
-    void afterDerivationStep(core::AxialTree& source);
     void validateRuleGroup(std::size_t group) const;
     bool resetStopOnDecompose() const { return true; }
     void writeRuleGroups(std::ostream& out, bool code) const;

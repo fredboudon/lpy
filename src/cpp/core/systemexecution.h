@@ -151,8 +151,27 @@ protected:
 
     PGL::Turtle productionQueryTurtle() const { return PGL::Turtle(); }
 
-    void beforeDerivationStep(AxialTree&) {}
-    void afterDerivationStep(AxialTree&) {}
+    void beforeDerivationStep(AxialTree& source) {
+        auto& context = executionContext();
+        if (!context.isSelectionAlwaysRequired() && !context.isSelectionRequested()) return;
+        std::vector<uint_t> selected;
+        if (context.isSelectionRequested()) {
+            selected.push_back(render::waitSelection(context.getSelectionMessage()));
+            context.selectionAcquired();
+        } else {
+            selected = render::getSelection();
+        }
+        const auto size = source.size();
+        std::sort(selected.begin(), selected.end());
+        std::size_t added = 0;
+        for (const auto position : selected) {
+            if (position < size) source.insertAt(position + added++, ParamModule("X"));
+        }
+    }
+
+    void afterDerivationStep(AxialTree& source) {
+        if (executionContext().isSelectionRequested()) plotWorkingTree(source, true);
+    }
     void validateRuleGroup(std::size_t) const {}
     bool resetStopOnDecompose() const { return false; }
 

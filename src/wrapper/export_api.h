@@ -91,6 +91,10 @@ struct ContextBindings : boost::python::def_visitor<ContextBindings<Context, Tre
             .def("frameDisplay", &Context::frameDisplay, (arg("enabled") = true))
             .def("isFrameDisplayed", &Context::isFrameDisplayed)
             .def("isAnimationEnabled", &Context::isAnimationEnabled)
+            .def("isSelectionAlwaysRequired", &Context::isSelectionAlwaysRequired)
+            .def("setSelectionAlwaysRequired", &Context::setSelectionAlwaysRequired)
+            .def("requestSelection", &Context::requestSelection, (arg("message")))
+            .def("isSelectionRequested", &Context::isSelectionRequested)
             .add_property("direction", &Context::getDirection, &Context::setDirection)
             .add_property("group", &Context::getGroup, &Context::useGroup)
             .add_property("returnIfNoMatching", +[](const Context& context) { return context.return_if_no_matching; },

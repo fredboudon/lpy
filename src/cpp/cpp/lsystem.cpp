@@ -294,7 +294,15 @@ const HookAccess hookAccess{
         static_cast<HookState*>(event)->context.setDirection(forward ? core::eForward : core::eBackward);
     },
     [](void* event) noexcept { static_cast<HookState*>(event)->context.stop(); },
-    [](void* event, bool enabled) noexcept { static_cast<HookState*>(event)->context.frameDisplay(enabled); }
+    [](void* event, bool enabled) noexcept { static_cast<HookState*>(event)->context.frameDisplay(enabled); },
+    [](void* event, const char* message, std::size_t size) noexcept {
+        auto& state = *static_cast<HookState*>(event);
+        try {
+            state.context.requestSelection(std::string(std::string_view(message, size)));
+        } catch (...) {
+            state.production.error = std::current_exception();
+        }
+    }
 };
 
 CaptureView captureView(const MatchValue& argument, CaptureStorage& storage)

@@ -272,8 +272,7 @@ void Lsystem::reloadModel(const std::string& source, const std::string& filename
     for (auto* option : context.options)
         selections.emplace_back(option, option->getCurrentValueId());
     const auto executionState = context.executionState();
-    auto settings = std::tie(context.__selection_always_required, context.__selection_requested,
-        context.__selection_message, context.__warn_with_sharp_module,
+    auto settings = std::tie(context.__warn_with_sharp_module,
         context.__nbargs_of_starteach, context.__nbargs_of_start,
         context.__nbargs_of_endeach, context.__nbargs_of_end, context.__paramproductions,
         context.__multicore, context.turtle_in_interpretation, lastComputedScene_);
@@ -542,28 +541,6 @@ Lsystem::__recursiveStepInterpretation(core::AxialTree& workingstring,
     interpretTree(workingstring, &ruleset, i, maxdepth, false);
 }
 
-
-void Lsystem::beforeDerivationStep(core::AxialTree& source)
-{
-    if (!__context.isSelectionAlwaysRequired() && !__context.isSelectionRequested()) return;
-    std::vector<uint_t> selected;
-    if (__context.isSelectionRequested()) {
-        selected.push_back(waitSelection(__context.getSelectionMessage()));
-        __context.selectionAquired();
-    } else selected = getSelection();
-
-    const auto size = source.size();
-    std::sort(selected.begin(), selected.end());
-    size_t added = 0;
-    for (const auto position : selected) {
-        if (position < size) source.insertAt(position + added++, ParamModule("X"));
-    }
-}
-
-void Lsystem::afterDerivationStep(core::AxialTree& source)
-{
-    if (__context.isSelectionRequested()) plotWorkingTree(source, true);
-}
 
 void Lsystem::validateRuleGroup(std::size_t group) const
 {

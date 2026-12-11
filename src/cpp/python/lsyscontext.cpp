@@ -163,8 +163,8 @@ LsysContext::pyturtle() {
 }
 
 LsysContext::LsysContext(const LsysContext& other)
-    : Base(other, OptionRegistration::Deferred), turtle_in_interpretation(false), __selection_always_required(other.__selection_always_required),
-      __selection_requested(false), __warn_with_sharp_module(other.__warn_with_sharp_module),
+    : Base(other, OptionRegistration::Deferred), turtle_in_interpretation(false),
+      __warn_with_sharp_module(other.__warn_with_sharp_module),
       __nbargs_of_starteach(0), __nbargs_of_start(0), __nbargs_of_endeach(0), __nbargs_of_end(0),
       __multicore(false)
 {
@@ -173,8 +173,8 @@ LsysContext::LsysContext(const LsysContext& other)
 }
 
 LsysContext::LsysContext(const boost::python::dict& locals)
-    : Base(OptionRegistration::Deferred), turtle_in_interpretation(false), __locals(locals), __selection_always_required(false),
-      __selection_requested(false), __warn_with_sharp_module(true),
+    : Base(OptionRegistration::Deferred), turtle_in_interpretation(false), __locals(locals),
+      __warn_with_sharp_module(true),
       __nbargs_of_starteach(0), __nbargs_of_start(0), __nbargs_of_endeach(0),
       __nbargs_of_end(0), __multicore(false)
 {
@@ -186,8 +186,6 @@ LsysContext::LsysContext(const boost::python::dict& locals)
 LsysContext& LsysContext::operator=(const LsysContext& other)
 {
     Base::operator=(other);
-    __selection_always_required = other.__selection_always_required;
-    __selection_requested = false;
     __warn_with_sharp_module = other.__warn_with_sharp_module;
     turtle_in_interpretation = other.turtle_in_interpretation;
     __nbargs_of_endeach = other.__nbargs_of_endeach;
@@ -289,17 +287,11 @@ void LsysContext::init_options()
 #endif
 
     addExecutionOption(ExecutionOption::BracketMapping);
-	/** selection required option */
-	option = options.add("Selection Always Required","Set whether selection check in GUI is required or not. Selection is then transform in X module in the Lstring.","Interaction");
-	option->addValue("Disabled",this,&LsysContext::setSelectionAlwaysRequired,false,"Disable Selection Check.");
-	option->addValue("Enabled",this,&LsysContext::setSelectionAlwaysRequired,true,"Enable Selection Check.");
-	option->setDefault(0);
+    addExecutionOption(ExecutionOption::Selection);
 }
 
 void LsysContext::resetBackendState()
 {
-  __selection_always_required = false;
-  __selection_requested = false;
   setAnimationEnabled(false);
   __nbargs_of_endeach = 0;
   __nbargs_of_end = 0;
@@ -822,21 +814,6 @@ bool
 LsysContext::is_animation_timestep_to_default()
 {
     return fabs(get_animation_timestep() - DefaultAnimationTimeStep) < GEOM_EPSILON;
-}
-
-/*---------------------------------------------------------------------------*/
-
-bool
-LsysContext::isSelectionAlwaysRequired() const
-{ return __selection_always_required; }
-
-void
-LsysContext::setSelectionAlwaysRequired(bool enabled)
-{
-	if (__selection_always_required != enabled){
-		__selection_always_required = enabled;
-		options.setSelection("Selection Always Required",(size_t)enabled);
-	}
 }
 
 /*---------------------------------------------------------------------------*/
