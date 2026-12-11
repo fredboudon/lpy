@@ -29,6 +29,7 @@
  */
 
 #include "lsystem.h"
+#include "../cpp/lsysrule.h"
 #include "../core/lsystembuilder.h"
 #include "../core/parsing/syntax_tree.h"
 #include "plot/interpretation.h"
@@ -444,6 +445,11 @@ Lsystem::RuleAttempt Lsystem::recoverProductionError(Base::Debugger& debugger, I
         PyErr_Clear();
         return direction == eForward ? RuleAttempt::IgnoredError : RuleAttempt::Declined;
     }
+}
+
+bool Lsystem::acceptsForeignProductionRule(const core::LsysRule& rule) const
+{
+    return dynamic_cast<const cpp::LsysRule*>(&rule) != nullptr;
 }
 
 std::size_t Lsystem::requestedProductionThreadCount() const

@@ -309,6 +309,45 @@ void run_with_a_minimal_backend()
     assert(animated == second && displayed == 3);
 }
 
+void reject_incompatible_rule_import_before_modifying_the_destination()
+{
+    struct ForeignRule : lpy::core::LsysRule {
+        ForeignRule() : lpy::core::LsysRule(0, 0, 'd') {}
+        std::unique_ptr<lpy::core::LsysRule> clone() const override {
+            return std::make_unique<ForeignRule>(*this);
+        }
+        bool rewriteProduction(const AxialTree&, Position, AxialTree&, Position&,
+                               AxialTree::IteratorMap*, lpy::core::eDirection, const AcceptPosition&) const override {
+            assert(false && "foreign recursive rule must never be reached");
+            return false;
+        }
+        bool isCompatible(lpy::core::eDirection) const override { return true; }
+        std::vector<std::size_t> predecessorClassIds(lpy::core::eDirection) const override { return {}; }
+    };
+
+    Lsystem destination;
+    destination.setAxiom({numbered("RejectedImportInput", 7)});
+    destination.addProductionRule(rename("RejectedImportInput", "OriginalImportOutput"));
+    const auto original = destination.derive(1);
+    const auto originalGroups = destination.nbGroups();
+
+    for (const auto kind : {Lsystem::eDecomposition, Lsystem::eInterpretation}) {
+        lpy::core::Lsystem source;
+        source.addRule(rename("RejectedImportInput", "WouldReplaceOriginal"), Lsystem::eProduction, 2);
+        source.addRule(ForeignRule{}, kind, 2);
+
+        bool rejected = false;
+        try {
+            destination.addRulesFrom(source);
+        } catch (const std::invalid_argument&) {
+            rejected = true;
+        }
+        assert(rejected);
+        assert(destination.nbGroups() == originalGroups && destination.nbTotalRules() == 1);
+        assert(destination.derive(1) == original);
+    }
+}
+
 void apply_shared_module_declarations()
 {
     namespace syntax = lpy::core::syntax;
@@ -457,6 +496,7 @@ int main()
     derive_with_polymorphic_core();
     run_with_a_minimal_backend();
     apply_shared_module_declarations();
+    reject_incompatible_rule_import_before_modifying_the_destination();
     preserve_context_options_after_copy();
     static_assert(std::is_same_v<decltype(std::declval<Lsystem&>().derive()), LPY(core::AxialTree)>);
     {

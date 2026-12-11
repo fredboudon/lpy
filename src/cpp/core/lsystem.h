@@ -54,6 +54,10 @@ public:
         return *rules_.at(group).getGroup(type).at(index);
     }
     void addRulesFrom(const Lsystem& system) {
+        for (const auto& group : system.rules_)
+            for (auto type : {eProduction, eDecomposition, eInterpretation})
+                for (const auto& rule : group.getGroup(type))
+                    validateRuleBackend(*rule, type);
         RuleGroup::appendCopies(rules_, system.rules_);
         ++ruleRevision_;
     }
@@ -218,10 +222,21 @@ protected:
     }
 
     LsysRule& storeRule(std::unique_ptr<LsysRule> rule, eRuleType type, std::size_t group) {
+        if (!rule) throw std::invalid_argument("Cannot register a null rule");
+        validateRuleBackend(*rule, type);
         auto* stored = rule.get();
         ensureGroup(group).add(type, std::move(rule));
         ++ruleRevision_;
         return *stored;
+    }
+
+    virtual bool acceptsRuleBackend(const LsysRule&, eRuleType) const { return true; }
+
+    void validateRuleBackend(const LsysRule& rule, eRuleType type) const {
+        if (acceptsRuleBackend(rule, type)) return;
+        const char* section = type == eProduction ? "production"
+                            : type == eDecomposition ? "decomposition" : "interpretation";
+        throw std::invalid_argument(std::string("Incompatible backend for ") + section + " rule");
     }
 
     RuleIndex::Candidates selectCandidates(eRuleType type, std::size_t group, eDirection direction, bool* hasQuery = nullptr) const {

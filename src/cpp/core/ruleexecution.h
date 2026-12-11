@@ -114,6 +114,12 @@ protected:
     virtual void prepareProductionQueries(String&) {}
     virtual bool supportsParallelSource(const String&) const { return false; }
     virtual std::size_t requestedProductionThreadCount() const { return productionThreadCount(); }
+    virtual bool acceptsForeignProductionRule(const LsysRule&) const { return false; }
+
+    bool acceptsRuleBackend(const LsysRule& rule, eRuleType type) const final {
+        return dynamic_cast<const Rule*>(&rule) ||
+               (type == eProduction && acceptsForeignProductionRule(rule));
+    }
 
     template<class Visitor>
     void forEachBackendRule(Visitor visit) const {

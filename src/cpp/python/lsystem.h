@@ -174,6 +174,7 @@ protected:
                                      const LsysRule& rule, const ArgList& captures, eDirection direction) override;
 
 private:
+    bool acceptsForeignProductionRule(const core::LsysRule& rule) const override;
     void clearBackendState();
     core::ParamModule makeBackendModule(const std::string& name, const boost::python::tuple& values) const;
     PGL::PglTurtle& interpretationTurtle() const { return __context.turtle; }
