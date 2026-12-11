@@ -27,7 +27,9 @@ LsysContext::LsysContext()
 
 LsysContext::LsysContext(const LsysContext& other)
     : return_if_no_matching(other.return_if_no_matching), optimizationLevel(other.optimizationLevel),
-      direction_(other.direction_), group_(other.group_), axiomDecomposition_(other.axiomDecomposition_)
+      direction_(other.direction_), group_(other.group_), axiomDecomposition_(other.axiomDecomposition_),
+      frameDisplayed_(other.frameDisplayed_), animationEnabled_(other.animationEnabled_),
+      animationTimestep_(other.animationTimestep_)
 {
     (void)stack();
 }
@@ -40,6 +42,9 @@ LsysContext& LsysContext::operator=(const LsysContext& other)
     group_ = other.group_;
     bracketMapping_ = other.bracketMapping_;
     axiomDecomposition_ = other.axiomDecomposition_;
+    frameDisplayed_ = other.frameDisplayed_;
+    animationEnabled_ = other.animationEnabled_;
+    animationTimestep_ = other.animationTimestep_;
     enableEarlyReturn(false);
     return *this;
 }

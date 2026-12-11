@@ -16,19 +16,8 @@ public:
 
     static LsysContext* current() { return dynamic_cast<LsysContext*>(activeContext()); }
     static LsysContext* currentContext() { return current(); }
-    void makeCurrent() { enterContext(); }
-    void done() {
-        if (!leaveContext()) throw std::logic_error("Not current context trying to be done.");
-    }
-
     using core::LsysContext::setIterationNb;
     void enableAxiomDecomposition(bool enabled) { setAxiomDecomposition(enabled); }
-    void frameDisplay(bool enabled) { frameDisplayed_ = enabled; }
-    bool isFrameDisplayed() const { return frameDisplayed_; }
-    void setAnimationEnabled(bool enabled) { animationEnabled_ = enabled; }
-    bool isAnimationEnabled() const { return animationEnabled_; }
-    double get_animation_timestep() const { return animationTimestep_; }
-    void set_animation_timestep(double step) { animationTimestep_ = step; }
 
     core::ModuleClassPtr declare(const std::string& name, const std::vector<std::string>& parameters = {}) {
         return declareModule(name, parameters);
@@ -70,9 +59,6 @@ private:
             return callback(*this, source, &source, scene);
         return {};
     }
-    bool frameDisplayed_ = true;
-    bool animationEnabled_ = false;
-    double animationTimestep_ = 0.05;
 
     using LoadedAliases = std::vector<std::pair<std::string, core::ModuleClassPtr>>;
     using LoadedAttributes = std::vector<std::pair<core::ModuleClassPtr, std::shared_ptr<core::ModuleClassAttributes>>>;

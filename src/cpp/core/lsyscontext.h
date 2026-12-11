@@ -5,6 +5,7 @@
 #include "global.h"
 #include <atomic>
 #include <optional>
+#include <stdexcept>
 
 namespace lpy::core {
 
@@ -43,6 +44,17 @@ public:
     void enableEarlyReturn(bool enabled) { earlyReturn_.store(enabled, std::memory_order_relaxed); }
     bool isEarlyReturnEnabled() const { return earlyReturn_.load(std::memory_order_relaxed); }
     void stop() { enableEarlyReturn(true); }
+
+    void makeCurrent() { enterContext(); }
+    void done() {
+        if (!leaveContext()) throw std::logic_error("Not current context trying to be done.");
+    }
+    virtual void frameDisplay(bool enabled) { frameDisplayed_ = enabled; }
+    virtual bool isFrameDisplayed() const { return frameDisplayed_; }
+    virtual void setAnimationEnabled(bool enabled) { animationEnabled_ = enabled; }
+    virtual bool isAnimationEnabled() const { return animationEnabled_; }
+    virtual double get_animation_timestep() const { return animationTimestep_; }
+    virtual void set_animation_timestep(double step) { animationTimestep_ = step; }
 
     static LsysContext* activeContext();
     virtual LsysContextWithProduction* productionContext() { return nullptr; }
@@ -108,6 +120,9 @@ private:
     bool axiomDecomposition_ = false;
     std::atomic<std::size_t> iteration_{0};
     std::atomic<bool> earlyReturn_{false};
+    bool frameDisplayed_ = true;
+    bool animationEnabled_ = false;
+    double animationTimestep_ = 0.05;
     ModuleClassList modules_;
     std::unordered_map<std::string, Alias> aliases_;
     std::unordered_map<ModuleClassPtr, std::shared_ptr<ModuleClassAttributes>> attributes_;

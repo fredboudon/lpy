@@ -82,9 +82,11 @@ void export_cpp_lsystem()
         .def("empty", &Lsystem::empty)
         .def("clear", &Lsystem::clear)
         .def("derive", derive_source, (bp::arg("source"), bp::arg("iterations") = bp::object()))
-        .def("derive", +[](Lsystem& system, const bp::object& source, std::size_t start, std::size_t count) {
-            return system.derive(module_string(source), start, count);
-        }, (bp::arg("workstring"), bp::arg("starting_iter"), bp::arg("nb_iter")))
+        .def("derive", +[](Lsystem& system, const bp::object& source, std::size_t start, std::size_t count,
+                             bool previouslyInterpreted) {
+            return system.derive(module_string(source), start, count, previouslyInterpreted);
+        }, (bp::arg("workstring"), bp::arg("starting_iter"), bp::arg("nb_iter"),
+            bp::arg("previouslyinterpreted") = false))
         .def("derive", +[](Lsystem& s, std::size_t n) { return s.derive(n); }, bp::arg("iterations"))
         .def("derive", +[](Lsystem& s) { return s.derive(); })
         .def("simulate", simulate, (bp::arg("iterations") = bp::object()),

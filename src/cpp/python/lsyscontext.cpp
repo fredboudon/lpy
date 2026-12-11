@@ -791,7 +791,7 @@ LsysContext::PendingProduction* LsysContext::productionBuffer(bool create) const
 /*---------------------------------------------------------------------------*/
 
 double
-LsysContext::get_animation_timestep()
+LsysContext::get_animation_timestep() const
 {
     QReadLocker ml(&__animation_step_mutex);
     return __animation_step;

@@ -74,7 +74,7 @@ void recordFrames(Context& context, const std::string& prefix, const AxialTree& 
 template<class Backend>
 class FrameExecution {
 public:
-    AxialTree animate() { return animate(backend().frameContext().get_animation_timestep()); }
+    AxialTree animate() { return animate(backend().backendContext().get_animation_timestep()); }
     AxialTree animate(double dt) { return animate(dt, backend().derivationLength()); }
     AxialTree animate(double dt, std::size_t count) { return animate(dt, 0, count); }
     AxialTree animate(double dt, std::size_t start, std::size_t count) {
@@ -109,7 +109,7 @@ private:
     decltype(auto) withFrames(Operation operation) {
         auto& system = backend();
         [[maybe_unused]] auto lock = system.acquireExecutionLock();
-        return operation(system.frameContext(),
+        return operation(system.backendContext(),
             [&](const AxialTree& tree, std::size_t step) {
                 // Skipping interpretation for a hidden or cached frame retains
                 // the query values already present in the tree.

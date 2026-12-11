@@ -32,9 +32,7 @@
 #define __PGL_LSYSTEM_H__
 
 #include "lsysrule.h"
-#include "../core/ruleexecution.h"
-#include "../core/render/animation.h"
-#include "../core/render/interpretation.h"
+#include "../core/systemexecution.h"
 #include "lsyscontext.h"
 #include <QtCore/QMutex>
 
@@ -46,12 +44,11 @@ namespace lpy::python {
 
 /*---------------------------------------------------------------------------*/
 
-class LPY_PYTHON_API Lsystem : public core::RuleExecution<LsysRule>,
-                               public core::render::FrameExecution<Lsystem>,
-                               public core::render::InterpretationExecution<Lsystem> {
+class LPY_PYTHON_API Lsystem : public core::SystemExecution<Lsystem, LsysRule> {
+  friend class core::SystemExecution<Lsystem, LsysRule>;
   friend class core::render::FrameExecution<Lsystem>;
   friend class core::render::InterpretationExecution<Lsystem>;
-  using Base = core::RuleExecution<LsysRule>;
+  using Base = core::SystemExecution<Lsystem, LsysRule>;
 public:
   /** Constructor and Destructor */
   Lsystem();
@@ -103,9 +100,6 @@ public:
   { addInterpretationRule( rule, group, core::ConsiderFilterPtr() ); }
   void addInterpretationRule( const std::string& rule, size_t group, const core::ConsiderFilterPtr filter);
 
-  /** Axiom setter with resource locking. */
-  void setAxiom(const core::AxialTree& axiom);
-
   core::AxialTree applyInterpretationRules(const core::AxialTree& source) const;
   void applyTurtleQueries(core::AxialTree& commands) const;
   PGL(ScenePtr) renderScene(const core::AxialTree& commands) const;
@@ -120,53 +114,18 @@ public:
   // interpret the string and plot it module by module
   void stepInterpretation(core::AxialTree& workstring);
 
-  /** derive */
-  inline core::AxialTree derive( )
-  { return derive(axiom_, 0,derivationLength_); }
-  inline core::AxialTree derive( size_t nb_iter )
-  { return derive(axiom_, 0, nb_iter); }
-
-  inline core::AxialTree derive( const core::AxialTree& workstring )
-  { return derive(workstring, 0,derivationLength_); }
-
-  inline core::AxialTree derive( const core::AxialTree& workstring, size_t nb_iter )
-  { return derive(workstring, 0,nb_iter ); }
-
-  core::AxialTree derive( const core::AxialTree& workstring,
-                     size_t starting_iter ,
-                     size_t nb_iter ,
-                     bool previouslyinterpreted);
-  core::AxialTree derive(const core::AxialTree& source, std::size_t startingIteration, std::size_t iterations)
-  { return derive(source, startingIteration, iterations, false); }
-
-  core::AxialTree partial_derivation(const core::AxialTree& source, std::size_t offset, std::size_t length) const;
-  core::AxialTree partial_derivation(core::AxialTree& workingstring,
-                                 size_t beg,
-                                 size_t size);
-
-  core::AxialTree decompose(const core::AxialTree& source);
-  core::AxialTree decompose(const core::AxialTree& source) const;
-
   /** context */
   inline LsysContext * context() { return &__context; }
   inline const LsysContext * context() const { return &__context; }
-  core::LsysContext& executionContext() { return __context; }
-  const core::LsysContext& executionContext() const { return __context; }
   /** make current or disable the context of self */
   inline void makeCurrent() { return __context.makeCurrent(); }
   inline bool isCurrent() const { return __context.isCurrent(); }
   inline void done() { return __context.done(); }
 
-  /** direction of iteration */
-  inline eDirection getDirection() const { return __context.getDirection(); }
-
   /** early return */
   void enableEarlyReturn(bool val) ;
   bool isEarlyReturnEnabled() ;
 
-  /* last computation result */
-  size_t getLastIterationNb() { return __context.getIterationNb(); }
-  PGL(ScenePtr) getLastComputedScene() { return lastComputedScene_.get(); }
 
    /** test if self is actually iterating */
    bool isRunning() const;
@@ -174,7 +133,7 @@ public:
    void forceRelease();
 
    void addSubLsystem(const std::string& lfile);
-   void addSubLsystem(const Lsystem& sublsystem);
+   using Base::addSubLsystem;
    void importSubLsystem(const std::string& lfile);
    void importSubLsystem(const Lsystem& sublsystem);
 
@@ -223,14 +182,6 @@ protected:
  Lsystem& operator=(const Lsystem& lsys);
 
  void __turtle_interpretation(core::AxialTree& workstring, PGL::Turtle& t, boost::python::object pyturtle = boost::python::object());
- core::AxialTree __derive( size_t starting_iter ,
-                      size_t nb_iter ,
-                      const core::AxialTree& workstring,
-                      bool previouslyinterpreted = false);
-
- core::AxialTree __decompose(const core::AxialTree& source);
- core::AxialTree __decompose(const core::AxialTree& source) const;
-
  void __recursiveStepInterpretation(core::AxialTree& workingstring,
 				                const RulePtrMap& ruleset,
                                 PGL::PglTurtle& turtle,
@@ -256,11 +207,13 @@ protected:
 private:
     PGL::PglTurtle& interpretationTurtle() const { return __context.turtle; }
     core::AxialTree interpretWorkingTree(core::AxialTree& source, PGL::Turtle& turtle, bool collect) const;
-    LsysContext& frameContext() { return __context; }
-    core::AxialTree deriveFrame(const core::AxialTree& tree, std::size_t step, bool previouslyInterpreted);
+    LsysContext& backendContext() const { return __context; }
     void plotWorkingTree(core::AxialTree& tree, bool reuseScene);
-    core::AxialTree deriveWithPythonHooks(const core::AxialTree& source, std::size_t start, std::size_t count,
-                                        bool previouslyInterpreted, DerivationRun run);
+    void beforeDerivationStep(core::AxialTree& source);
+    void afterDerivationStep(core::AxialTree& source);
+    void validateRuleGroup(std::size_t group) const;
+    bool resetStopOnDecompose() const { return true; }
+    core::render::HookSceneResult dispatchDerivationHook(core::DerivationHook hook, core::AxialTree& source);
     void writeRuleGroups(std::ostream& out, bool code) const;
     class SourceBuilder;
     void load(const std::string& source, const std::string& filename, std::string* pycode,

@@ -180,8 +180,8 @@ public:
   static void cleanContexts();
 
   /** control of frame display */
-  inline void frameDisplay(bool enabled) { __frameDisplay = enabled; }
-  inline bool isFrameDisplayed() const  { return __frameDisplay; }
+  inline void frameDisplay(bool enabled) override { __frameDisplay = enabled; }
+  inline bool isFrameDisplayed() const override { return __frameDisplay; }
 
   using Base::nproduce;
 
@@ -214,12 +214,12 @@ public:
   { nproduce(generate(args)); }
 
   /** animation time step property */
-  double get_animation_timestep();
-  void set_animation_timestep(double value);
+  double get_animation_timestep() const override;
+  void set_animation_timestep(double value) override;
   bool is_animation_timestep_to_default();
 
-  inline bool isAnimationEnabled() const { return __animation_enabled; }
-  inline void setAnimationEnabled(bool enabled) { __animation_enabled = enabled; }
+  inline bool isAnimationEnabled() const override { return __animation_enabled; }
+  inline void setAnimationEnabled(bool enabled) override { __animation_enabled = enabled; }
 
   /** Specify if the selection check is required */
   bool isSelectionAlwaysRequired() const;
@@ -341,7 +341,7 @@ protected:
 
   /// animation step property and its mutex
   double __animation_step;
-  QReadWriteLock __animation_step_mutex;
+  mutable QReadWriteLock __animation_step_mutex;
 
   /// animation property
   bool __animation_enabled;

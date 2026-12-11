@@ -437,11 +437,6 @@ void Lsystem::addSubLsystem(const std::string& lfile)
 	addSubLsystem(Lsystem(lfile));
 }
 
-void Lsystem::addSubLsystem(const Lsystem& subsystem)
-{
-    addRulesFrom(subsystem);
-}
-
 void Lsystem::importSubLsystem(const std::string& lfile)
 {
     importSubLsystem(Lsystem(lfile));
@@ -451,12 +446,6 @@ void Lsystem::importSubLsystem(const Lsystem& subsystem)
 {
     if (this != &subsystem) context()->importContext(*subsystem.context());
     addRulesFrom(subsystem);
-}
-
-void Lsystem::setAxiom(const core::AxialTree& axiom)
-{
-    ACQUIRE_RESSOURCE
-    setAxiomInContext(axiom, __context);
 }
 
 pgl_hash_map_string<std::string> Lsystem::get_rule_fonction_table() const
@@ -509,16 +498,6 @@ void assemble(PythonDerivation::RewriteResult& result, const PythonDerivation::R
     result.matched = result.matched || piece.matched;
 }
 } // namespace
-
-core::AxialTree Lsystem::partial_derivation(core::AxialTree& source, size_t begin, size_t length)
-{
-    return std::as_const(*this).partial_derivation(source, begin, length);
-}
-
-core::AxialTree Lsystem::partial_derivation(const core::AxialTree& source, std::size_t offset, std::size_t length) const
-{
-    return partialRewrite(__context, source, offset, length);
-}
 
 Lsystem::RewriteResult Lsystem::parallelProduction(core::AxialTree& source, const RulePtrMap& rules,
                                                    eDirection direction)
@@ -595,95 +574,47 @@ Lsystem::__recursiveStepInterpretation(core::AxialTree& workingstring,
 }
 
 
-core::AxialTree
-Lsystem::derive(  const core::AxialTree& wstring,
-                  size_t starting_iter ,
-                  size_t nb_iter ,
-                  bool previouslyinterpreted ){
-    ACQUIRE_RESSOURCE
-    return deriveWithPythonHooks(wstring, starting_iter, nb_iter, previouslyinterpreted,
-                                 DerivationRun::Standalone);
+void Lsystem::beforeDerivationStep(core::AxialTree& source)
+{
+    if (!__context.isSelectionAlwaysRequired() && !__context.isSelectionRequested()) return;
+    std::vector<uint_t> selected;
+    if (__context.isSelectionRequested()) {
+        selected.push_back(waitSelection(__context.getSelectionMessage()));
+        __context.selectionAquired();
+    } else selected = getSelection();
+
+    const auto size = source.size();
+    std::sort(selected.begin(), selected.end());
+    size_t added = 0;
+    for (const auto position : selected) {
+        if (position < size) source.insertAt(position + added++, ParamModule("X"));
+    }
 }
 
-core::AxialTree Lsystem::__derive(std::size_t start, std::size_t count, const core::AxialTree& source,
-                                 bool previouslyInterpreted)
+void Lsystem::afterDerivationStep(core::AxialTree& source)
 {
-    // Animation and recording inspect the stop request after each step.
-    return deriveWithPythonHooks(source, start, count, previouslyInterpreted, DerivationRun::Continuation);
+    if (__context.isSelectionRequested()) plotWorkingTree(source, true);
 }
 
-core::AxialTree Lsystem::deriveWithPythonHooks(const core::AxialTree& wstring, std::size_t starting_iter,
-                                             std::size_t nb_iter, bool previouslyinterpreted, DerivationRun run)
+void Lsystem::validateRuleGroup(std::size_t group) const
 {
-    const auto before = [&](core::AxialTree& source, size_t index) {
-        if (__context.isSelectionAlwaysRequired() || __context.isSelectionRequested()) {
-            std::vector<uint_t> selected;
-            if (__context.isSelectionRequested()) {
-                selected.push_back(waitSelection(__context.getSelectionMessage()));
-                __context.selectionAquired();
-            } else selected = getSelection();
-            const auto size = source.size();
-            std::sort(selected.begin(), selected.end());
-            size_t added = 0;
-            for (const auto position : selected) {
-                if (position < size) source.insertAt(position + added++, ParamModule("X"));
-            }
-        }
-        __context.frameDisplay(index == nb_iter - 1);
-    };
-    const auto getState = [&] {
-        const auto direction = getDirection();
-        const auto group = __context.getGroup();
-        if (group > nbGroups()) LsysWarning("Group not valid.");
-        return IterationControl{direction, group};
-    };
-    const auto after = [&](core::AxialTree& source, size_t index) {
-        if (index + 1 < nb_iter && __context.isSelectionRequested()) plotWorkingTree(source, true);
-        return true;
-    };
-    const auto dispatch = [&](core::DerivationHook hook, core::AxialTree& source, bool) -> core::render::HookSceneResult {
-        switch (hook) {
-        case core::DerivationHook::Start: __apply_pre_process(source, false); break;
-        case core::DerivationHook::StartEach: __apply_pre_process(source, true); break;
-        case core::DerivationHook::EndEach:
-            if (__context.hasEndEachFunction()) return __apply_post_process(source, true);
-            break;
-        case core::DerivationHook::End:
-            if (__context.hasEndFunction()) return __apply_post_process(source, false);
-            break;
-        default: break;
-        }
-        return {};
-    };
-    return runDerivation(__context, wstring, starting_iter, nb_iter, previouslyinterpreted, run,
-                         [&] { __context.frameDisplay(true); }, dispatch, before, after, getState);
+    if (group > nbGroups()) LsysWarning("Group not valid.");
 }
 
-core::AxialTree Lsystem::decompose(const core::AxialTree& source)
+core::render::HookSceneResult Lsystem::dispatchDerivationHook(core::DerivationHook hook, core::AxialTree& source)
 {
-    return std::as_const(*this).decompose(source);
-}
-
-core::AxialTree Lsystem::decompose(const core::AxialTree& source) const
-{
-    ACQUIRE_RESSOURCE
-    __context.enableEarlyReturn(false);
-    ContextMaintainer scope(&__context);
-    auto result = __decompose(source);
-    __context.enableEarlyReturn(false);
-    return result;
-}
-
-core::AxialTree Lsystem::__decompose(const core::AxialTree& source)
-{
-    return std::as_const(*this).__decompose(source);
-}
-
-core::AxialTree Lsystem::__decompose(const core::AxialTree& wstring) const
-{
-    const auto group = __context.getGroup();
-    if (!wstring.empty() && !empty() && group > nbGroups()) LsysWarning("Group not valid.");
-    return decomposeString(wstring, group);
+    switch (hook) {
+    case core::DerivationHook::Start: __apply_pre_process(source, false); break;
+    case core::DerivationHook::StartEach: __apply_pre_process(source, true); break;
+    case core::DerivationHook::EndEach:
+        if (__context.hasEndEachFunction()) return __apply_post_process(source, true);
+        break;
+    case core::DerivationHook::End:
+        if (__context.hasEndFunction()) return __apply_post_process(source, false);
+        break;
+    default: break;
+    }
+    return {};
 }
 
 void
@@ -830,11 +761,6 @@ Lsystem::plotWorkingTree(core::AxialTree& workstring, bool checkLastComputedScen
     core::render::plotWorkingTree(workstring, lastComputedScene_, checkLastComputedScene,
         [this](core::AxialTree& tree) { return sceneForWorkingTree(tree); },
         [this](core::DerivationHook) { __context.postDraw(); });
-}
-
-core::AxialTree Lsystem::deriveFrame(const core::AxialTree& tree, std::size_t step, bool previouslyInterpreted)
-{
-    return __derive(step, 1, tree, previouslyInterpreted);
 }
 
 void Lsystem::enableEarlyReturn(bool val)

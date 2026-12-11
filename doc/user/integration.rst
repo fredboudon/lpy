@@ -321,6 +321,23 @@ if it is not already on CMake's search path. The
 :download:`minimal example <../../share/examples/lcpp/embed/main.cpp>` uses
 ``<lpy/cpp/lsystem.h>` to load and derive a C++ model.
 
+Adding a backend
+----------------
+
+A programmatic backend can derive from
+``lpy::core::SystemExecution<Backend, Rule>`` and provide a
+``backendContext()`` accessor. It inherits derivation and resumption,
+decomposition, partial derivation, axiom assignment, and the common
+context accessors. Use the base context's ``onDerivationHook`` for tree-only
+hooks or provide ``dispatchDerivationHook`` if hooks also publish scenes.
+
+To support interpretation and animation, supply ``interpretationTurtle()``
+and ``interpretWorkingTree()`` so the backend can evaluate its rules and
+invoke its interpretation hooks. The common API handles tree copies, scene
+creation, refresh and recording. A source loader is optional for backends
+that create rules in memory. The native tests include an in-memory backend
+that reuses the C++ rule type and the base execution context.
+
 C++ model headers
 -----------------
 

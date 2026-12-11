@@ -649,38 +649,18 @@ private:
     std::unordered_map<const core::ModuleClass*, StagedMetadata> metadata;
 };
 
-core::AxialTree Lsystem::derive(const core::AxialTree& source, std::size_t iterations) {
-    return derive(source, 0, iterations);
-}
-
-core::AxialTree Lsystem::derive(const core::AxialTree& source, std::size_t startingIteration,
-                                std::size_t iterations) {
-    return deriveWithNativeHooks(source, startingIteration, iterations, DerivationRun::Standalone);
-}
-
-core::AxialTree Lsystem::deriveWithNativeHooks(const core::AxialTree& source, std::size_t start,
-                                              std::size_t iterations, DerivationRun run, bool previouslyInterpreted) {
-    return runDerivation(context_, source, start, iterations, previouslyInterpreted, run,
-        [this] { context_.frameDisplay(true); },
-        [&](DerivationHook hook, core::AxialTree& tree, bool) -> core::render::HookSceneResult {
-            if (!context_.hasHook(hook)) return {};
-            if (hook == DerivationHook::EndEach || hook == DerivationHook::End) {
-                const auto input = tree;
-                return context_.runSceneHook(hook, tree, [&](bool currentTree) {
-                    if (currentTree) return sceneInterpretation(tree);
-                    return core::render::callbackScene(context_.isFrameDisplayed(), [&] { return sceneInterpretation(input); });
-                });
-            }
-            context_.runHook(hook, tree);
-            return {};
-        },
-        [this, iterations](core::AxialTree&, std::size_t index) { context_.frameDisplay(index + 1 == iterations); },
-        [](core::AxialTree&, std::size_t) { return true; },
-        [this] { return IterationControl{getDirection(), getGroup()}; });
-}
-
-core::AxialTree Lsystem::deriveFrame(const core::AxialTree& tree, std::size_t step, bool previouslyInterpreted) {
-    return deriveWithNativeHooks(tree, step, 1, DerivationRun::Continuation, previouslyInterpreted);
+core::render::HookSceneResult Lsystem::dispatchDerivationHook(DerivationHook hook, core::AxialTree& tree)
+{
+    if (!context_.hasHook(hook)) return {};
+    if (hook == DerivationHook::EndEach || hook == DerivationHook::End) {
+        const auto input = tree;
+        return context_.runSceneHook(hook, tree, [&](bool currentTree) {
+            if (currentTree) return sceneInterpretation(tree);
+            return core::render::callbackScene(context_.isFrameDisplayed(), [&] { return sceneInterpretation(input); });
+        });
+    }
+    context_.runHook(hook, tree);
+    return {};
 }
 
 void Lsystem::read(const std::string& filename)

@@ -18,6 +18,7 @@ public:
 
     bool hasDebugger() const { return bool(debugger_); }
     void clearDebugger() { debugger_.reset(); }
+    PGL::ScenePtr getLastComputedScene() const { return lastComputedScene_.get(); }
 
     const Rule& productionRule(std::size_t index, std::size_t group) const {
         return backendRule(productionRuleBase(index, group));
@@ -64,10 +65,10 @@ protected:
         Continuation
     };
 
-    template<class Context, class Setup, class Dispatch, class Before, class After, class State>
+    template<class Context, class Dispatch, class Before, class After, class Validate>
     String runDerivation(Context& context, const String& source, std::size_t start, std::size_t count,
-                         bool previouslyInterpreted, DerivationRun run, Setup setup, Dispatch dispatch,
-                         Before before, After after, State getState) {
+                         bool previouslyInterpreted, DerivationRun run, Dispatch dispatch,
+                         Before before, After after, Validate validateGroup) {
         const bool resetStop = run != DerivationRun::Continuation;
         if (resetStop) context.enableEarlyReturn(false);
 
@@ -78,13 +79,23 @@ protected:
             ~StopReset() { if (enabled) context.enableEarlyReturn(false); }
         } stopReset{context, resetStop};
         lastComputedScene_.clear();
-        setup();
+        context.frameDisplay(true);
         const auto beginStep = [&](String& tree, std::size_t index) {
             lastComputedScene_.clear();
-            before(tree, index);
+            before(tree);
+            context.frameDisplay(index + 1 == count);
         };
-        const auto dispatchHook = [&](DerivationHook hook, String& tree, bool displayFrame) {
-            auto result = dispatch(hook, tree, displayFrame);
+        const auto endStep = [&](String& tree, std::size_t index) {
+            if (index + 1 < count) after(tree);
+            return true;
+        };
+        const auto getState = [&] {
+            const auto group = context.getGroup();
+            validateGroup(group);
+            return IterationControl{context.getDirection(), group};
+        };
+        const auto dispatchHook = [&](DerivationHook hook, String& tree, bool) {
+            auto result = dispatch(hook, tree);
             if (hook != DerivationHook::EndEach && hook != DerivationHook::End) return;
             if (result.replacement) {
                 lastComputedScene_.set(std::move(*result.replacement));
@@ -93,7 +104,7 @@ protected:
             }
         };
         return deriveWithCallbacks(*this, context, source, start, count, previouslyInterpreted,
-                                   dispatchHook, beginStep, after, getState);
+                                   dispatchHook, beginStep, endStep, getState);
     }
 
     virtual void prepareProductionQueries(String&) {}

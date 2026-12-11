@@ -712,7 +712,7 @@ public:
             builder.setNumericSetting(target.setting, static_cast<std::size_t>(value));
         }
         context.check_init_functions();
-        if (context.axiomDecompositionEnabled()) builder.setAxiom(system.__decompose(system.getAxiom()));
+        if (context.axiomDecompositionEnabled()) builder.setAxiom(system.decomposeWorkingTree(system.getAxiom()));
     }
 
 private:

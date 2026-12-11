@@ -251,6 +251,52 @@ void derive_with_polymorphic_core()
     assert((context.calls == std::vector<Event>{Event::Start, Event::StartEach, Event::EndEach, Event::End}));
 }
 
+void run_with_a_minimal_backend()
+{
+    using Event = lpy::core::DerivationHook;
+    struct Context : lpy::core::LsysContext {
+        void onDerivationHook(Event hook, AxialTree&) override { calls.push_back(hook); }
+        std::vector<Event> calls;
+    };
+    struct InMemorySystem : lpy::core::SystemExecution<InMemorySystem, LsysRule> {
+        mutable Context context;
+
+        Context& backendContext() const { return context; }
+        PGL(PglTurtle) interpretationTurtle() const { return PGL(PglTurtle)(); }
+        AxialTree interpretWorkingTree(AxialTree& source, PGL(Turtle)& turtle, bool collect) const {
+            lpy::core::ContextMaintainer scope(&context);
+            const lpy::core::render::TurtleAdapter adapter{+[](lpy::core::ParamModule&, PGL(Turtle)&) {}};
+            lpy::core::render::TreeInterpreter interpreter(turtle, adapter, +[](const std::string& message) {
+                throw std::invalid_argument(message);
+            });
+            const auto rules = selectInterpretationRules(getGroup());
+            return interpretTree(source, rules.empty() ? nullptr : &rules, interpreter, interpretationMaxDepth(), collect);
+        }
+    };
+
+    InMemorySystem system;
+    system.addRule(rename("MemoryA", "MemoryB"));
+    system.addRule(rename("MemoryB", "MemoryC"));
+    system.addRule(rename("MemoryC", "MemoryD"), InMemorySystem::eInterpretation);
+    system.setAxiom({numbered("MemoryA", 2)});
+    system.setDerivationLength(2);
+
+    const auto first = system.derive(1);
+    assert((first == AxialTree{numbered("MemoryB", 2)}));
+    const auto second = system.derive(first, 1, 1);
+    assert((second == AxialTree{numbered("MemoryC", 2)}));
+    assert(system.getLastIterationNb() == 2);
+    assert((system.context.calls == std::vector<Event>{Event::Start, Event::StartEach, Event::EndEach,
+                                                     Event::StartEach, Event::EndEach, Event::End}));
+    assert((system.interpret(second) == AxialTree{numbered("MemoryD", 2)}));
+
+    static int displayed = 0;
+    lpy::core::render::registerPglPlotFunction(+[](const PGL(ScenePtr)&) { ++displayed; });
+    const auto animated = system.animate(0);
+    lpy::core::render::cleanPglPlotFunction();
+    assert(animated == second && displayed == 3);
+}
+
 void record_native_frames()
 {
     Lsystem system;
@@ -286,6 +332,7 @@ int main()
 {
     static_assert(std::is_base_of_v<LPY(core::Lsystem), Lsystem>);
     derive_with_polymorphic_core();
+    run_with_a_minimal_backend();
     static_assert(std::is_same_v<decltype(std::declval<Lsystem&>().derive()), LPY(core::AxialTree)>);
     {
         Lsystem system;

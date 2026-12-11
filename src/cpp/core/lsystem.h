@@ -58,6 +58,8 @@ public:
         ++ruleRevision_;
     }
 
+    void addSubLsystem(const Lsystem& system) { addRulesFrom(system); }
+
     std::size_t nbTotalRules() const {
         std::size_t count = 0;
         for (const auto& group : rules_)
