@@ -247,6 +247,7 @@ protected:
             setIteration(context, 1);
             dispatch(DerivationHook::Start, source, true);
         }
+        if (context.isEarlyReturnEnabled()) return source;
         if ((empty() || source.empty()) && context.return_if_no_matching) {
             if (start + count == derivationLength_) {
                 setIteration(context, derivationLength_);
@@ -254,7 +255,7 @@ protected:
             }
             return source;
         }
-        if (!source.empty() && count > 0 && !context.isEarlyReturnEnabled()) {
+        if (!source.empty() && count > 0) {
             const auto completed = deriveSteps(execution, context, source, count, context.return_if_no_matching,
                                                previouslyInterpreted, start, dispatch, before, after, getState);
             if (start + completed == derivationLength_) dispatch(DerivationHook::End, source, true);
@@ -289,6 +290,7 @@ protected:
                 revision = ruleRevision_;
                 inheritance = inherit;
             }
+            matched = false;
             if (!production.empty()) {
                 auto result = execution.stepProduction(context, source, production, productionQueries && !previouslyInterpreted,
                                              state.direction);
@@ -303,7 +305,7 @@ protected:
                 previouslyInterpreted = false;
             }
             dispatch(DerivationHook::EndEach, source, displayFrame);
-            if (context.isEarlyReturnEnabled() || !after(source, index)) break;
+            if (context.isEarlyReturnEnabled() || !after(source, index)) return index + 1;
         }
         return index;
     }

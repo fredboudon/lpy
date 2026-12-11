@@ -594,7 +594,7 @@ Lsystem::derive(  const core::AxialTree& wstring,
                   bool previouslyinterpreted ){
     ACQUIRE_RESSOURCE
     return deriveWithPythonHooks(wstring, starting_iter, nb_iter, previouslyinterpreted,
-                                 DerivationRun::StandaloneSkipEmpty);
+                                 DerivationRun::Standalone);
 }
 
 core::AxialTree Lsystem::__derive(std::size_t start, std::size_t count, const core::AxialTree& source,

@@ -58,7 +58,6 @@ protected:
 
     enum class DerivationRun {
         Standalone,
-        StandaloneSkipEmpty,
         Continuation
     };
 
@@ -68,8 +67,6 @@ protected:
                          Before before, After after, State getState) {
         const bool resetStop = run != DerivationRun::Continuation;
         if (resetStop) context.enableEarlyReturn(false);
-        if (run == DerivationRun::StandaloneSkipEmpty && (empty() || source.empty()) && context.return_if_no_matching)
-            return source;
 
         ContextMaintainer<Context> scope(&context);
         struct StopReset {

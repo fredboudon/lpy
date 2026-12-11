@@ -272,7 +272,7 @@ public:
 
 
   /// return if no matching
-  void setReturnIfNoMatching(bool enabled) { Base::setReturnIfNoMatching(enabled); }
+  void setReturnIfNoMatching(bool enabled) override;
 
   /// optimization level
   static const int DEFAULT_OPTIMIZATION_LEVEL;

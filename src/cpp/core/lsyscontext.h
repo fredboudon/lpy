@@ -24,10 +24,10 @@ public:
     virtual void onDerivationHook(DerivationHook, AxialTree&) {}
 
     static constexpr int DEFAULT_OPTIMIZATION_LEVEL = 1;
-    bool return_if_no_matching = true;
+    bool return_if_no_matching = false;
     int optimizationLevel = DEFAULT_OPTIMIZATION_LEVEL;
 
-    void setReturnIfNoMatching(bool enabled) { return_if_no_matching = enabled; }
+    virtual void setReturnIfNoMatching(bool enabled) { return_if_no_matching = enabled; }
     void setOptimizationLevel(int level) { optimizationLevel = level; }
     void setDirection(eDirection direction) { direction_ = direction; }
     eDirection getDirection() const { return direction_; }

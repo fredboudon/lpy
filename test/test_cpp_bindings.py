@@ -2715,6 +2715,55 @@ X --> X F
         lpy.cleanPlotter()
 
 
+@pytest.mark.parametrize(
+    ("system_type", "hooks"),
+    [
+        (lpy.Lsystem, """\
+def Start(tree):
+    tree += 'B'
+def StartEach(tree):
+    tree += 'C'
+def End(tree):
+    tree += 'D'
+"""),
+        (LsystemCpp, """\
+void Start(DerivationEvent& event) { event.tree.append("B"); }
+void StartEach(DerivationEvent& event) { event.tree.append("C"); }
+void End(DerivationEvent& event) { event.tree.append("D"); }
+"""),
+    ],
+)
+def test_axiom_only_models_share_the_derivation_lifecycle(system_type, hooks):
+    system = system_type()
+    system.setCode(hooks + "Axiom: A\nderivation length: 2\n")
+    assert str(system.derive()) == "ABCCD"
+    system.context().returnIfNoMatching = True
+    assert str(system.derive()) == "ABD"
+
+
+@pytest.mark.parametrize(
+    ("system_type", "hooks"),
+    [
+        (lpy.Lsystem, """\
+def EndEach():
+    Stop()
+def End(tree):
+    tree += 'D'
+"""),
+        (LsystemCpp, """\
+void EndEach(DerivationEvent& event) { event.stop(); }
+void End(DerivationEvent& event) { event.tree.append("D"); }
+"""),
+    ],
+)
+def test_stop_counts_the_current_step_and_end_only_runs_at_the_configured_length(system_type, hooks):
+    system = system_type()
+    system.setCode(hooks + "Axiom: A\nderivation length: 2\nproduction:\nA --> AB\n")
+    first = system.derive()
+    assert str(first) == "AB"
+    assert str(system.derive(first, 1, 1)) == "ABBD"
+
+
 def test_native_model_lifecycle_hooks_use_the_active_context():
     system = LsystemCpp()
     system.setCode("""\

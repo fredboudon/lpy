@@ -317,6 +317,14 @@ void LsysContext::init_options()
 	option->setDefault(0);
 }
 
+void LsysContext::setReturnIfNoMatching(bool enabled)
+{
+    Base::setReturnIfNoMatching(enabled);
+    auto* option = options.find("Early return when no matching");
+    const std::size_t selection = enabled ? 1 : 0;
+    if (option && option->getCurrentValueId() != selection) option->setSelection(selection);
+}
+
 void
 LsysContext::clear(){
   resetDerivationState();
