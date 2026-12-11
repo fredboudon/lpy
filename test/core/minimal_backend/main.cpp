@@ -63,13 +63,7 @@ struct MatchingValues : core::MatchingBackendDefaults<Pattern, std::vector<Value
 };
 
 struct RuleBackend {
-    using Pattern = example::Pattern;
     using Matching = core::MatchingEngine<MatchingValues>;
-    using Arguments = Matching::Arguments;
-    using Filter = Matching::Filter;
-    using IteratorMap = Matching::IteratorMap;
-
-    static void append_captures(Arguments& args, const Arguments& values) { MatchingValues::append_args(args, values); }
 };
 
 class Rule final : public core::MatchingRule<RuleBackend> {
@@ -216,7 +210,7 @@ int main()
 {
     using namespace example;
     System system;
-    RuleBackend::Arguments captures;
+    Rule::Arguments captures;
     try {
         RuleBackend::Matching::module_match(system.makeModule("F", {3}), pattern("F", {"*values"}), captures);
         throw std::runtime_error("Expected an error for an unsupported positional pack");

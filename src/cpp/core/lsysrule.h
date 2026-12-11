@@ -11,6 +11,8 @@
 #include <functional>
 #include <memory>
 #include <optional>
+#include <type_traits>
+#include <utility>
 #include <variant>
 
 namespace lpy::core {
@@ -92,6 +94,16 @@ protected:
     bool hasQuery_ = false;
 };
 
+namespace detail {
+template<class Backend, class Arguments, class Captures, class = void>
+inline constexpr bool hasRuleCaptureAppender = false;
+
+template<class Backend, class Arguments, class Captures>
+inline constexpr bool hasRuleCaptureAppender<Backend, Arguments, Captures, std::void_t<
+    decltype(Backend::append_captures(std::declval<Arguments&>(), std::declval<Captures>()))>> = true;
+} // namespace detail
+
+// A rule backend selects its matching engine and may override capture assembly.
 template<class Backend>
 class MatchingRule : public LsysRule {
 public:
@@ -99,12 +111,12 @@ public:
     using String = AxialTree;
     using Production = RuleProduction;
     using Iterator = typename String::const_iterator;
-    using Pattern = typename Backend::Pattern;
-    using Patterns = RulePatterns<Pattern>;
     using Matching = typename Backend::Matching;
-    using Arguments = typename Backend::Arguments;
-    using IteratorMap = typename Backend::IteratorMap;
-    using Filter = typename Backend::Filter;
+    using Pattern = typename Matching::PatternString;
+    using Patterns = RulePatterns<Pattern>;
+    using Arguments = typename Matching::Arguments;
+    using IteratorMap = typename Matching::IteratorMap;
+    using Filter = typename Matching::Filter;
     using Query = ContextQuery<Matching>;
 
     Filter getConsiderFilter() const { return filter_; }
@@ -167,10 +179,10 @@ public:
             if (!Matching::left_match(bound, anchored.begin(), anchored.end(),
                                       newLeftContext().rbegin(), newLeftContext().rend(), bound, filter_, contextArgs))
                 return false;
-            Backend::append_captures(captures, contextArgs);
+            appendCaptures(captures, contextArgs);
         }
 
-        Backend::append_captures(captures, std::move(predecessorArgs));
+        appendCaptures(captures, std::move(predecessorArgs));
         if (direction == eBackward && !newRightContext().empty()) {
             derivedContext = std::make_shared<String>(destination);
             derivedContext->append(*lastMatched);
@@ -183,7 +195,7 @@ public:
             if (!Matching::right_match(bound, anchored.begin(), contextEnd,
                                        newRightContext().begin(), newRightContext().end(), anchor, bound,
                                        filter_, contextArgs)) return false;
-            Backend::append_captures(captures, contextArgs);
+            appendCaptures(captures, contextArgs);
         }
 
         auto right = afterPredecessor;
@@ -191,7 +203,7 @@ public:
             Arguments contextArgs;
             if (!Matching::right_match(right, begin, sourceEnd, rightContext().begin(), rightContext().end(),
                                        lastMatched, right, filter_, contextArgs, map)) return false;
-            Backend::append_captures(captures, contextArgs);
+            appendCaptures(captures, contextArgs);
         }
         MatchLocations match{begin, sourceEnd, left, right, lastMatched, map, std::move(derivedContext)};
         prepareMatch(match);
@@ -259,6 +271,14 @@ public:
     }
 
 private:
+    template<class Captures>
+    static void appendCaptures(Arguments& destination, Captures&& captures) {
+        if constexpr (detail::hasRuleCaptureAppender<Backend, Arguments, Captures&&>)
+            Backend::append_captures(destination, std::forward<Captures>(captures));
+        else
+            Matching::append_args(destination, std::forward<Captures>(captures));
+    }
+
     static void insertProduction(String& destination, const String& production, std::size_t* length,
                                  eDirection direction) {
         const auto count = production.size();

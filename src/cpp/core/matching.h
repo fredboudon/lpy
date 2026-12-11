@@ -117,6 +117,11 @@ public:
     using Filter = typename Backend::Filter;
     using Arguments = typename Backend::Arguments;
 
+    template<class Captures>
+    static void append_args(Arguments& destination, Captures&& captures) {
+        Backend::append_args(destination, std::forward<Captures>(captures));
+    }
+
     static void setModuleMatchingMethod(eModuleMatchingMethod method) { moduleMethod_ = method; }
     static eModuleMatchingMethod getModuleMatchingMethod() {
         return static_cast<eModuleMatchingMethod>(MatchingOverrides::effective(MatchingOverrides::Module, moduleMethod_.load(std::memory_order_relaxed)));
