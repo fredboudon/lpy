@@ -39,7 +39,7 @@ public:
         if (event.scene) scene = [&](bool current) {
             return event.scene(current ? core::HookSceneInput::Current : core::HookSceneInput::Original);
         };
-        return {callback(*this, event.input, event.editable, scene), {}};
+        return callback(*this, event.input, event.editable, scene);
     }
 
     bool hasHook(DerivationHook hook) const { return bool(hooks_[static_cast<std::size_t>(hook)]); }
@@ -59,13 +59,13 @@ private:
 
 
     friend class Lsystem;
-    using Hook = std::function<core::render::HookSceneResult(LsysContext&, const core::AxialTree&,
-                                                            core::AxialTree*, const SceneProvider&)>;
+    using Hook = std::function<core::HookResult(LsysContext&, const core::AxialTree&,
+                                               core::AxialTree*, const SceneProvider&)>;
     std::array<Hook, 7> hooks_;
 
     core::render::HookSceneResult runSceneHook(DerivationHook hook, core::AxialTree& source, const SceneProvider& scene) {
         if (const auto& callback = hooks_[static_cast<std::size_t>(hook)])
-            return callback(*this, source, &source, scene);
+            return callback(*this, source, &source, scene).scene;
         return {};
     }
 

@@ -94,21 +94,24 @@ using namespace lpy::cpp;
     output << "} }\n";
     for (const auto& block : model.declarations) writeBlock(output, block);
     for (const char* name : hookNames) {
+        const std::string_view hookName(name);
+        const auto dispatch = hookName == "StartInterpretation" || hookName == "EndInterpretation"
+            ? "invokeHook<true>" : "invokeHook";
         output << "namespace { template<class... Args> NoHook " << name << "(const Args&...) { return {}; } }\n"
                << "LPY_EXPORT int lpy_hook_" << name
                << "(void* context, std::size_t iteration, const HookAccess* access) noexcept {\n"
                << "    auto withEvent = [](auto& value) { return " << name << "(value); };\n"
                << "    auto withScene = [](auto& value, auto scene) { return ";
-        if (std::string_view(name) == "EndEach" || std::string_view(name) == "End")
+        if (hookName == "EndEach" || hookName == "End")
             output << name << "(value, scene)";
         else
             output << "NoHook{}";
         output << "; };\n"
                << "    auto withoutEvent = [] { return " << name << "(); };\n"
                << "    try {\n"
-               << "        if (!context) return invokeHook(nullptr, withScene, withEvent, withoutEvent);\n"
+               << "        if (!context) return " << dispatch << "(nullptr, withScene, withEvent, withoutEvent);\n"
                << "        DerivationEvent event{iteration, access->tree.size(context), {context, access->tree}, context, *access};\n"
-               << "        return invokeHook(&event, withScene, withEvent, withoutEvent);\n"
+               << "        return " << dispatch << "(&event, withScene, withEvent, withoutEvent);\n"
                << "    } catch (...) { return -1; }\n}\n";
     }
     output << "namespace lpy::cpp { namespace {\n";

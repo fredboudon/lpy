@@ -91,6 +91,7 @@ LPY_MODEL_ABI(
         void (*stop)(void*) noexcept;
         void (*frameDisplay)(void*, bool) noexcept;
         void (*requestSelection)(void*, const char*, std::size_t) noexcept;
+        Emit emitCommands;
     };
 
     using CompiledHook = int (*)(void*, std::size_t, const HookAccess*) noexcept;

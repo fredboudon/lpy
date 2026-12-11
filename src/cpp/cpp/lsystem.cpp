@@ -285,6 +285,10 @@ const HookAccess hookAccess{
         } catch (...) {
             state.production.error = std::current_exception();
         }
+    },
+    [](void* event, const char* name, std::size_t length, const ScalarView* args,
+       std::size_t count, const void* original, const RecordView* record) noexcept {
+        emitModule(&static_cast<HookState*>(event)->production, name, length, args, count, original, record);
     }
 };
 
@@ -476,14 +480,15 @@ public:
             if (!hook) continue;
             hooks[index] = [compiled = compiled, bindings = bindings, hook, index, filename = filename]
                 (LsysContext& active, const core::AxialTree& source, core::AxialTree* editable,
-                 const LsysContext::SceneProvider& scene) -> core::render::HookSceneResult {
+                 const LsysContext::SceneProvider& scene) -> core::HookResult {
                 HookState event{active, source, editable, scene, {{}, {}, *bindings, nullptr, compiled}, {}, {}, {}};
                 const auto status = hook(&event, active.getIterationNb(), &hookAccess);
                 if (event.production.error) std::rethrow_exception(event.production.error);
                 if (status < 0)
                     throw std::runtime_error(filename + ": exception in C++ " + hookNames[index]);
                 if (event.snapshot && !*event.snapshot) event.snapshot.reset();
-                return {std::move(event.replacement), std::move(event.snapshot)};
+                return {{std::move(event.replacement), std::move(event.snapshot)},
+                        std::move(event.production.modules).takeString()};
             };
         }
         modules.publish(context);
