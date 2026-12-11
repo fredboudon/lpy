@@ -2867,6 +2867,29 @@ def test_direct_turtle_queries_update_borrowed_fields():
     assert python_position.args == pytest.approx([0, 0, 5])
 
 
+@pytest.mark.parametrize("host_type", [lpy.Lsystem, LsystemCpp])
+def test_getpos_preserves_argument_representations(host_type):
+    from openalea.plantgl.all import Vector3
+
+    python, native = lpy.Lsystem(), LsystemCpp()
+    coordinates = [0, 0, 0]
+    tree = AxialTree([native.makeModule("F", 2),
+                      python.makeModule("GetPos"),
+                      native.makeModule("GetPos"),
+                      python.makeModule("GetPos", coordinates),
+                      ParamModule("GetPos")])
+    python_query, native_query, list_query, fallback_query = (tree[i] for i in range(1, 5))
+
+    host_type().applyTurtleQueries(tree)
+
+    assert python_query.args == [Vector3(0, 0, 2)]
+    assert native_query.args == [0, 0, 2]
+    assert list_query.args[0] is coordinates
+    assert coordinates == [0, 0, 2]
+    expected_fallback = [Vector3(0, 0, 2)] if host_type is lpy.Lsystem else [0, 0, 2]
+    assert fallback_query.args == expected_fallback
+
+
 def test_interpretation_rules_read_mixed_fields_on_demand():
     from openalea.plantgl.all import BoundingBox, Vector3
 

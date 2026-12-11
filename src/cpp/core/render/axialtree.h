@@ -6,6 +6,7 @@
 #include "../stringmatching.h"
 #include "turtle.h"
 #include <functional>
+#include <type_traits>
 #include <utility>
 
 namespace lpy::core::render {
@@ -17,11 +18,21 @@ struct TurtleAdapter {
 
     // The view converts only the requested fields and writes query results
     // back to the supplied module. The core dispatches the turtle command.
-    template<class Arguments>
+    // Backends with a typed module wrapper publish it after successful dispatch.
+    template<class Arguments, class ModuleView = ParamModule>
     static constexpr TurtleAdapter fromArguments() {
         return {[](ParamModule& module, PGL::Turtle& turtle) {
-            Arguments arguments(module);
-            lpy::core::render::interpretModule(arguments, turtle);
+            const auto apply = [&turtle](ModuleView& view) {
+                Arguments arguments(view);
+                lpy::core::render::interpretModule(arguments, turtle);
+            };
+            if constexpr (std::is_same_v<ModuleView, ParamModule>) {
+                apply(module);
+            } else {
+                ModuleView view(module);
+                apply(view);
+                module = view;
+            }
         }};
     }
 };

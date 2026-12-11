@@ -70,13 +70,8 @@ private:
 
 } // namespace
 
-const core::render::TurtleAdapter pythonTurtleAdapter{
-    [](core::ParamModule& stored, PGL::Turtle& turtle) {
-        ParamModule module(stored);
-        module.interpret(turtle);
-        stored = module;
-    }
-};
+const core::render::TurtleAdapter pythonTurtleAdapter =
+    core::render::TurtleAdapter::fromArguments<PythonTurtleArguments, ParamModule>();
 
 void interpretTreeModule(core::ParamModule& module, PGL::Turtle& turtle)
 {

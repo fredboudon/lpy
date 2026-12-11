@@ -150,12 +150,8 @@ std::string formatField(const core::ParamModule& module, std::size_t index, cons
     throw std::logic_error("Unknown native field type");
 }
 
-const core::render::TurtleAdapter nativeTurtleAdapter{
-    [](core::ParamModule& module, PGL::Turtle& turtle) {
-        NativeTurtleArguments arguments(module);
-        core::render::interpretModule(arguments, turtle);
-    }
-};
+const core::render::TurtleAdapter nativeTurtleAdapter =
+    core::render::TurtleAdapter::fromArguments<NativeTurtleArguments>();
 
 Lsystem::Lsystem()
 {

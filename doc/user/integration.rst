@@ -174,7 +174,9 @@ execution are optional capabilities.
   pass ``TurtleAdapter::fromArguments<View>()`` to the ``TreeInterpreter``
   returned by ``commandInterpreter(PGL::Turtle&) const``. The view reads
   requested fields as C++ or PlantGL types and writes query results back in
-  the backend's parameter representation. Register the adapter in
+  the backend's parameter representation. A backend with a typed module
+  wrapper can pass it as the second template argument. The adapter copies the
+  wrapped module back to the tree after the command succeeds. Register it in
   ``ArgumentPresentation<ParameterList>::turtle`` to use it for modules
   with that layout, including in an interpreter from another backend.
   Modules without an adapter use the interpreter's fallback.
