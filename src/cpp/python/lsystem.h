@@ -160,15 +160,6 @@ protected:
  Lsystem& operator=(const Lsystem& lsys);
 
  void __turtle_interpretation(core::AxialTree& workstring, PGL::Turtle& t, boost::python::object pyturtle = boost::python::object());
- void __recursiveStepInterpretation(core::AxialTree& workingstring,
-				                const RulePtrMap& ruleset,
-                                PGL::PglTurtle& turtle,
-                                boost::python::object& pyturtle,
-                                size_t maxdepth);
-
- core::AxialTree __interpretWithTurtle(core::AxialTree& source, PGL::Turtle& turtle, boost::python::object pyturtle,
-                                bool collect) const;
-
 
   mutable LocalContext __context;
 
@@ -184,10 +175,13 @@ private:
     core::ParamModule makeBackendModule(const std::string& name, const boost::python::tuple& values) const;
     PGL::PglTurtle& interpretationTurtle() const { return __context.turtle; }
     PGL::Turtle& productionQueryTurtle() const { return __context.envturtle; }
-    core::AxialTree interpretWorkingTree(core::AxialTree& source, PGL::Turtle& turtle, bool collect) const;
     LsysContext& backendContext() const { return __context; }
     core::render::TreeInterpreter commandInterpreter(PGL::Turtle& turtle) const;
     PrepareInterpretationArguments prepareInterpretationRuleArguments() const;
+    PrepareInterpretationArguments prepareInterpretationRuleArguments(PGL::Turtle& turtle) const;
+    PrepareInterpretationArguments prepareTurtleArgument(boost::python::object turtle) const;
+    // Keep the caller's context for Python command-only and stepped interpretation.
+    bool activateContextForDirectInterpretation() const { return false; }
     void validateRuleGroup(std::size_t group) const;
     bool resetStopOnDecompose() const { return true; }
     void writeRuleGroups(std::ostream& out, bool code) const;

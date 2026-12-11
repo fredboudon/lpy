@@ -5,6 +5,8 @@
 #include "../lsyscontext.h"
 #include "../stringmatching.h"
 #include "turtle.h"
+#include <functional>
+#include <utility>
 
 namespace lpy::core::render {
 
@@ -78,6 +80,22 @@ private:
     const TurtleAdapter& fallback_;
     Error error_;
     LsysContext* hookContext_ = nullptr;
+};
+
+template<class Arguments>
+class RuleInterpreter : public TreeInterpreter {
+public:
+    using PrepareArguments = std::function<void(Arguments&)>;
+
+    RuleInterpreter(TreeInterpreter interpreter, PrepareArguments prepare)
+        : TreeInterpreter(std::move(interpreter)), prepare_(std::move(prepare)) {}
+
+    void parameters(Arguments& arguments) const {
+        if (prepare_) prepare_(arguments);
+    }
+
+private:
+    PrepareArguments prepare_;
 };
 
 } // namespace lpy::core::render

@@ -240,7 +240,8 @@ private:
 template<class Context>
 class ContextMaintainer {
 public:
-    explicit ContextMaintainer(Context* context) : context_(context), entered_(!context->isCurrent()) {
+    explicit ContextMaintainer(Context* context, bool activate = true)
+        : context_(context), entered_(activate && !context->isCurrent()) {
         if (entered_) context_->makeCurrent();
     }
     ContextMaintainer(const ContextMaintainer&) = delete;

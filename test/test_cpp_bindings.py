@@ -2864,6 +2864,95 @@ F(x) --> F(x+1)
     assert [tree[i][0] for i in (1, 3)] == [2, 3]
 
 
+def test_python_interpretation_passes_the_live_turtle_to_hooks_and_rules():
+    from openalea.plantgl.all import PglTurtle
+
+    system = lpy.Lsystem()
+    system.setCode('''\
+visits = []
+
+def StartInterpretation(turtle):
+    visits.append(("start", turtle, turtle.getPosition().z))
+    nproduce F(1)
+
+def EndInterpretation(turtle):
+    visits.append(("end", turtle, turtle.getPosition().z))
+
+module AdaptedProbe(length)
+Axiom: AdaptedProbe(2) GetPos(0, 0, 0)
+interpretation:
+AdaptedProbe(length):
+    visits.append(("rule", turtle, turtle.getPosition().z))
+    produce F(length)
+''')
+    context = system.context()
+    expected = [("start", 0), ("rule", 1), ("end", 3)]
+
+    tree = AxialTree(system.axiom)
+    custom = PglTurtle()
+    system.turtle_interpretation(tree, custom)
+    assert [(phase, z) for phase, _, z in context["visits"]] == expected
+    assert tree[-1].args == pytest.approx([0, 0, 3])
+    assert len(custom.getScene()) == 2
+
+    context["visits"].clear()
+    tree = AxialTree(system.axiom)
+    commands = system.interpret(tree)
+    assert [(phase, z) for phase, _, z in context["visits"]] == expected
+    assert all(turtle is context.turtle for _, turtle, _ in context["visits"])
+    assert [module.args[0] for module in commands if module.name == "F"] == [1, 2]
+    assert tree[-1].args == pytest.approx([0, 0, 3])
+
+
+def test_python_step_interpretation_stops_before_the_next_rule():
+    system = lpy.Lsystem()
+    system.setCode('''\
+visits = []
+stop_after_first = True
+
+def StartInterpretation(turtle):
+    visits.append(("start", turtle.getPosition().z))
+
+def EndInterpretation(turtle):
+    visits.append(("end", turtle.getPosition().z))
+
+module AdaptedStep(length)
+Axiom: AdaptedStep(1) AdaptedStep(2)
+interpretation:
+AdaptedStep(length):
+    visits.append(("rule", length))
+    turtle.F(length)
+    if stop_after_first:
+        context().stop()
+    produce
+''')
+    context = system.context()
+    context.animation_timestep = 0
+    frames = []
+
+    class Plotter:
+        def plot(self, scene):
+            frames.append(len(scene))
+
+    lpy.registerPlotter(Plotter())
+    try:
+        with context:
+            context.stop()
+            system.stepInterpretation(system.axiom)
+        assert frames == []
+        assert context["visits"] == [("start", 0), ("rule", 1), ("end", 1)]
+        assert len(context.turtle.getScene()) == 0
+
+        context["stop_after_first"] = False
+        context["visits"].clear()
+        with context:
+            system.stepInterpretation(system.axiom)
+        assert context["visits"] == [("start", 0), ("rule", 1), ("rule", 2), ("end", 3)]
+        assert frames == [2]
+    finally:
+        lpy.cleanPlotter()
+
+
 def test_mixed_interpretation_context_and_variadic_captures():
     python, native = lpy.Lsystem(), LsystemCpp()
     python.setCode("Axiom: A\ninterpretation:\nA(*args) > B(x) --> F(sum(args)+x)\n")

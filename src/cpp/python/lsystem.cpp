@@ -32,7 +32,6 @@
 #include "../cpp/lsysrule.h"
 #include "../core/lsystembuilder.h"
 #include "../core/parsing/syntax_tree.h"
-#include "plot/interpretation.h"
 #include "../core/render/plot.h"
 #include "plot/plot.h"
 #include "../core/tracker.h"
@@ -465,60 +464,33 @@ std::size_t Lsystem::requestedProductionThreadCount() const
     return available;
 }
 
-struct TurtleInterpreter : core::render::TreeInterpreter {
-    TurtleInterpreter(Turtle& turtle, boost::python::object pyturtle, LsysContext& context)
-        : TreeInterpreter(turtle, pythonTurtleAdapter, LsysError), pyturtle(pyturtle), context(context) {}
-
-    core::AxialTree lifecycle(core::DerivationHook hook, const core::AxialTree& source) {
-        return TreeInterpreter::lifecycle(hook, source, context);
-    }
-    void parameters(ArgList& args) {
-        if (context.turtle_in_interpretation) args.push_front(pyturtle);
-    }
-protected:
-    boost::python::object pyturtle;
-    LsysContext& context;
-};
-
-struct TurtleStepInterpreter : TurtleInterpreter {
-    TurtleStepInterpreter(PglTurtle& turtle, boost::python::object pyturtle, LsysContext& context)
-        : TurtleInterpreter(turtle, pyturtle, context), viewerTurtle(turtle), timer(context.get_animation_timestep()) {}
+struct TurtleStepInterpreter : core::render::RuleInterpreter<ArgList> {
+    TurtleStepInterpreter(core::render::TreeInterpreter interpreter, PrepareArguments prepare,
+                          PglTurtle& turtle, LsysContext& context)
+        : RuleInterpreter(std::move(interpreter), std::move(prepare)), context(context),
+          viewerTurtle(turtle), timer(context.get_animation_timestep()) {}
 
     bool earlyReturn() const { return context.isEarlyReturnEnabled(); }
-    void start() { TurtleInterpreter::start(); context.enableEarlyReturn(false); }
+    void start() { TreeInterpreter::start(); context.enableEarlyReturn(false); }
     void stop() {
         if (earlyReturn()) { turtle.reset(); return; }
-        TurtleInterpreter::stop();
+        TreeInterpreter::stop();
         timer.touch();
         lpy::python::plot(viewerTurtle.getScene());
         displayMessage("");
     }
     void interpret(core::ParamModule& module) {
-        TurtleInterpreter::interpret(module);
+        TreeInterpreter::interpret(module);
         timer.touch();
         if (module.getClass()->isPredefined()) lpy::python::plot(viewerTurtle.partialView());
         displayMessage(moduleString(module));
         timer.setTimeStep(context.get_animation_timestep());
     }
 private:
+    LsysContext& context;
     PglTurtle& viewerTurtle;
     PGL(Sequencer) timer;
 };
-void
-Lsystem::__recursiveStepInterpretation(core::AxialTree& workingstring,
-				                const RulePtrMap& ruleset,
-                                PglTurtle& t,
-                                boost::python::object& pyturtle,
-                                size_t maxdepth)
-{
-
-
-
-	TurtleStepInterpreter i(t,pyturtle,__context);
-    interpretTree(workingstring, &ruleset, i, maxdepth, false);
-}
-
-
 void Lsystem::validateRuleGroup(std::size_t group) const
 {
     if (group > nbGroups()) LsysWarning("Group not valid.");
@@ -532,15 +504,16 @@ Lsystem::turtle_interpretation( core::AxialTree& workstring, PGL::Turtle& t )
   RELEASE_RESSOURCE
 }
 
-void Lsystem::stepInterpretation(core::AxialTree& wstring)
+void Lsystem::stepInterpretation(core::AxialTree& source)
 {
-  ACQUIRE_RESSOURCE
-  if ( wstring.empty() )return;
-  const auto interpretation = selectInterpretationRules(__context.getGroup());
-  __recursiveStepInterpretation(wstring,interpretation,__context.turtle,__context.pyturtle(),interpretationDepth_);
-  RELEASE_RESSOURCE
+    ACQUIRE_RESSOURCE
+    auto& turtle = __context.turtle;
+    runInterpretation(source, InterpretationMode::Stepped, [&] {
+        return TurtleStepInterpreter(commandInterpreter(turtle), prepareInterpretationRuleArguments(turtle),
+                                     turtle, __context);
+    });
+    RELEASE_RESSOURCE
 }
-
 
 Lsystem::PrepareInterpretationArguments Lsystem::prepareInterpretationRuleArguments() const
 {
@@ -555,28 +528,24 @@ core::render::TreeInterpreter Lsystem::commandInterpreter(PGL::Turtle& turtle) c
     return {turtle, pythonTurtleAdapter, LsysError};
 }
 
-core::AxialTree Lsystem::interpretWorkingTree(core::AxialTree& source, PGL::Turtle& turtle, bool collect) const
+Lsystem::PrepareInterpretationArguments Lsystem::prepareInterpretationRuleArguments(PGL::Turtle& turtle) const
 {
-    const auto pyturtle = &turtle == &__context.turtle ? __context.pyturtle() : boost::python::object();
-    return __interpretWithTurtle(source, turtle, pyturtle, collect);
+    return prepareTurtleArgument(&turtle == &__context.turtle ? __context.pyturtle() : object(boost::cref(turtle)));
+}
+
+Lsystem::PrepareInterpretationArguments Lsystem::prepareTurtleArgument(boost::python::object turtle) const
+{
+    return [this, turtle = std::move(turtle)](ArgList& args) {
+        if (__context.turtle_in_interpretation) args.push_front(turtle);
+    };
 }
 
 void Lsystem::__turtle_interpretation(core::AxialTree& source, PGL::Turtle& turtle, boost::python::object pyturtle)
-{ __interpretWithTurtle(source, turtle, std::move(pyturtle), false); }
-
-core::AxialTree Lsystem::__interpretWithTurtle(core::AxialTree& source, PGL::Turtle& turtle, boost::python::object pyturtle,
-                                       bool collect) const
 {
-    if (source.empty()) {
-        if (!collect) lpy::python::turtle_interpretation(source, turtle);
-        return {};
-    }
-    if (pyturtle == boost::python::object()) pyturtle = boost::python::object(boost::cref(turtle));
-    const auto rules = selectInterpretationRules(__context.getGroup());
-    TurtleInterpreter interpreter(turtle, pyturtle, __context);
-    if (rules.empty()) return interpretTree(source, nullptr, interpreter, interpretationDepth_, collect);
-    ContextMaintainer context(&__context);
-    return interpretTree(source, &rules, interpreter, interpretationDepth_, collect);
+    runInterpretation(source, InterpretationMode::Render, [&] {
+        if (!source.empty() && pyturtle.is_none()) pyturtle = object(boost::cref(turtle));
+        return InterpretationInterpreter(commandInterpreter(turtle), prepareTurtleArgument(std::move(pyturtle)));
+    });
 }
 
 #ifdef MULTI_THREADED_LSYSTEM

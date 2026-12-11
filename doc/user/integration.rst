@@ -139,9 +139,11 @@ recording interfaces.
   arguments to turtle commands. The default interpreter traverses the tree,
   runs interpretation rules and hooks, and updates turtle queries. Override
   ``interpretationTurtle()`` or ``productionQueryTurtle()`` to supply a
-  persistent turtle. Override ``interpretWorkingTree()`` when the host needs
-  a different calling convention for interpretation rules, as Python does
-  when it passes the turtle as a rule argument.
+  persistent turtle. Implement ``prepareInterpretationRuleArguments(PGL::Turtle&)``
+  to adapt the rule arguments to the live turtle. The overload without a
+  turtle is used by ``applyInterpretationRules()``. A stepped interpreter
+  uses the same traversal through ``runInterpretation()`` and handles frame
+  display and interruption through its interpreter callbacks.
 * For a source loader, supply ``reloadModel(source, filename)``. The shared
   ``read`` and ``setCode`` entry points call it. Resolve language-specific
   declarations and compile the model before publishing it. Use
@@ -154,8 +156,12 @@ recording interfaces.
 * Implement ``invokeHook(const HookEvent&)`` on the context if the language
   provides model hooks. ``HookEvent`` identifies the phase and provides the
   input tree, an editable tree when available, the turtle for interpretation,
-  and a lazy scene provider for ``EndEach`` and ``End``. A scene replacement
-  can contain a scene or explicitly request invalidation with a null scene.
+  and a lazy scene provider for ``EndEach`` and ``End``. ``Original`` and
+  ``Current`` render copies from before and during the hook, respectively.
+  ``Working`` renders the editable tree and keeps turtle query updates such
+  as ``GetPos`` in it. ``Original`` and ``Working`` honor the frame-display
+  flag. A scene replacement can contain a scene or explicitly request
+  invalidation with a null scene.
   An absent replacement preserves the existing scene, with an input snapshot
   available as a fallback. Interpretation hooks can return turtle commands
   in ``HookResult::commands``.

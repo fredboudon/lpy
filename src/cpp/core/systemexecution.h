@@ -147,25 +147,43 @@ protected:
         throw std::runtime_error(filename + ": " + error.what());
     }
 
-    using PrepareInterpretationArguments = std::function<void(typename Base::Arguments&)>;
+    using InterpretationInterpreter = render::RuleInterpreter<typename Base::Arguments>;
+    using PrepareInterpretationArguments = typename InterpretationInterpreter::PrepareArguments;
     PrepareInterpretationArguments prepareInterpretationRuleArguments() const { return {}; }
+    PrepareInterpretationArguments prepareInterpretationRuleArguments(PGL::Turtle&) const { return {}; }
 
     PGL::PglTurtle interpretationTurtle() const { return PGL::PglTurtle(); }
     PGL::Turtle productionQueryTurtle() const { return PGL::Turtle(); }
 
     AxialTree interpretWorkingTree(AxialTree& source, PGL::Turtle& turtle, bool collect) const {
         const auto& system = backend();
-        auto& context = system.backendContext();
-        ContextMaintainer scope(&context);
-        auto interpreter = system.commandInterpreter(turtle);
-        if (source.empty() && !collect) {
-            interpreter.run(source);
+        return runInterpretation(source, collect ? InterpretationMode::Collect : InterpretationMode::Render, [&] {
+            return InterpretationInterpreter(system.commandInterpreter(turtle),
+                                             system.prepareInterpretationRuleArguments(turtle));
+        });
+    }
+
+    enum class InterpretationMode { Render, Collect, Stepped };
+    bool activateContextForDirectInterpretation() const { return true; }
+
+    template<class MakeInterpreter>
+    AxialTree runInterpretation(AxialTree& source, InterpretationMode mode, MakeInterpreter makeInterpreter) const {
+        auto& context = backend().backendContext();
+        const bool stepped = mode == InterpretationMode::Stepped;
+        const bool activateForCommands = backend().activateContextForDirectInterpretation();
+        ContextMaintainer directContext(&context, activateForCommands);
+        if (source.empty()) {
+            if (mode == InterpretationMode::Render) makeInterpreter().run(source);
             return {};
         }
+        auto interpreter = makeInterpreter();
         interpreter.setHookContext(context);
         const auto rules = this->selectInterpretationRules(context.getGroup());
-        return this->interpretTree(source, rules.empty() ? nullptr : &rules, interpreter,
-                                   this->interpretationMaxDepth(), collect);
+        ContextMaintainer ruleContext(&context, !stepped && !activateForCommands && !rules.empty());
+        // A stepped interpretation visits commands individually even with no rules.
+        const auto* selectedRules = stepped || !rules.empty() ? &rules : nullptr;
+        return this->interpretTree(source, selectedRules, interpreter, this->interpretationMaxDepth(),
+                                   mode == InterpretationMode::Collect);
     }
 
     void beforeDerivationStep(AxialTree& source) {
