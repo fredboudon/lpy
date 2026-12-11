@@ -555,7 +555,8 @@ int main()
     }
     {
         Lsystem compiled;
-        compiled.setCode(R"lcpp(module NativeStep(int value)
+        compiled.setCode(R"lcpp(%language: cpp
+module NativeStep(int value)
 Axiom: NativeStep(2)
 production:
 NativeStep(value):
@@ -566,6 +567,13 @@ NativeStep(value):
         const auto resumed = compiled.derive(result, 2, 1);
         assert(resumed.size() == 1 && value(resumed[0]) == 5);
         assert(compiled.context().getIterationNb() == 3);
+        try {
+            compiled.setCode("%language: python\nAxiom: F\n");
+            assert(false);
+        } catch (const std::invalid_argument& error) {
+            assert(std::string(error.what()).find("line 1: model declares language 'python'") != std::string::npos);
+        }
+        assert(compiled.getAxiom()[0].name() == "NativeStep");
     }
     derive_and_decompose();
     prioritize_group_and_fall_back_after_decline();

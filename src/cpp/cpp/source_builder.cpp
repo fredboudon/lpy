@@ -7,6 +7,7 @@
 #include "../core/lsystembuilder.h"
 #include "../core/sourcemoduledeclarations.h"
 #include "../core/parsing/lexical.h"
+#include "../core/parsing/model_language.h"
 #include <plantgl/scenegraph/scene/shape.h>
 
 #include <boost/container/small_vector.hpp>
@@ -533,6 +534,7 @@ private:
 
 void Lsystem::reloadModel(std::string source, const std::string& filename)
 {
+    core::syntax::takeModelLanguage(source, filename, "cpp");
     const auto label = filename.empty() ? std::string("<string>") : filename;
     try {
         loadDocument(LpyParsing::parseDocument(std::move(source)), filename, label);

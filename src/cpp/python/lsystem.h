@@ -182,7 +182,7 @@ private:
     class SourceBuilder;
     void reportModelReadError(const std::string& filename, const std::runtime_error& error) const;
     static void restoreModelAfterLoadError(const std::function<void()>& restore);
-    void reloadModel(const std::string& source, const std::string& filename, std::string* pycode = nullptr,
+    void reloadModel(std::string source, const std::string& filename, std::string* pycode = nullptr,
                      const boost::python::dict& parameters = boost::python::dict());
     bool loadSource(const std::string& source, std::string* pycode, const boost::python::dict& parameters);
     LsysRule prepareRule(const std::string& source, int lineno, std::size_t id, std::size_t group,

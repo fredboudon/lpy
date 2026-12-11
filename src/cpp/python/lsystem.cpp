@@ -31,6 +31,7 @@
 #include "lsystem.h"
 #include "../cpp/lsysrule.h"
 #include "../core/lsystembuilder.h"
+#include "../core/parsing/model_language.h"
 #include "../core/parsing/syntax_tree.h"
 #include "../core/render/plot.h"
 #include "plot/plot.h"
@@ -202,9 +203,11 @@ void Lsystem::set(const std::string& source, std::string* pycode, const boost::p
     setModelCode(source, pycode, parameters);
 }
 
-void Lsystem::reloadModel(const std::string& source, const std::string& filename, std::string* pycode,
+void Lsystem::reloadModel(std::string source, const std::string& filename, std::string* pycode,
                           const boost::python::dict& parameters)
 {
+    core::syntax::takeModelLanguage(source, filename, "python");
+
     // Keep the context and its dictionaries at their existing addresses. Existing
     // rule functions refer to their globals dictionary directly.
     LsysContext& context = __context;

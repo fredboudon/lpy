@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #include "syntax_tree.h"
+#include "model_language.h"
 
 #include <filesystem>
 #include <fstream>
@@ -371,7 +372,10 @@ SyntaxTree Parser::parse(ParseOptions options) const
             auto end = lineEnd(program, start);
             auto next = end < limit ? end + 1 : end;
             const auto visible = program.substr(start, end - start);
-            auto token = hostDelimiters || continued || start < operandEnd ? DirectiveToken{} : readDirective(visible);
+            const bool hostContinuation = hostDelimiters || continued || start < operandEnd;
+            if (!hostContinuation && isModelLanguageDirective(visible))
+                throw ParseError("%language must appear before the model code", line);
+            auto token = hostContinuation ? DirectiveToken{} : readDirective(visible);
             if (indented && token.length < visible.size() && visible[token.length] == '_') token = {};
             const auto tail = visible.substr(token.length);
             const auto beforeComment = tail.substr(0, tail.find('#'));
