@@ -670,7 +670,10 @@ core::AxialTree Lsystem::deriveWithNativeHooks(const core::AxialTree& source, st
                 const auto input = tree;
                 auto scene = context_.runSceneHook(hook, tree, [&](bool currentTree) {
                     if (currentTree) return sceneInterpretation(tree);
-                    return core::render::callbackScene(context_.isFrameDisplayed(), [&] { return sceneInterpretation(input); });
+                    return core::render::callbackScene(context_.isFrameDisplayed(), [&] {
+                        return lastComputedScene_.reuseOrCompute(hook == DerivationHook::End,
+                            [&] { return sceneInterpretation(input); });
+                    });
                 });
                 if (scene) lastComputedScene_.set(std::move(*scene));
             } else context_.runHook(hook, tree);

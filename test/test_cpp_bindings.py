@@ -3071,3 +3071,28 @@ def test_python_subsystem_context_import_is_explicit():
     assert target.context().get("subsystem_value", None) is None
     target.importSubLsystem(source)
     assert target.context().get("subsystem_value", None) == 3
+
+
+@pytest.mark.parametrize(("system_type", "hooks"), [
+    (lpy.Lsystem, """\
+from openalea.plantgl.all import Scene
+def EndEach():
+    return Scene()
+def End(tree, scene):
+    assert scene is not None and len(scene) == 0
+"""),
+    (LsystemCpp, """\
+void EndEach(DerivationEvent& event) {
+    event.replaceScene(event.makeScene());
+}
+void End(DerivationEvent&, const HookScene& scene) {
+    if (!scene || !scene.empty()) throw 1;
+}
+"""),
+])
+def test_end_can_receive_the_preserved_endeach_scene(system_type, hooks):
+    system = system_type()
+    system.setCode(hooks + "Axiom: F\nproduction:\nF --> F\n")
+    system.derive()
+    scene = system.getLastComputedScene()
+    assert scene is not None and len(scene) == 0

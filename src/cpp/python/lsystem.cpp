@@ -722,7 +722,9 @@ Lsystem::__apply_post_process(core::AxialTree& workstring, bool endeach)
 		case 2:
 				// if a frame should be displayed, representation is computed
 				rep = core::render::callbackScene(__context.isFrameDisplayed(),
-                    [&] { return __sceneInterpretation(workstring); });
+                    [&] {
+                        return lastComputedScene_.reuseOrCompute(!endeach, [&] { return __sceneInterpretation(workstring); });
+                    });
 				result = endeach ? __context.endEach(workstring,rep) : __context.end(workstring,rep);
 				break;
 	}
