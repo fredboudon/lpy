@@ -38,6 +38,8 @@ namespace lpy::python {
 
 /*---------------------------------------------------------------------------*/
 
+// A Python pattern variable carries its name and an optional Python value
+// or predicate. PatternAccess decodes special operands from that value.
 class LPY_PYTHON_API LsysVar : public core::PatternVariable {
   public:
 	enum ConditionType {

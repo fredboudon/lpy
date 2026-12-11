@@ -331,6 +331,11 @@ its own condition checks and value conversions. For a backend that stores
 nested patterns and captured module classes, supply the optional access type
 to ``PatternModule``.
 
+Both backends expose their ``PatternString`` through ``patternstring.h``.
+Python's ``LsysVar`` carries a capture name and optional Python value or
+predicate. C++'s ``PatternArgument`` is a tagged value that can also hold
+a literal, a nested pattern or a module class.
+
 The default advanced capture operations report a ``std::logic_error`` naming
 the feature when a match needs it. A backend can support fixed-arity patterns
 with named captures without implementing packs, subpatterns, repetitions or

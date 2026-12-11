@@ -24,6 +24,8 @@ struct PatternAccess;
 
 using PatternValue = ParameterValue;
 
+// A native pattern argument is a tagged value that can hold a capture,
+// a literal, a nested pattern or a module class.
 class LPY_CPP_API PatternArgument {
 public:
     using Subpattern = cpp::PatternString;

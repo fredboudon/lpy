@@ -2,6 +2,7 @@
 #include "export_cpp.h"
 #include "conversions.h"
 #include "cpp/matching.h"
+#include "cpp/patternstring.h"
 #include "core/axialtree.h"
 #include <boost/python/stl_iterator.hpp>
 
@@ -16,7 +17,7 @@ using namespace lpy::cpp::wrapper;
 namespace {
 using LPY(cpp::PatternArgument);
 using LPY(cpp::PatternVariable);
-using NativePatternString = PatternArgument::Subpattern;
+using NativePatternString = cpp::PatternString;
 
 template<class Sequence>
 using SequenceModule = typename Sequence::value_type;

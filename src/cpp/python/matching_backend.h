@@ -6,6 +6,7 @@
 #include "argcollector_core.h"
 #include "axialtree_iter.h"
 #include "nodemodule.h"
+#include "patternstring.h"
 
 namespace lpy::python::detail {
 
