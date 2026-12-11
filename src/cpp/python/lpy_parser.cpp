@@ -35,6 +35,7 @@
 #include "codegen/source_generator.h"
 #include "source_parser.h"
 #include "../core/lsystembuilder.h"
+#include "../core/sourcemoduledeclarations.h"
 #include "../core/parsing/lexical.h"
 #include "../core/parsing/pattern.h"
 #include <plantgl/tool/util_string.h>
@@ -534,48 +535,18 @@ public:
         return scale ? extract<int>(context.evaluate(*scale))() : core::ModuleClass::DEFAULT_SCALE;
     }
 
-    core::ModuleClassPtr findBase(const std::string& name)
-    {
-        return core::ModuleClassTable::get().find(name);
-    }
+    auto& moduleDeclarations() { return modules; }
 
     void missingBase(const std::string& name, std::size_t line)
     {
         LsysError("Undefined base class '" + name + "'.", "", line);
     }
 
-    core::ModuleClassPtr declareAlias(const syntax::ModuleDeclaration& declaration)
-    {
-        return context.declareAlias(declaration.name, *declaration.alias);
-    }
-
-    core::ModuleClassPtr declareModule(const syntax::ModuleDeclaration& declaration)
-    {
-        return context.declareModule(declaration.name, declaration.parameters);
-    }
-
-    core::ModuleClassAttributes& attributesFor(const core::ModuleClassPtr& type)
-    {
-        ModuleVTable::ensure(*type);
-        return type->mutableAttributes();
-    }
-
-    void setModuleBases(const core::ModuleClassPtr& type, core::ModuleClassAttributes& attributes,
-                        const core::ModuleClassList& bases)
-    {
-        attributes.setBases(*type, bases);
-    }
-
     void modulesAdded(const syntax::ModuleNode& module) { generator.appendModules(module); }
 
-    auto readFilter(const syntax::FilterNode& filter)
+    core::ModuleClassList resolveFilter(const syntax::FilterNode& filter)
     {
-        return readPythonFilter(std::string(filter.modules.text(rules)));
-    }
-
-    core::ModuleClassPtr resolveFilterModule(const ParamModule& token)
-    {
-        return filterModuleClass(token);
+        return resolveFilterModules(std::string(filter.modules.text(rules)));
     }
 
     void filterResolved(const syntax::FilterNode& filter) { generator.appendComment(filter.source); }
@@ -718,6 +689,7 @@ public:
 private:
     Lsystem& system;
     LocalContext& context;
+    core::ActiveModuleDeclarations modules{context};
     const std::string& rules;
     const std::string& filename;
     std::string* pycode;

@@ -5,6 +5,7 @@
 #include "compiled_model.h"
 #include "../core/keywordarguments.h"
 #include "../core/lsystembuilder.h"
+#include "../core/sourcemoduledeclarations.h"
 #include "../core/parsing/lexical.h"
 #include "../core/render/plot.h"
 #include <plantgl/scenegraph/scene/shape.h>
@@ -27,20 +28,8 @@ using detail::ObjectView;
 
 using namespace detail;
 
-struct ModuleBindings {
-    std::unordered_map<std::string, core::ModuleClassPtr> declarations;
+struct ModuleBindings : core::SourceModuleClasses {
     std::vector<MatchingEngine::PatternString> queries;
-
-    core::ModuleClassPtr findClass(const std::string& name) const {
-        const auto declared = declarations.find(name);
-        if (declared != declarations.end()) return declared->second;
-        return core::ModuleClassTable::get().find(name);
-    }
-
-    core::ModuleClassPtr getClass(const std::string& name) const {
-        if (auto type = findClass(name)) return type;
-        return core::ModuleClassTable::get().getClass(name);
-    }
 };
 
 ParamModule dynamicModule(const core::ModuleClassPtr& type, const std::vector<ParameterValue>& values) {
@@ -49,12 +38,6 @@ ParamModule dynamicModule(const core::ModuleClassPtr& type, const std::vector<Pa
     for (const auto& value : values) module.append(value);
     return module;
 }
-
-struct StagedMetadata {
-    core::ModuleClassPtr type;
-    std::optional<std::vector<std::string>> parameters;
-    std::shared_ptr<core::ModuleClassAttributes> attributes;
-};
 
 struct Production {
     LsysRule::Production modules;
@@ -399,70 +382,20 @@ public:
             : core::ModuleClass::DEFAULT_SCALE;
     }
 
-    core::ModuleClassPtr findBase(const std::string& name) { return bindings->findClass(name); }
+    auto& moduleDeclarations() { return modules; }
 
     [[noreturn]] void missingBase(const std::string& name, std::size_t)
     {
         throw std::invalid_argument("Undefined base class '" + name + "'");
     }
 
-    core::ModuleClassPtr declareModule(const core::syntax::ModuleDeclaration& module)
-    {
-        const auto type = bindClass(module);
-        metadata.try_emplace(type.get(), StagedMetadata{type, {}, {}}).first->second.parameters = module.parameters;
-        return type;
-    }
-
-    core::ModuleClassPtr declareAlias(const core::syntax::ModuleDeclaration& module)
-    {
-        const auto type = bindings->findClass(*module.alias);
-        if (!type) throw std::invalid_argument("Undefined module '" + *module.alias + "' for alias '" +
-                                               module.name + "'");
-        if (module.name == *module.alias) return type;
-        context.validateScopedAliasName(module.name);
-        if (!bindings->declarations.emplace(module.name, type).second)
-            throw std::invalid_argument("Redeclaration of alias '" + module.name + "'");
-        aliases.emplace_back(module.name, type);
-        // Keep a target owned by the active context available after it is suspended.
-        const auto* active = core::LsysContext::activeContext();
-        if (active && active->isDeclared(type)) rememberClass(type);
-        return type;
-    }
-
-    core::ModuleClassAttributes& attributesFor(const core::ModuleClassPtr& type)
-    {
-        auto& staged = metadata.try_emplace(type.get(), StagedMetadata{type, {}, {}}).first->second;
-        if (!staged.attributes) staged.attributes = std::make_shared<core::ModuleClassAttributes>();
-        return *staged.attributes;
-    }
-
-    void setModuleBases(const core::ModuleClassPtr& type, core::ModuleClassAttributes& attributes,
-                        const core::ModuleClassList& bases)
-    {
-        auto& staged = metadata.at(type.get());
-        const auto attributesOf = [&](const core::ModuleClass& type) -> const core::ModuleClassAttributes* {
-            const auto entry = metadata.find(&type);
-            return entry == metadata.end() ? nullptr : entry->second.attributes.get();
-        };
-        const auto parametersOf = [&](const core::ModuleClass& type) {
-            const auto entry = metadata.find(&type);
-            return entry != metadata.end() && entry->second.parameters ? *entry->second.parameters
-                                                                     : type.getParameterNames();
-        };
-        if (!staged.parameters) staged.parameters = type->getParameterNames();
-        attributes.setBases(*type, bases, *staged.parameters, attributesOf, parametersOf);
-    }
-
     void modulesAdded(const core::syntax::ModuleNode&) {}
 
-    const auto& readFilter(const core::syntax::FilterNode& node) const
+    core::ModuleClassList resolveFilter(const core::syntax::FilterNode& node) const
     {
-        return source.filters.at(source.index(node));
-    }
-
-    core::ModuleClassPtr resolveFilterModule(core::syntax::SourceSpan name) const
-    {
-        return bindings->getClass(std::string(name.text(document.source)));
+        return core::resolveFilterClasses(source.filters.at(source.index(node)), [&](auto span) {
+            return bindings->getClass(std::string(span.text(document.source)));
+        });
     }
 
     void filterResolved(const core::syntax::FilterNode&) {}
@@ -547,25 +480,7 @@ public:
 
     void ruleAdded(const core::syntax::RuleNode&, LsysRule&) {}
 
-    void finish(Builder&)
-    {
-        for (auto& [type, staged] : metadata) {
-            if (staged.parameters) {
-                core::ParameterNameDict names;
-                if (type->isPredefined()) {
-                    for (std::size_t i = 0; i < staged.parameters->size(); ++i)
-                        names.emplace((*staged.parameters)[i], i);
-                    if (!staged.attributes) staged.attributes = std::make_shared<core::ModuleClassAttributes>();
-                    staged.attributes->scopedParameterNames = std::move(names);
-                } else {
-                    for (std::size_t i = 0; i < staged.parameters->size(); ++i)
-                        names[(*staged.parameters)[i]] = i;
-                    parameterNames.emplace_back(staged.type, std::move(names));
-                }
-            }
-            if (staged.attributes) attributes.emplace_back(staged.type, staged.attributes);
-        }
-    }
+    void finish(Builder&) {}
 
     void publish() {
         decltype(context.hooks_) hooks;
@@ -584,35 +499,11 @@ public:
                 return {std::move(event.replacement), std::move(event.snapshot)};
             };
         }
-        context.replaceLoadedDeclarations(declarations, aliases, std::move(attributes));
-        for (auto& [type, names] : parameterNames) type->swapParameterNames(names);
+        modules.publish(context);
         context.hooks_ = std::move(hooks);
     }
 
 private:
-    void rememberClass(const core::ModuleClassPtr& type)
-    {
-        if (type->isPredefined()) return;
-        if (std::find(declarations.begin(), declarations.end(), type) == declarations.end())
-            declarations.push_back(type);
-    }
-
-    core::ModuleClassPtr bindClass(const core::syntax::ModuleDeclaration& module)
-    {
-        if (std::any_of(aliases.begin(), aliases.end(), [&](const auto& alias) {
-                return alias.first == module.name;
-            }))
-            throw std::invalid_argument("Redeclaration of alias '" + module.name + "' as a module");
-        auto type = bindings->findClass(module.name);
-        if (!type) {
-            type = core::ModuleClassTable::get().declare(module.name);
-            type->desactivate();
-        }
-        bindings->declarations.emplace(module.name, type);
-        rememberClass(type);
-        return type;
-    }
-
     MatchingEngine::PatternString buildPattern(const detail::SourcePattern& tokens) const
     {
         MatchingEngine::PatternString pattern;
@@ -650,11 +541,7 @@ private:
     SourceModel source;
     std::shared_ptr<CompiledModel> compiled;
     std::shared_ptr<ModuleBindings> bindings = std::make_shared<ModuleBindings>();
-    core::ModuleClassList declarations;
-    LsysContext::LoadedAliases aliases;
-    LsysContext::LoadedAttributes attributes;
-    std::vector<std::pair<core::ModuleClassPtr, core::ParameterNameDict>> parameterNames;
-    std::unordered_map<const core::ModuleClass*, StagedMetadata> metadata;
+    core::StagedModuleDeclarations modules{*bindings};
 };
 
 void Lsystem::reloadModel(std::string source, const std::string& filename)

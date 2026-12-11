@@ -42,6 +42,8 @@ struct HookResult {
 
 class LPY_API LsysContext {
     friend class Lsystem;
+    friend class ActiveModuleDeclarations;
+    friend class StagedModuleDeclarations;
     template<class, class, class> friend class SystemExecution;
     struct Alias {
         ModuleClassPtr type;

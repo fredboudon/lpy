@@ -77,29 +77,23 @@ private:
     template<class Backend>
     void apply(const syntax::ModuleNode& node, Backend& backend) {
         const auto scale = backend.evaluateScale(node);
+        auto& bindings = backend.moduleDeclarations();
         ModuleClassList bases;
         for (const auto& name : node.metadata.bases) {
-            auto base = backend.findBase(name);
+            auto base = bindings.findClass(name);
             if (!base) backend.missingBase(name, node.source.line);
             bases.push_back(std::move(base));
         }
         for (const auto& declaration : node.declarations) {
-            const auto type = declaration.alias ? backend.declareAlias(declaration) : backend.declareModule(declaration);
-            const bool hasScale = scale != ModuleClass::DEFAULT_SCALE;
-            if (hasScale || !bases.empty()) {
-                auto& attributes = backend.attributesFor(type);
-                if (hasScale) attributes.scale = scale;
-                if (!bases.empty()) backend.setModuleBases(type, attributes, bases);
-            }
+            const auto type = bindings.declare(declaration);
+            if (scale != ModuleClass::DEFAULT_SCALE || !bases.empty()) bindings.applyMetadata(type, scale, bases);
         }
         backend.modulesAdded(node);
     }
 
     template<class Backend>
     void apply(const syntax::FilterNode& node, Backend& backend) {
-        auto modules = resolveFilterClasses(backend.readFilter(node), [&](const auto& token) {
-            return backend.resolveFilterModule(token);
-        });
+        auto modules = backend.resolveFilter(node);
         backend.filterResolved(node);
         filters_.push_back(ConsiderFilter::make(modules, node.method));
     }
