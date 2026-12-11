@@ -15,6 +15,10 @@ enum class DerivationHook { Start, End, StartEach, EndEach, PostDraw, StartInter
 
 class LPY_API LsysContext {
     friend class Lsystem;
+    struct Alias {
+        ModuleClassPtr type;
+        bool installed;
+    };
 public:
     virtual ~LsysContext() = 0;
     virtual void onDerivationHook(DerivationHook, AxialTree&) {}
@@ -82,12 +86,14 @@ protected:
     void setModuleAttributes(const ModuleClassPtr& type, std::shared_ptr<ModuleClassAttributes> attributes);
     void importModuleAttributes(const LsysContext& other);
 
-private:
-    struct Alias {
-        ModuleClassPtr type;
-        bool installed;
+    struct Declarations {
+        ModuleClassList modules;
+        std::unordered_map<std::string, Alias> aliases;
+        std::unordered_map<ModuleClassPtr, std::shared_ptr<ModuleClassAttributes>> attributes;
     };
+    void swapDeclarations(Declarations& other);
 
+private:
     ModuleClassPtr findScopedModule(const std::string& name) const;
     static void removeAlias(const std::string& name, const Alias& alias);
     void activateModules();

@@ -101,6 +101,11 @@ public:
     return *this;
   }
 
+  void swap(AxialSequence& other) noexcept {
+    data_.swap(other.data_);
+    views_.swap(other.views_);
+  }
+
   // Mutable views share a stable block. Structural writes detach from live views.
   std::shared_ptr<ModuleList> borrowModules() {
     if (auto views = views_.lock()) return views;

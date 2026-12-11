@@ -317,4 +317,14 @@ void LsysContext::clearDeclarations()
     attributes_.clear();
 }
 
+void LsysContext::swapDeclarations(Declarations& other)
+{
+    const bool active = isCurrent();
+    if (active) LsysContext::deactivate();
+    modules_.swap(other.modules);
+    aliases_.swap(other.aliases);
+    attributes_.swap(other.attributes);
+    if (active) LsysContext::activate();
+}
+
 } // namespace core

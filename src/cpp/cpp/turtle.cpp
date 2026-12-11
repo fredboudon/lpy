@@ -163,9 +163,11 @@ Lsystem::Lsystem()
 }
 
 namespace {
+void nativeTurtleError(const std::string& message) { throw std::invalid_argument(message); }
+
 struct ModelInterpreter : core::render::TreeInterpreter {
-    ModelInterpreter(PGL::PglTurtle& turtle, LsysContext& context, Error error)
-        : TreeInterpreter(turtle, nativeTurtleAdapter, error), context(context) {}
+    ModelInterpreter(PGL::PglTurtle& turtle, LsysContext& context)
+        : TreeInterpreter(turtle, nativeTurtleAdapter, nativeTurtleError), context(context) {}
 
     core::AxialTree lifecycle(DerivationHook hook, core::AxialTree& source) {
         if (hook == DerivationHook::StartInterpretation) begin();
@@ -178,15 +180,28 @@ struct ModelInterpreter : core::render::TreeInterpreter {
 };
 }
 
+void Lsystem::applyTurtleQueries(core::AxialTree& commands) const
+{
+    core::ContextMaintainer<LsysContext> scope(&context_);
+    PGL::PglTurtle turtle;
+    core::render::TreeInterpreter(turtle, nativeTurtleAdapter, nativeTurtleError).run(commands);
+}
+
+PGL::ScenePtr Lsystem::renderScene(const core::AxialTree& commands) const
+{
+    core::ContextMaintainer<LsysContext> scope(&context_);
+    PGL::PglTurtle turtle;
+    return core::render::sceneFromCommands(commands, turtle, nativeTurtleAdapter, nativeTurtleError);
+}
+
 PGL::ScenePtr Lsystem::sceneInterpretation(const core::AxialTree& source) const
 {
     core::ContextMaintainer<LsysContext> scope(&context_);
     auto working = source;
     PGL::PglTurtle turtle;
-    auto error = [](const std::string& message) { throw std::invalid_argument(message); };
     const auto rules = selectInterpretationRules(getGroup());
     return core::render::makeScene(turtle, [&](PGL::PglTurtle& target) {
-        ModelInterpreter interpreter(target, context_, error);
+        ModelInterpreter interpreter(target, context_);
         if (working.empty()) interpreter.run(working);
         else interpretTree(working, rules.empty() ? nullptr : &rules, interpreter, interpretationMaxDepth(), false);
     });
@@ -194,8 +209,7 @@ PGL::ScenePtr Lsystem::sceneInterpretation(const core::AxialTree& source) const
 
 void Lsystem::plot(const core::AxialTree& source, bool checkLastComputedScene) const {
     core::render::plotScene([&] {
-        if (checkLastComputedScene && lastComputedScene_) return lastComputedScene_;
-        return sceneInterpretation(source);
+        return lastComputedScene_.reuseOrCompute(checkLastComputedScene, [&] { return sceneInterpretation(source); });
     }, [&](DerivationHook hook) {
         core::ContextMaintainer<LsysContext> scope(&context_);
         context_.runHook(hook, source);

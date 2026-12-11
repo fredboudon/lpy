@@ -97,6 +97,7 @@ struct DerivationEvent {
     void forward() const { access.setForward(context, true); }
     void backward() const { access.setForward(context, false); }
     void stop() const { access.stop(context); }
+    void frameDisplay(bool enabled) const { access.frameDisplay(context, enabled); }
 
 private:
     HookScene createScene(bool render) const {

@@ -93,6 +93,93 @@ ParserInput(value):
     assert from_file.derive()[0].args == [8]
 
 
+@pytest.mark.parametrize(("system_type", "extension"), [(lpy.Lsystem, ".lpy"), (LsystemCpp, ".lcpp")])
+def test_system_loads_axiom_without_rules(tmp_path, system_type, extension):
+    source = "Axiom: A(41)\n"
+    path = tmp_path / ("axiom" + extension)
+    path.write_text(source)
+    from_code = system_type()
+    from_code.setCode(source)
+
+    for system in (from_code, system_type(str(path))):
+        assert system.nbProductionRules() == 0
+        assert [(module.name, module.args) for module in system.derive()] == [("A", [41])]
+
+
+@pytest.mark.parametrize(
+    ("system_type", "extension", "host", "broken_host", "expression"),
+    [
+        (lpy.Lsystem, ".lpy", "delta = 7", "delta = 99\nraise RuntimeError('reload failed')",
+         "value + delta"),
+        (LsystemCpp, ".lcpp", "int delta = 7;", "int delta = 99;",
+         "value + undeclared_identifier"),
+    ],
+)
+def test_system_preserves_model_on_failed_reload(tmp_path, system_type, extension, host, broken_host, expression):
+    source = f"""{host}
+module ReloadInput(value), ReloadOutput(value), ReloadAlias = ReloadInput
+Axiom: ReloadAlias(41)
+derivation length: 2
+production:
+ReloadInput(value) --> ReloadOutput(value + delta)
+"""
+    invalid = f"""{broken_host}
+module ReloadInput(renamed), ReloadAlias = ReloadInput
+Axiom: ReloadAlias(99)
+production:
+ReloadInput(value) --> ReloadOutput({expression})
+"""
+    original = tmp_path / ("original" + extension)
+    original.write_text(source)
+    broken = tmp_path / ("invalid" + extension)
+    broken.write_text(invalid)
+    system = system_type(str(original))
+
+    def assert_original_model():
+        assert system.getShortFilename() == original.name
+        assert system.derivationLength == 2
+        assert system.nbProductionRules() == 1
+        assert system.makeModule("ReloadAlias", 7).getParameter("value") == 7
+        assert [(module.name, module.args) for module in system.derive()] == [("ReloadOutput", [48])]
+
+    with pytest.raises((ValueError, RuntimeError)):
+        system.read(str(tmp_path / ("missing" + extension)))
+    assert_original_model()
+    with pytest.raises(RuntimeError):
+        system.read(str(broken))
+    assert_original_model()
+    with pytest.raises(RuntimeError):
+        system.setCode(invalid)
+    assert_original_model()
+
+    system.setCode("Axiom: A(8)\n")
+    assert system.nbProductionRules() == 0
+    assert system.derive()[0].args == [8]
+
+
+def test_python_failed_initialisation_restores_the_live_context():
+    system = lpy.Lsystem()
+    system.setCode("Axiom: A(1)\n")
+    context = system.context()
+    context.turtle.add_parameter("reloaded_value", 7)
+    system.makeCurrent()
+    try:
+        with pytest.raises(RuntimeError, match="initialisation failed"):
+            system.setCode("""Axiom: A(2)
+###### INITIALISATION ######
+def __initialiseContext__(context):
+    context.turtle.add_parameter("reloaded_value", 99)
+    context.declare("FailedReloadModule")
+    raise RuntimeError("initialisation failed")
+""")
+        assert system.isCurrent()
+        assert not lpy.isDeclared("FailedReloadModule")
+        assert context.turtle.reloaded_value == 7
+        assert system.derive()[0].args == [1]
+    finally:
+        system.done()
+
+
 def test_typed_param_module_round_trips_through_a_native_axial_tree_and_rule():
     system = LsystemCpp()
     values = [True, 2**53 + 1, 2**64 - 1, "é\0x"]
@@ -2323,6 +2410,62 @@ MoveTo(p) --> MoveTo(p)
     assert rendered == [[1, 3], [1, 3], "PostDraw", [1, 3], [1, 3]]
 
 
+@pytest.mark.parametrize(
+    ("system_type", "hook"),
+    [
+        (lpy.Lsystem, 'def StartInterpretation():\n    raise RuntimeError("StartInterpretation")\n'),
+        (LsystemCpp, "void StartInterpretation() { throw 1; }\n"),
+    ],
+)
+def test_interpretation_steps_are_independent(system_type, hook):
+    from openalea.plantgl.all import BoundingBox
+
+    system = system_type()
+    system.setCode(hook + """\
+module PhaseInput(x)
+Axiom: PhaseInput(2)
+interpretation:
+PhaseInput(x):
+    produce F(x + 1) GetPos(0, 0, 0)
+F(x):
+    produce F(x + 100)
+group 1:
+PhaseInput(x):
+    produce F(x) GetPos(0, 0, 0)
+endgroup
+""")
+    source = system.axiom
+    assert system.applyInterpretationRules(source)[0].args == [3]
+    system.context().useGroup(1)
+    commands = system.applyInterpretationRules(source)
+    assert [(module.name, module.args) for module in commands] == [("F", [2]), ("?P", [0, 0, 0])]
+    assert str(source) == "PhaseInput(2)"
+
+    query = commands[1]
+    scene = system.renderScene(commands)
+    assert len(scene) == 1
+    assert BoundingBox(scene[0].geometry).upperRightCorner.z == pytest.approx(2)
+    assert query.args == commands[1].args == [0, 0, 0]
+    system.applyTurtleQueries(commands)
+    assert query.args == commands[1].args == pytest.approx([0, 0, 2])
+    assert commands[0].args == [2]
+    with pytest.raises(RuntimeError, match="StartInterpretation"):
+        system.sceneInterpretation(source)
+
+
+def test_interpretation_steps_work_with_mixed_tree_storage():
+    python, native = lpy.Lsystem(), LsystemCpp()
+    for system in (python, native):
+        tree = AxialTree([python.makeModule("F", 2), native.makeModule("GetPos", 0, 0, 0),
+                          native.makeModule("F", 3), python.makeModule("GetPos", 0, 0, 0)])
+        native_position, python_position = tree[1], tree[3]
+        assert len(system.renderScene(tree)) == 2
+        assert native_position.args == python_position.args == [0, 0, 0]
+        system.applyTurtleQueries(tree)
+        assert native_position.args == pytest.approx([0, 0, 2])
+        assert python_position.args == pytest.approx([0, 0, 5])
+
+
 def test_direct_turtle_queries_update_borrowed_fields():
     from openalea.plantgl.all import PglTurtle
 
@@ -2435,6 +2578,143 @@ MixedB(x):
         assert [(module.name, module.args) for module in result] == [(name, [value])]
 
 
+@pytest.mark.parametrize(
+    ("system_type", "hooks"),
+    [
+        (lpy.Lsystem, """\
+def Start(tree):
+    tree[0][0] += 100
+def StartEach():
+    useGroup(1 if getIterationNb() == 2 else 0)
+def End(tree):
+    tree[0][0] += 1000
+"""),
+        (LsystemCpp, """\
+void Start(DerivationEvent& event) {
+    auto module = event.tree[0];
+    module.args[0] = static_cast<double>(module.args[0]) + 100;
+    event.tree.replace(0, module);
+}
+void StartEach(DerivationEvent& event) {
+    event.useGroup(event.iteration == 2 ? 1 : 0);
+}
+void End(DerivationEvent& event) {
+    auto module = event.tree[0];
+    module.args[0] = static_cast<double>(module.args[0]) + 1000;
+    event.tree.replace(0, module);
+}
+"""),
+    ],
+)
+def test_derivations_resume_at_the_requested_iteration(system_type, hooks):
+    system = system_type()
+    system.setCode(hooks + """\
+module StepCount(value)
+Axiom: StepCount(0)
+derivation length: 4
+production:
+StepCount(x) --> StepCount(x + 1)
+group 1:
+StepCount(x) --> StepCount(x + 10)
+endgroup
+""")
+    first = system.derive(1)
+    second = system.derive(workstring=first, starting_iter=1, nb_iter=1)
+    final = system.derive(second, 2, 2)
+
+    assert first[0][0] == 101
+    assert second[0][0] == 111
+    assert final[0][0] == system.derive()[0][0] == 1113
+    assert [tree[0][0] for tree in system] == [0, 101, 111, 112, 1113]
+    assert [tree[0][0] for tree in system.derivations()] == [0, 101, 111, 112, 1113]
+    assert [tree[0][0] for tree in system.derivations(2)] == [0, 101, 111]
+    assert [tree[0][0] for tree in system.derivations(1, 4)] == [101, 111, 112, 1113]
+    assert [tree[0][0] for tree in system.derivations(1, 4, 2)] == [101, 112]
+    assert [tree[0][0] for tree in system.derivations(2, 4, 2)] == [111, 1113]
+
+
+@pytest.mark.parametrize(
+    ("system_type", "hooks"),
+    [
+        (lpy.Lsystem, """\
+def StartEach():
+    Stop()
+    raise RuntimeError("step failed")
+"""),
+        (LsystemCpp, """\
+void StartEach(DerivationEvent& event) {
+    event.stop();
+    throw 1;
+}
+"""),
+    ],
+)
+def test_standalone_derivation_clears_stop_request_on_exception(system_type, hooks):
+    system = system_type()
+    system.setCode(hooks + "Axiom: A\nproduction:\nA --> AA\n")
+    with pytest.raises(RuntimeError):
+        system.derive(1)
+    assert not system.context().isEarlyReturnEnabled()
+    assert not system.context().isCurrent()
+
+
+@pytest.mark.parametrize(
+    ("system_type", "hooks"),
+    [
+        (lpy.Lsystem, """\
+def EndEach():
+    if getIterationNb() % 8 == 2:
+        frameDisplay(False)
+    if getIterationNb() % 8 == 3:
+        Stop()
+"""),
+        (LsystemCpp, """\
+void EndEach(DerivationEvent& event) {
+    if (event.iteration % 8 == 2) event.frameDisplay(false);
+    if (event.iteration % 8 == 3) event.stop();
+}
+"""),
+    ],
+)
+def test_animation_and_recording_preserve_stop_and_hidden_frames(system_type, hooks):
+    system = system_type()
+    # Each step adds one drawing command without rewriting the existing ones.
+    system.setCode(hooks + """\
+Axiom: X F
+derivation length: 12
+production:
+X --> X F
+""")
+    displayed = []
+    saved = []
+
+    class Plotter:
+        def plot(self, scene):
+            displayed.append(len(scene))
+
+        def save(self, filename, image_format):
+            saved.append((filename, image_format, displayed[-1]))
+
+    lpy.registerPlotter(Plotter())
+    try:
+        assert str(system.animate(0, 4)) == "XFFFF"
+        assert displayed == [1, 2, 4]
+        assert not system.context().isEarlyReturnEnabled()
+
+        displayed.clear()
+        system.record("frame-", system.axiom, begin=8, nbiteration=4)
+        assert displayed == [1, 2, 4]
+        assert saved == [
+            ("frame-08.png", "png", 1),
+            ("frame-09.png", "png", 2),
+            ("frame-10.png", "png", 2),
+            ("frame-11.png", "png", 4),
+        ]
+        assert not system.context().isEarlyReturnEnabled()
+    finally:
+        lpy.cleanPlotter()
+
+
 def test_native_model_lifecycle_hooks_use_the_active_context():
     system = LsystemCpp()
     system.setCode("""\
@@ -2539,6 +2819,62 @@ endlsystem
     assert [module.args for module in derived] == [[3], [4], [7], [8]]
     assert system.axiom[0].args == [2]
     assert len(system.sceneInterpretation(derived)) == 4
+
+
+@pytest.mark.parametrize(
+    ("system_type", "hooks", "retains_scene_after_end"),
+    [
+        (lpy.Lsystem, """\
+from openalea.plantgl.all import Scene
+def EndEach():
+    return Scene()
+def End():
+    pass
+""", False),
+        (LsystemCpp, """\
+void EndEach(DerivationEvent& event) {
+    event.replaceScene(event.makeScene());
+}
+void End() {}
+""", True),
+    ],
+)
+def test_last_computed_scene_preserves_hook_and_plot_behavior(system_type, hooks, retains_scene_after_end):
+    system = system_type()
+    system.setCode(hooks + "Axiom: F\nderivation length: 2\nproduction:\nF --> F\n")
+    assert system.getLastComputedScene() is None
+
+    displayed = []
+
+    class Plotter:
+        def plot(self, scene):
+            displayed.append(len(scene))
+
+    lpy.registerPlotter(Plotter())
+    try:
+        first = system.derive(1)
+        cached = system.getLastComputedScene()
+        assert cached is not None and len(cached) == 0
+        system.plot(first, True)
+        system.plot(first, False)
+        assert displayed == [0, 1]
+        assert len(system.getLastComputedScene()) == 0
+
+        # A Python End hook returning None clears the EndEach scene. A native
+        # End hook that supplies no scene leaves the EndEach result available.
+        final = system.derive(first, 1, 1)
+        cached = system.getLastComputedScene()
+        if retains_scene_after_end:
+            assert cached is not None and len(cached) == 0
+        else:
+            assert cached is None
+        system.plot(final, True)
+        assert displayed[-1] == (0 if retains_scene_after_end else 1)
+
+        system.setCode("Axiom: F\n")
+        assert system.getLastComputedScene() is None
+    finally:
+        lpy.cleanPlotter()
 
 
 def test_native_end_hooks_can_edit_or_replace_the_displayed_scene():

@@ -32,6 +32,7 @@
 #include "../core/lsystembuilder.h"
 #include "../core/parsing/syntax_tree.h"
 #include "plot/interpretation.h"
+#include "../core/render/animation.h"
 #include "../core/render/plot.h"
 #include "plot/plot.h"
 #include "../core/tracker.h"
@@ -41,6 +42,8 @@
 #include "../core/debug_tool.h"
 
 #include <boost/bind/bind.hpp>
+#include <tuple>
+#include <utility>
 #include <QtGlobal>
 #if QT_VERSION >= 0x050000
     #include <QtConcurrent/QtConcurrentRun>
@@ -240,7 +243,6 @@ Lsystem::__importPyFunctions(){
 
 void Lsystem::read(const std::string& filename, const boost::python::dict& parameters)
 {
-    clear();
     std::string source;
     try {
         source = core::syntax::readSourceFile(filename);
@@ -250,8 +252,119 @@ void Lsystem::read(const std::string& filename, const boost::python::dict& param
         LsysError("'" + filename + "': " + message);
         return;
     }
-    setFilename(filename);
-    set(source, nullptr, parameters);
+    ACQUIRE_RESSOURCE
+    load(source, filename, nullptr, parameters);
+}
+
+void Lsystem::set(const std::string& source, std::string* pycode, const boost::python::dict& parameters)
+{
+    ACQUIRE_RESSOURCE
+    load(source, getFilename(), pycode, parameters);
+}
+
+void Lsystem::load(const std::string& source, const std::string& filename, std::string* pycode,
+                   const boost::python::dict& parameters)
+{
+    // Keep the context and its dictionaries at their existing addresses. Existing
+    // rule functions refer to their globals dictionary directly.
+    LsysContext& context = __context;
+    const auto locals = context.__locals.copy();
+    handle<> globals(PyDict_Copy(context.globals()));
+    const auto production = context.get_nproduction();
+    std::vector<std::pair<core::ModuleClassPtr, core::ParameterNameDict>> parameterNames;
+    for (const auto& type : core::ModuleClassTable::get().getClasses(true))
+        parameterNames.emplace_back(type, type->declaredParameterNames());
+
+    std::vector<std::pair<core::LsysOption*, std::size_t>> selections;
+    for (auto* option : context.options)
+        selections.emplace_back(option, option->getCurrentValueId());
+    auto settings = std::tie(context.return_if_no_matching, context.optimizationLevel,
+        context.__frameDisplay, context.__selection_always_required, context.__selection_requested,
+        context.__selection_message, context.__warn_with_sharp_module, context.__animation_step,
+        context.__animation_enabled, context.__nbargs_of_starteach, context.__nbargs_of_start,
+        context.__nbargs_of_endeach, context.__nbargs_of_end, context.__paramproductions,
+        context.__multicore, context.turtle_in_interpretation, __currentGroup, lastComputedScene_);
+    auto previousSettings = std::apply([](const auto&... values) { return std::make_tuple(values...); }, settings);
+    const auto direction = context.getDirection();
+    const auto group = context.getGroup();
+    const auto iteration = context.getIterationNb();
+    const auto earlyReturn = context.isEarlyReturnEnabled();
+    const auto bracketMapping = context.brackectMappingOptimLevel();
+    const auto decomposeAxiom = context.axiomDecompositionEnabled();
+
+    auto& turtle = context.turtle;
+    auto& pyturtle = context.pyturtle();
+    if (!PyObject_HasAttrString(pyturtle.ptr(), "_params")) pyturtle.attr("clear_parameters")();
+    dict turtleAttributes = extract<dict>(pyturtle.attr("__dict__"))();
+    const auto savedTurtleAttributes = turtleAttributes.copy();
+    const auto materials = turtle.getColorList();
+    const auto surfaces = turtle.getSurfaceList();
+    const auto defaultStep = turtle.getDefaultStep();
+    const auto angleIncrement = turtle.getAngleIncrement();
+    const auto widthIncrement = turtle.getWidthIncrement();
+    const auto colorIncrement = turtle.getColorIncrement();
+
+    core::Lsystem previousDerivation;
+    const auto revision = ruleRevision_;
+    LsysContext::Declarations declarations;
+    const auto restore = [&] {
+        swapDerivation(previousDerivation);
+        context.swapDeclarations(declarations);
+        for (auto& [type, names] : parameterNames) type->swapParameterNames(names);
+
+        context.__locals.clear();
+        context.__locals.update(locals);
+        PyDict_Clear(context.globals());
+        if (PyDict_Update(context.globals(), globals.get()) < 0) throw_error_already_set();
+
+        for (const auto& [option, selection] : selections) {
+            if (option->getCurrentValueId() != selection) option->setCurrentValueId(selection);
+            if (context.isCurrent()) option->activateSelection();
+        }
+        settings = std::move(previousSettings);
+        context.setDirection(direction);
+        context.useGroup(group);
+        context.setIterationNb(iteration);
+        context.enableEarlyReturn(earlyReturn);
+        context.setBracketMappingOptimLevel(bracketMapping);
+        context.setAxiomDecomposition(decomposeAxiom);
+        context.set_nproduction(production);
+
+        turtleAttributes.clear();
+        turtleAttributes.update(savedTurtleAttributes);
+        turtle.setColorList(materials);
+        turtle.clearSurfaceList();
+        for (const auto& [name, surface] : surfaces) turtle.setSurface(name, surface);
+        turtle.setDefaultStep(defaultStep);
+        turtle.setAngleIncrement(angleIncrement);
+        turtle.setWidthIncrement(widthIncrement);
+        turtle.setColorIncrement(colorIncrement);
+    };
+
+    swapDerivation(previousDerivation);
+    ruleRevision_ = revision;
+    context.swapDeclarations(declarations);
+    try {
+        __clear();
+        if (!filename.empty()) setFilename(filename);
+        std::string generated;
+        if (loadSource(source, pycode ? &generated : nullptr, parameters)) {
+            if (pycode) pycode->swap(generated);
+            lastComputedScene_.clear();
+            return;
+        }
+    } catch (...) {
+        // Boost.Python leaves the exception in the interpreter while C++ unwinds.
+        PyObject *type, *value, *traceback;
+        PyErr_Fetch(&type, &value, &traceback);
+        handle<> savedType(allow_null(type));
+        handle<> savedValue(allow_null(value));
+        handle<> savedTraceback(allow_null(traceback));
+        restore();
+        PyErr_Restore(savedType.release(), savedValue.release(), savedTraceback.release());
+        throw;
+    }
+    restore();
 }
 
 void Lsystem::setFilename(const std::string& filename)
@@ -387,7 +500,12 @@ void assemble(PythonDerivation::RewriteResult& result, const PythonDerivation::R
 
 core::AxialTree Lsystem::partial_derivation(core::AxialTree& source, size_t begin, size_t length)
 {
-    return partialRewrite(__context, source, begin, length);
+    return std::as_const(*this).partial_derivation(source, begin, length);
+}
+
+core::AxialTree Lsystem::partial_derivation(const core::AxialTree& source, std::size_t offset, std::size_t length) const
+{
+    return partialRewrite(__context, source, offset, length);
 }
 
 Lsystem::RewriteResult Lsystem::parallelProduction(core::AxialTree& source, const RulePtrMap& rules,
@@ -470,25 +588,21 @@ Lsystem::derive(  const core::AxialTree& wstring,
                   size_t starting_iter ,
                   size_t nb_iter ,
                   bool previouslyinterpreted ){
-  ACQUIRE_RESSOURCE
-  enableEarlyReturn(false);
-  if ( (rules_.empty() || wstring.empty()) && __context.return_if_no_matching )return wstring;
-  ContextMaintainer c(&__context);
-  core::AxialTree res = __derive(starting_iter,nb_iter,wstring,previouslyinterpreted);
-  enableEarlyReturn(false);
-  return res;
-  RELEASE_RESSOURCE
+    ACQUIRE_RESSOURCE
+    return deriveWithPythonHooks(wstring, starting_iter, nb_iter, previouslyinterpreted,
+                                 DerivationRun::StandaloneSkipEmpty);
 }
 
+core::AxialTree Lsystem::__derive(std::size_t start, std::size_t count, const core::AxialTree& source,
+                                 bool previouslyInterpreted)
+{
+    // Animation and recording inspect the stop request after each step.
+    return deriveWithPythonHooks(source, start, count, previouslyInterpreted, DerivationRun::Continuation);
+}
 
-
-
-core::AxialTree
-Lsystem::__derive( size_t starting_iter ,
-                    size_t nb_iter ,
-                    const core::AxialTree& wstring,
-                    bool previouslyinterpreted){
-  __context.frameDisplay(true);
+core::AxialTree Lsystem::deriveWithPythonHooks(const core::AxialTree& wstring, std::size_t starting_iter,
+                                             std::size_t nb_iter, bool previouslyinterpreted, DerivationRun run)
+{
     const auto before = [&](core::AxialTree& source, size_t index) {
         if (__context.isSelectionAlwaysRequired() || __context.isSelectionRequested()) {
             std::vector<uint_t> selected;
@@ -503,7 +617,7 @@ Lsystem::__derive( size_t starting_iter ,
                 if (position < size) source.insertAt(position + added++, ParamModule("X"));
             }
         }
-        __lastcomputedscene = ScenePtr();
+        lastComputedScene_.clear();
         __context.frameDisplay(index == nb_iter - 1);
     };
     const auto getState = [&] {
@@ -522,33 +636,40 @@ Lsystem::__derive( size_t starting_iter ,
         case core::DerivationHook::Start: __apply_pre_process(source, false); break;
         case core::DerivationHook::StartEach: __apply_pre_process(source, true); break;
         case core::DerivationHook::EndEach:
-            if (__context.hasEndEachFunction()) __lastcomputedscene = __apply_post_process(source);
+            if (__context.hasEndEachFunction()) lastComputedScene_.set(__apply_post_process(source));
             break;
         case core::DerivationHook::End:
-            if (__context.hasEndFunction()) __lastcomputedscene = __apply_post_process(source, false);
+            if (__context.hasEndFunction()) lastComputedScene_.set(__apply_post_process(source, false));
             break;
         default: break;
         }
     };
-    return deriveWithCallbacks(*this, __context, wstring, starting_iter, nb_iter, previouslyinterpreted,
-                               dispatch, before, after, getState);
+    return runDerivation(__context, wstring, starting_iter, nb_iter, previouslyinterpreted, run,
+                         [&] { __context.frameDisplay(true); }, dispatch, before, after, getState);
 }
 
-core::AxialTree
-Lsystem::decompose( const core::AxialTree& workstring  )
+core::AxialTree Lsystem::decompose(const core::AxialTree& source)
 {
-  ACQUIRE_RESSOURCE
-  enableEarlyReturn(false);
-  ContextMaintainer c(&__context);
-  core::AxialTree res = __decompose(workstring);
-  enableEarlyReturn(false);
-  return res;
-  RELEASE_RESSOURCE
-
+    return std::as_const(*this).decompose(source);
 }
 
-core::AxialTree
-Lsystem::__decompose( const core::AxialTree& wstring){
+core::AxialTree Lsystem::decompose(const core::AxialTree& source) const
+{
+    ACQUIRE_RESSOURCE
+    __context.enableEarlyReturn(false);
+    ContextMaintainer scope(&__context);
+    auto result = __decompose(source);
+    __context.enableEarlyReturn(false);
+    return result;
+}
+
+core::AxialTree Lsystem::__decompose(const core::AxialTree& source)
+{
+    return std::as_const(*this).__decompose(source);
+}
+
+core::AxialTree Lsystem::__decompose(const core::AxialTree& wstring) const
+{
     const auto group = __context.getGroup();
     if (!wstring.empty() && !empty() && group > nbGroups()) LsysWarning("Group not valid.");
     return decomposeString(wstring, group);
@@ -653,6 +774,36 @@ void Lsystem::stepInterpretation(core::AxialTree& wstring)
 }
 
 
+core::AxialTree Lsystem::applyInterpretationRules(const core::AxialTree& source) const
+{
+    ACQUIRE_RESSOURCE
+    ContextMaintainer scope(&__context);
+    const auto rules = selectInterpretationRules(__context.getGroup());
+    if (source.empty() || rules.empty()) return source;
+    if (!__context.turtle_in_interpretation)
+        return rewriteRecursively(source, rules, interpretationMaxDepth());
+
+    // Python rule bodies may receive a turtle. Give them a fresh one without
+    // running any of the commands in the source or produced by the rules.
+    const object turtle = boost::python::import("openalea.plantgl.algo").attr("PglTurtle")();
+    return rewriteRecursively(source, rules, interpretationMaxDepth(),
+                              [&](ArgList& args) { args.push_front(turtle); });
+}
+
+void Lsystem::applyTurtleQueries(core::AxialTree& commands) const
+{
+    ACQUIRE_RESSOURCE
+    ContextMaintainer scope(&__context);
+    lpy::python::turtle_interpretation(commands, __context.turtle);
+}
+
+ScenePtr Lsystem::renderScene(const core::AxialTree& commands) const
+{
+    ACQUIRE_RESSOURCE
+    ContextMaintainer scope(&__context);
+    return core::render::sceneFromCommands(commands, __context.turtle, pythonTurtleAdapter, LsysError);
+}
+
 core::AxialTree
 Lsystem::interpret(core::AxialTree& wstring){
   ACQUIRE_RESSOURCE
@@ -684,78 +835,27 @@ core::AxialTree Lsystem::__interpretWithTurtle(core::AxialTree& source, PGL::Tur
 void
 Lsystem::__plot( core::AxialTree& workstring, bool checkLastComputedScene){
     core::render::plotScene([&] {
-        if (checkLastComputedScene && !is_null_ptr(__lastcomputedscene)) return __lastcomputedscene;
-        return __sceneInterpretation(workstring);
+        return lastComputedScene_.reuseOrCompute(checkLastComputedScene, [&] { return __sceneInterpretation(workstring); });
     }, [&](core::DerivationHook) { __context.postDraw(); });
 }
 
-// #include <plantgl/gui/viewer/pglapplication.h>
-
-core::AxialTree
-Lsystem::animate(const core::AxialTree& workstring,double dt,size_t beg,size_t nb_iter){
+core::AxialTree Lsystem::animate(const core::AxialTree& source, double dt, std::size_t start,
+                                std::size_t iterations)
+{
     ACQUIRE_RESSOURCE
-    ContextMaintainer c(&__context);
-    enableEarlyReturn(false);
-    core::AxialTree tree = workstring;
-    __context.set_animation_timestep(dt);
-	__context.setAnimationEnabled(true);
-    Sequencer timer(dt);
-    timer.touch();
-    __plot(tree);
-    if (nb_iter > 0 && !isEarlyReturnEnabled()){
-	  for (size_t i = beg; i < beg+nb_iter; i++){
-	    tree = __derive(i,1,tree,true);
-		if(__context.isFrameDisplayed()) {
-			timer.touch();
-			__plot(tree,true);
-		}
-        timer.setTimeStep(__context.get_animation_timestep());
-        if(isEarlyReturnEnabled()) break;
-	  }
-	}
-	__context.setAnimationEnabled(false);
-    enableEarlyReturn(false);
-    return tree;
-    RELEASE_RESSOURCE
+    return core::render::animateFrames(__context, source, dt, start, iterations,
+        [this](const core::AxialTree& tree, std::size_t step) { return __derive(step, 1, tree, true); },
+        [this](core::AxialTree& tree, bool reuseScene) { __plot(tree, reuseScene); });
 }
 
-
-std::string conv_number(size_t num, size_t fill){
-  std::stringstream ss;
-  ss.fill('0');
-  ss.width(fill);
-  ss << num;
-  return ss.str();
-}
-
-void
-Lsystem::record(const std::string& prefix,
-				const core::AxialTree& workstring,
-				size_t beg, size_t nb_iter,
-                const std::string& suffix){
+void Lsystem::record(const std::string& prefix, const core::AxialTree& source, std::size_t start,
+                     std::size_t iterations, const std::string& suffix)
+{
     ACQUIRE_RESSOURCE
-    enableEarlyReturn(false);
-    core::AxialTree tree = workstring;
-    ContextMaintainer c(&__context);
-	__context.setAnimationEnabled(true);
-    __plot(tree);
-	int fill = (int)ceil(log10((float)beg+nb_iter+1));
-	saveImage(prefix+conv_number(beg,fill)+"."+suffix,suffix);
-    if (nb_iter > 0){
-	  for (size_t i = beg+1; i <= beg+nb_iter; i++){
-		tree = __derive(i-1,1,tree,true);
-		if(__context.isFrameDisplayed()) {
-			__plot(tree,true);
-		}
-		saveImage(prefix+conv_number(i,fill)+"."+suffix,suffix);
-        if(isEarlyReturnEnabled()) break;
-	  }
-	}
-	__context.setAnimationEnabled(false);
-    enableEarlyReturn(false);
-    RELEASE_RESSOURCE
+    core::render::recordFrames(__context, prefix, source, start, iterations, suffix,
+        [this](const core::AxialTree& tree, std::size_t step) { return __derive(step, 1, tree, true); },
+        [this](core::AxialTree& tree, bool reuseScene) { __plot(tree, reuseScene); });
 }
-
 
 void Lsystem::enableEarlyReturn(bool val)
 {

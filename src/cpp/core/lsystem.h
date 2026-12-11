@@ -181,6 +181,17 @@ protected:
 
     using RuleGroupList = std::vector<RuleGroup>;
 
+    void swapDerivation(Lsystem& other) noexcept {
+        using std::swap;
+        axiom_.swap(other.axiom_);
+        swap(filename_, other.filename_);
+        swap(rules_, other.rules_);
+        swap(derivationLength_, other.derivationLength_);
+        swap(decompositionDepth_, other.decompositionDepth_);
+        swap(interpretationDepth_, other.interpretationDepth_);
+        swap(ruleRevision_, other.ruleRevision_);
+    }
+
     struct IterationControl {
         eDirection direction;
         std::size_t group;

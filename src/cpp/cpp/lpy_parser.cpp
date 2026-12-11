@@ -525,7 +525,6 @@ public:
     SourceModel finish()
     {
         if (!model.axiom) throw std::runtime_error("missing Axiom directive");
-        if (model.rules.empty()) throw std::runtime_error("expected at least one rule");
         for (auto& host : model.declarations) {
             line = host.firstLine;
             const auto hostLayout = cppLayout(host.code);

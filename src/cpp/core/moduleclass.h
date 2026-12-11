@@ -196,6 +196,9 @@ public:
         parameters_ = std::move(parameters);
     }
 
+    const ParameterNameDict& declaredParameterNames() const { return parameters_; }
+    void swapParameterNames(ParameterNameDict& names) noexcept { parameters_.swap(names); }
+
     std::vector<std::string> getParameterNames() const {
         std::vector<std::string> names;
         const auto& parameters = getParameterNameDict();
@@ -431,10 +434,12 @@ public:
         setName(aliasName, type);
     }
 
-    ModuleClassList getClasses() const {
+    ModuleClassList getClasses(bool includeInactive = false) const {
         ModuleClassList classes;
-        for (const auto& entry : ids_)
-            if (auto type = active(entry.second.lock())) classes.push_back(std::move(type));
+        for (const auto& entry : ids_) {
+            if (auto type = entry.second.lock(); type && (includeInactive || type->isActive()))
+                classes.push_back(std::move(type));
+        }
         return classes;
     }
     std::vector<std::string> getNames() const {

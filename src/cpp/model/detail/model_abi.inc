@@ -89,6 +89,7 @@ LPY_MODEL_ABI(
         void (*setGroup)(void*, std::size_t) noexcept;
         void (*setForward)(void*, bool) noexcept;
         void (*stop)(void*) noexcept;
+        void (*frameDisplay)(void*, bool) noexcept;
     };
 
     using CompiledHook = int (*)(void*, std::size_t, const HookAccess*) noexcept;

@@ -50,6 +50,11 @@ void LPY_API displayMessage(const std::string& txt);
 
 LPY_API PGL::ScenePtr scene(AxialTree&, PGL::PglTurtle&, const TurtleAdapter&, TreeInterpreter::Error);
 LPY_API PGL::ScenePtr scene(AxialTree&, const StringMatching&, PGL::PglTurtle&, const TurtleAdapter&, TreeInterpreter::Error);
+inline PGL::ScenePtr sceneFromCommands(const AxialTree& source, PGL::PglTurtle& turtle,
+                                      const TurtleAdapter& adapter, TreeInterpreter::Error error) {
+    auto working = source;
+    return scene(working, turtle, adapter, error);
+}
 LPY_API void plot(AxialTree&, PGL::PglTurtle&, const TurtleAdapter&, TreeInterpreter::Error);
 LPY_API void plot(AxialTree&, const StringMatching&, PGL::PglTurtle&, const TurtleAdapter&, TreeInterpreter::Error);
 

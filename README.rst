@@ -71,11 +71,32 @@ And then run L-Py
 CMake library targets
 ---------------------
 
-Use ``lpy-cpp`` to link a C++ application that runs ``.lcpp`` models. This
-shared library links to the shared ``lpy-core`` library. Configure with
-``-DLPY_BUILD_PYTHON=OFF`` to build these two libraries in an environment
-without Python development libraries. PlantGL, Qt Core and Boost headers
-are required.
+Use ``find_package(LPy CONFIG REQUIRED)`` and link to ``LPy::cpp`` in a C++
+application that runs ``.lcpp`` models. Configure LPy with
+``-DLPY_BUILD_PYTHON=OFF`` for a native installation. PlantGL, Qt Core and
+Boost headers are required. If they are installed outside the default CMake
+search paths, add their prefixes to ``CMAKE_PREFIX_PATH`` when configuring
+LPy and the application.
+
+.. code-block:: cmake
+
+    find_package(LPy CONFIG REQUIRED)
+    target_link_libraries(my_app PRIVATE LPy::cpp)
+
+The standalone example in ``share/examples/lcpp/embed`` compiles and runs
+a model directly from C++. It is also installed under ``share/lpy/examples``.
+
+.. code-block:: shell
+
+    cmake -S . -B build-native -DLPY_BUILD_PYTHON=OFF
+    cmake --build build-native --config Release
+    cmake --install build-native --config Release --prefix "$PWD/lpy-sdk"
+    cmake -S lpy-sdk/share/lpy/examples/lcpp/embed -B build-example -DCMAKE_PREFIX_PATH="$PWD/lpy-sdk"
+    cmake --build build-example --config Release
+    ctest --test-dir build-example -C Release --output-on-failure
+
+Loading a ``.lcpp`` model requires a C++17 compiler at runtime. Use
+``CXX`` to select the compiler if needed.
 
 The default build also provides ``lpy-python`` and the Python extension
 ``__lpy_kernel__``. The CMake target ``lpy`` links the enabled backends.

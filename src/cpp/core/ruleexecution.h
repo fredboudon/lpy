@@ -54,6 +54,32 @@ protected:
     void setDebugger(std::shared_ptr<Debugger> debugger) { debugger_ = std::move(debugger); }
     std::shared_ptr<Debugger> getDebugger() const { return debugger_; }
 
+    enum class DerivationRun {
+        Standalone,
+        StandaloneSkipEmpty,
+        Continuation
+    };
+
+    template<class Context, class Setup, class Dispatch, class Before, class After, class State>
+    String runDerivation(Context& context, const String& source, std::size_t start, std::size_t count,
+                         bool previouslyInterpreted, DerivationRun run, Setup setup, Dispatch dispatch,
+                         Before before, After after, State getState) {
+        const bool resetStop = run != DerivationRun::Continuation;
+        if (resetStop) context.enableEarlyReturn(false);
+        if (run == DerivationRun::StandaloneSkipEmpty && (empty() || source.empty()) && context.return_if_no_matching)
+            return source;
+
+        ContextMaintainer<Context> scope(&context);
+        struct StopReset {
+            Context& context;
+            bool enabled;
+            ~StopReset() { if (enabled) context.enableEarlyReturn(false); }
+        } stopReset{context, resetStop};
+        setup();
+        return deriveWithCallbacks(*this, context, source, start, count, previouslyInterpreted,
+                                   dispatch, before, after, getState);
+    }
+
     virtual void prepareProductionQueries(String&) {}
     virtual bool parallelProductionEnabled() const { return false; }
     virtual RewriteResult parallelProduction(String&, const RuleMap&, eDirection) {
@@ -88,19 +114,32 @@ protected:
     }
 
     static RewriteResult recursiveStep(const String& source, const RuleMap& rules, std::size_t depth) {
+        return recursiveStep(source, rules, depth, [](Arguments&) {});
+    }
+
+    template<class PrepareArguments>
+    static RewriteResult recursiveStep(const String& source, const RuleMap& rules, std::size_t depth,
+                                       PrepareArguments prepare) {
         RewriteResult result;
         struct CollectModules {
+            PrepareArguments& prepare;
             void interpret(const core::ParamModule&) const {}
-            void parameters(Arguments&) const {}
+            void parameters(Arguments& arguments) const { prepare(arguments); }
             void incId(std::size_t) const {}
             bool earlyReturn() const { return false; }
-        } collect;
+        } collect{prepare};
         result.matched = traverseRecursively(source, rules, depth, collect, &result.output, false);
         return result;
     }
 
     String rewriteRecursively(const String& source, const RuleMap& rules, std::size_t depth) const {
         return rules.empty() ? source : recursiveStep(source, rules, depth).output;
+    }
+
+    template<class PrepareArguments>
+    String rewriteRecursively(const String& source, const RuleMap& rules, std::size_t depth,
+                              PrepareArguments prepare) const {
+        return rules.empty() ? source : recursiveStep(source, rules, depth, prepare).output;
     }
 
     template<class Dispatch>

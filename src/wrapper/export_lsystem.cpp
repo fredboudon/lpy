@@ -153,7 +153,8 @@ void export_Lsystem(){
 	.def("clear", &Lsystem::clear)
 	.def("empty", &Lsystem::empty)
 	.def("code", &Lsystem::code)
-	.def("read", &Lsystem::read,"Read the content of a file and execute it",(boost::python::arg("filename"),boost::python::arg("parameters")=boost::python::dict()))
+    .def("read", static_cast<void (Lsystem::*)(const std::string&, const bp::dict&)>(&Lsystem::read),
+         "Read the content of a file and execute it", (bp::arg("filename"), bp::arg("parameters") = bp::dict()))
 	.def("setCode", &lsys_setCode,"Set Lsystem code. If debug parameter is set to True, the translated Python code is returned.",(boost::python::arg("code"),boost::python::arg("parameters")=boost::python::dict(),boost::python::arg("debug")=false))
 	.def("derive", (core::AxialTree(Lsystem::*)())&Lsystem::derive)
 	.def("derive", (core::AxialTree(Lsystem::*)(size_t))&Lsystem::derive)
@@ -183,16 +184,6 @@ void export_Lsystem(){
 	.def("decompositionRule", py_decompositionRule, return_internal_reference<>(), (bp::arg("ruleid")=0,bp::arg("group")=0))
 	.def("interpretationRule", py_interpretationRule, return_internal_reference<>(), (bp::arg("ruleid")=0,bp::arg("group")=0))
 
-	.def("animate", (core::AxialTree(Lsystem::*)())&Lsystem::animate)
-	.def("animate", (core::AxialTree(Lsystem::*)(double))&Lsystem::animate)
-	.def("animate", (core::AxialTree(Lsystem::*)(double,size_t))&Lsystem::animate)
-	.def("animate", (core::AxialTree(Lsystem::*)(double,size_t,size_t))&Lsystem::animate)
-	.def("animate", (core::AxialTree(Lsystem::*)(const core::AxialTree&,double,size_t,size_t))&Lsystem::animate)
-	.def("record",  (void(Lsystem::*)(const std::string&,const std::string&))&Lsystem::record,(bp::arg("prefix"),bp::arg("suffix")="png"))
-	.def("record",  (void(Lsystem::*)(const std::string&,size_t, const std::string&))&Lsystem::record,(bp::arg("prefix"),bp::arg("nbiteration"),bp::arg("suffix")="png"))
-	.def("record",  (void(Lsystem::*)(const std::string&,size_t, size_t, const std::string&))&Lsystem::record,(bp::arg("prefix"),bp::arg("begin"),bp::arg("nbiteration"),bp::arg("suffix")="png"))
-	.def("record",  (void(Lsystem::*)(const std::string&,const core::AxialTree&,size_t,size_t,const std::string&))&Lsystem::record,(bp::arg("prefix"),bp::arg("workstring"),bp::arg("begin"),bp::arg("nbiteration"),bp::arg("suffix")="png"))
-
 	.def("addRule",      (void(Lsystem::*)(const std::string&, int, size_t, const core::ConsiderFilterPtr))&Lsystem::addRule, "Add a rule",
 						 (bp::arg("code"),bp::arg("ruletype")=Lsystem::eProduction,bp::arg("group")=0,bp::arg("filter")=core::ConsiderFilterPtr()))
 	.def("addRule",      (void(Lsystem::*)(const std::string&, int, size_t))&Lsystem::addRule, "Add a rule", 
@@ -220,7 +211,6 @@ void export_Lsystem(){
     // .def("isEarlyReturnEnabled", &Lsystem::isEarlyReturnEnabled, "Tell if an early return is required (for threaded application).")
 	.add_property("early_return",&Lsystem::isEarlyReturnEnabled,&Lsystem::enableEarlyReturn)
 	.def("getLastIterationNb",&Lsystem::getLastIterationNb)
-	.def("getLastComputedScene",&Lsystem::getLastComputedScene)
     .def("isRunning",   &Lsystem::isRunning, "Tell whether self is performing an action")
     .def("forceRelease",&Lsystem::forceRelease, "Force release of running state in case of violent ending. Not recommended. Use with care.")
     .def("setDebugger",&py_set_debugger)

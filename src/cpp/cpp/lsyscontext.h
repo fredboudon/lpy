@@ -23,6 +23,12 @@ public:
 
     using core::LsysContext::setIterationNb;
     void enableAxiomDecomposition(bool enabled) { setAxiomDecomposition(enabled); }
+    void frameDisplay(bool enabled) { frameDisplayed_ = enabled; }
+    bool isFrameDisplayed() const { return frameDisplayed_; }
+    void setAnimationEnabled(bool enabled) { animationEnabled_ = enabled; }
+    bool isAnimationEnabled() const { return animationEnabled_; }
+    double get_animation_timestep() const { return animationTimestep_; }
+    void set_animation_timestep(double step) { animationTimestep_ = step; }
 
     core::ModuleClassPtr declare(const std::string& name, const std::vector<std::string>& parameters = {}) {
         return declareModule(name, parameters);
@@ -56,16 +62,29 @@ private:
     friend class Lsystem;
     using Hook = std::function<PGL::ScenePtr(LsysContext&, const core::AxialTree&, core::AxialTree*, const SceneProvider&)>;
     std::array<Hook, 7> hooks_;
+    bool frameDisplayed_ = true;
+    bool animationEnabled_ = false;
+    double animationTimestep_ = 0.05;
 
     using LoadedAliases = std::vector<std::pair<std::string, core::ModuleClassPtr>>;
     using LoadedAttributes = std::vector<std::pair<core::ModuleClassPtr, std::shared_ptr<core::ModuleClassAttributes>>>;
 
     void replaceLoadedDeclarations(const core::ModuleClassList& modules, const LoadedAliases& aliases,
                                    LoadedAttributes attributes) {
-        clear();
-        declareModules(modules);
-        for (auto& [type, metadata] : attributes) setModuleAttributes(type, std::move(metadata));
-        for (const auto& [name, type] : aliases) declareAlias(name, type);
+        LsysContext loaded;
+        loaded.declareModules(modules);
+        for (auto& [type, metadata] : attributes) loaded.setModuleAttributes(type, std::move(metadata));
+        for (const auto& [name, type] : aliases) loaded.declareAlias(name, type);
+        Declarations declarations;
+        loaded.swapDeclarations(declarations);
+        try {
+            swapDeclarations(declarations);
+        } catch (...) {
+            swapDeclarations(declarations);
+            throw;
+        }
+        resetDerivationState();
+        reset_nproduction();
     }
 
     PendingProduction* productionBuffer(bool) const override { return &production_; }

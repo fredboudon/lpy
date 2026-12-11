@@ -6,6 +6,7 @@
 #include "../core/keywordarguments.h"
 #include "../core/lsystembuilder.h"
 #include "../core/parsing/lexical.h"
+#include "../core/render/animation.h"
 #include "../core/render/plot.h"
 #include <plantgl/scenegraph/scene/shape.h>
 
@@ -289,7 +290,8 @@ const HookAccess hookAccess{
     [](void* event, bool forward) noexcept {
         static_cast<HookState*>(event)->context.setDirection(forward ? core::eForward : core::eBackward);
     },
-    [](void* event) noexcept { static_cast<HookState*>(event)->context.stop(); }
+    [](void* event) noexcept { static_cast<HookState*>(event)->context.stop(); },
+    [](void* event, bool enabled) noexcept { static_cast<HookState*>(event)->context.frameDisplay(enabled); }
 };
 
 CaptureView captureView(const MatchValue& argument, CaptureStorage& storage)
@@ -537,12 +539,19 @@ public:
     void finish(Builder&)
     {
         for (auto& [type, staged] : metadata) {
-            if (staged.parameters && type->isPredefined()) {
-                if (!staged.attributes) staged.attributes = std::make_shared<core::ModuleClassAttributes>();
-                auto& names = staged.attributes->scopedParameterNames.emplace();
-                for (std::size_t i = 0; i < staged.parameters->size(); ++i)
-                    names.emplace((*staged.parameters)[i], i);
-            } else if (staged.parameters) staged.type->setParameterNames(*staged.parameters);
+            if (staged.parameters) {
+                core::ParameterNameDict names;
+                if (type->isPredefined()) {
+                    for (std::size_t i = 0; i < staged.parameters->size(); ++i)
+                        names.emplace((*staged.parameters)[i], i);
+                    if (!staged.attributes) staged.attributes = std::make_shared<core::ModuleClassAttributes>();
+                    staged.attributes->scopedParameterNames = std::move(names);
+                } else {
+                    for (std::size_t i = 0; i < staged.parameters->size(); ++i)
+                        names[(*staged.parameters)[i]] = i;
+                    parameterNames.emplace_back(staged.type, std::move(names));
+                }
+            }
             if (staged.attributes) attributes.emplace_back(staged.type, staged.attributes);
         }
     }
@@ -565,6 +574,7 @@ public:
             };
         }
         context.replaceLoadedDeclarations(declarations, aliases, std::move(attributes));
+        for (auto& [type, names] : parameterNames) type->swapParameterNames(names);
         context.hooks_ = std::move(hooks);
     }
 
@@ -632,33 +642,62 @@ private:
     core::ModuleClassList declarations;
     LsysContext::LoadedAliases aliases;
     LsysContext::LoadedAttributes attributes;
+    std::vector<std::pair<core::ModuleClassPtr, core::ParameterNameDict>> parameterNames;
     std::unordered_map<const core::ModuleClass*, StagedMetadata> metadata;
 };
 
 core::AxialTree Lsystem::derive(const core::AxialTree& source, std::size_t iterations) {
-    core::ContextMaintainer<LsysContext> scope(&context_);
-    context_.enableEarlyReturn(false);
-    lastComputedScene_ = {};
-    PGL::ScenePtr sceneForPlot;
-    auto result = deriveWithCallbacks(*this, context_, source, 0, iterations, false,
-        [&](DerivationHook hook, core::AxialTree& tree, bool displayFrame) {
-            if (hook == DerivationHook::EndEach) sceneForPlot = {};
+    return derive(source, 0, iterations);
+}
+
+core::AxialTree Lsystem::derive(const core::AxialTree& source, std::size_t startingIteration,
+                                std::size_t iterations) {
+    return deriveWithNativeHooks(source, startingIteration, iterations, DerivationRun::Standalone);
+}
+
+core::AxialTree Lsystem::deriveWithNativeHooks(const core::AxialTree& source, std::size_t start,
+                                              std::size_t iterations, DerivationRun run) {
+    core::render::SceneCache pendingScene;
+    auto result = runDerivation(context_, source, start, iterations, false, run,
+        [this] {
+            lastComputedScene_.clear();
+            context_.frameDisplay(true);
+        },
+        [&](DerivationHook hook, core::AxialTree& tree, bool) {
+            if (hook == DerivationHook::EndEach) pendingScene.clear();
             if (!context_.hasHook(hook)) return;
             if (hook == DerivationHook::EndEach || hook == DerivationHook::End) {
                 const auto input = tree;
                 auto scene = context_.runHook(hook, tree, [&](bool currentTree) {
                     if (currentTree) return sceneInterpretation(tree);
-                    return core::render::callbackScene(displayFrame, [&] { return sceneInterpretation(input); });
+                    return core::render::callbackScene(context_.isFrameDisplayed(), [&] { return sceneInterpretation(input); });
                 });
-                if (scene) sceneForPlot = std::move(scene);
+                if (scene) pendingScene.set(std::move(scene));
             } else context_.runHook(hook, tree);
         },
-        [](core::AxialTree&, std::size_t) {},
+        [this, iterations](core::AxialTree&, std::size_t index) { context_.frameDisplay(index + 1 == iterations); },
         [](core::AxialTree&, std::size_t) { return true; },
         [this] { return IterationControl{getDirection(), getGroup()}; });
-    context_.enableEarlyReturn(false);
-    lastComputedScene_ = std::move(sceneForPlot);
+    lastComputedScene_ = std::move(pendingScene);
     return result;
+}
+
+core::AxialTree Lsystem::animate(const core::AxialTree& source, double dt, std::size_t start,
+                                std::size_t iterations) {
+    return core::render::animateFrames(context_, source, dt, start, iterations,
+        [this](const core::AxialTree& tree, std::size_t step) {
+            return deriveWithNativeHooks(tree, step, 1, DerivationRun::Continuation);
+        },
+        [this](const core::AxialTree& tree, bool reuseScene) { plot(tree, reuseScene); });
+}
+
+void Lsystem::record(const std::string& prefix, const core::AxialTree& source, std::size_t start,
+                     std::size_t iterations, const std::string& suffix) {
+    core::render::recordFrames(context_, prefix, source, start, iterations, suffix,
+        [this](const core::AxialTree& tree, std::size_t step) {
+            return deriveWithNativeHooks(tree, step, 1, DerivationRun::Continuation);
+        },
+        [this](const core::AxialTree& tree, bool reuseScene) { plot(tree, reuseScene); });
 }
 
 void Lsystem::read(const std::string& filename)
@@ -700,10 +739,11 @@ void Lsystem::loadDocument(const core::syntax::SourceDocument& document, const s
     SourceBuilder::Builder(loaded).build(document.tree, backend);
     loaded.ruleRevision_ = ruleRevision_ + 1;
     auto factory = backend.moduleFactory();
-    Base::operator=(loaded);
     backend.publish();
+    swapDerivation(loaded);
+    clearDebugger();
     moduleFactory_ = std::move(factory);
-    lastComputedScene_ = {};
+    lastComputedScene_.clear();
 }
 
 } // namespace lpy::cpp

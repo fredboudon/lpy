@@ -13,6 +13,8 @@ template<class System>
 struct SystemBindings : boost::python::def_visitor<SystemBindings<System>> {
     template<class Class>
     void visit(Class& cls) const {
+        using Tree = typename System::String;
+        using boost::python::arg;
         cls.add_property("filename", &System::getFilename, &System::setFilename)
             .add_property("derivationLength", &System::derivationLength, &System::setDerivationLength)
             .add_property("decompositionMaxDepth", &System::decompositionMaxDepth, &System::setDecompositionMaxDepth)
@@ -26,7 +28,29 @@ struct SystemBindings : boost::python::def_visitor<SystemBindings<System>> {
             .def("nbTotalRules", &System::nbTotalRules)
             .def("nbProductionRules", &System::nbProductionRules, boost::python::arg("group") = 0)
             .def("nbDecompositionRules", &System::nbDecompositionRules, boost::python::arg("group") = 0)
-            .def("nbInterpretationRules", &System::nbInterpretationRules, boost::python::arg("group") = 0);
+            .def("nbInterpretationRules", &System::nbInterpretationRules, boost::python::arg("group") = 0)
+            .def("applyInterpretationRules", &System::applyInterpretationRules, boost::python::arg("source"),
+                 "Apply interpretation rules to an AxialTree without executing turtle commands or interpretation hooks.")
+            .def("applyTurtleQueries", &System::applyTurtleQueries, boost::python::arg("commands"),
+                 "Execute turtle commands and write query results to the supplied AxialTree.")
+            .def("renderScene", &System::renderScene, boost::python::arg("commands"),
+                 "Render an AxialTree of turtle commands as a PlantGL scene without modifying the input.")
+            .def("getLastComputedScene", &System::getLastComputedScene,
+                 "Return the scene retained from derivation hooks, or None.")
+            .def("animate", static_cast<Tree (System::*)()>(&System::animate))
+            .def("animate", static_cast<Tree (System::*)(double)>(&System::animate))
+            .def("animate", static_cast<Tree (System::*)(double, std::size_t)>(&System::animate))
+            .def("animate", static_cast<Tree (System::*)(double, std::size_t, std::size_t)>(&System::animate))
+            .def("animate", static_cast<Tree (System::*)(const Tree&, double, std::size_t, std::size_t)>(&System::animate))
+            .def("record", static_cast<void (System::*)(const std::string&, const std::string&)>(&System::record),
+                 (arg("prefix"), arg("suffix") = "png"))
+            .def("record", static_cast<void (System::*)(const std::string&, std::size_t, const std::string&)>(&System::record),
+                 (arg("prefix"), arg("nbiteration"), arg("suffix") = "png"))
+            .def("record", static_cast<void (System::*)(const std::string&, std::size_t, std::size_t, const std::string&)>(&System::record),
+                 (arg("prefix"), arg("begin"), arg("nbiteration"), arg("suffix") = "png"))
+            .def("record", static_cast<void (System::*)(const std::string&, const Tree&, std::size_t, std::size_t,
+                                                       const std::string&)>(&System::record),
+                 (arg("prefix"), arg("workstring"), arg("begin"), arg("nbiteration"), arg("suffix") = "png"));
     }
 
 private:

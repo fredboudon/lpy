@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #include "cpp/lsystem.h"
+#include "core/render/plot.h"
 #include "core/render/text.h"
 
 #include <cassert>
@@ -249,6 +250,36 @@ void derive_with_polymorphic_core()
     assert(result == AxialTree{numbered("CoreC", 2)});
     assert((context.calls == std::vector<Event>{Event::Start, Event::StartEach, Event::EndEach, Event::End}));
 }
+
+void record_native_frames()
+{
+    Lsystem system;
+    system.setCode(R"lcpp(void EndEach(DerivationEvent& event) {
+    if (event.iteration == 2) {
+        event.frameDisplay(false);
+        event.stop();
+    }
+}
+Axiom: X F
+derivation length: 3
+production:
+X --> X F
+)lcpp");
+
+    static std::size_t displayed = 0;
+    static std::vector<std::pair<std::string, std::size_t>> saved;
+    lpy::core::render::registerPglPlotFunction(+[](const PGL(ScenePtr)& scene) { displayed = scene->size(); });
+    lpy::core::render::registerSaveImageFunction(+[](const std::string& path, const std::string&) {
+        saved.emplace_back(path, displayed);
+    });
+    system.record("frame-");
+    lpy::core::render::cleanSaveImageFunction();
+    lpy::core::render::cleanPglPlotFunction();
+
+    assert((saved == std::vector<std::pair<std::string, std::size_t>>{
+        {"frame-0.png", 1}, {"frame-1.png", 2}, {"frame-2.png", 2}}));
+    assert(!system.context().isEarlyReturnEnabled() && !system.context().isAnimationEnabled());
+}
 } // namespace
 
 int main()
@@ -258,9 +289,18 @@ int main()
     static_assert(std::is_same_v<decltype(std::declval<Lsystem&>().derive()), LPY(core::AxialTree)>);
     {
         Lsystem system;
+        const Lsystem& readOnlySystem = system;
         AxialTree commands{numbered("F", 3)};
         assert(lpy::core::render::formatTree(commands) == "F(3)");
         assert(system.sceneInterpretation(commands)->size() == 1);
+        assert(!readOnlySystem.getLastComputedScene());
+        commands.append(system.makeModule("GetPos", {0.0, 0.0, 0.0}));
+        const auto query = commands.borrowModule(1);
+        const auto positionZ = [&] { return std::get<double>(query->readArguments<MatchModule::ParameterList>().at(2)); };
+        assert(system.renderScene(commands)->size() == 1);
+        assert(positionZ() == 0.0);
+        system.applyTurtleQueries(commands);
+        assert(positionZ() == 3.0);
     }
     {
         Lsystem compiled;
@@ -272,6 +312,9 @@ NativeStep(value):
 )lcpp");
         const auto result = compiled.derive(2);
         assert(result.size() == 1 && result[0].name() == "NativeStep" && value(result[0]) == 4);
+        const auto resumed = compiled.derive(result, 2, 1);
+        assert(resumed.size() == 1 && value(resumed[0]) == 5);
+        assert(compiled.context().getIterationNb() == 3);
     }
     derive_and_decompose();
     prioritize_group_and_fall_back_after_decline();
@@ -281,4 +324,5 @@ NativeStep(value):
     debug_using_stable_positions();
     detach_debugger_during_step();
     preserve_rule_subtype_on_subsystem_import();
+    record_native_frames();
 }

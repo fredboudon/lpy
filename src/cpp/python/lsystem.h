@@ -33,6 +33,7 @@
 
 #include "lsysrule.h"
 #include "../core/ruleexecution.h"
+#include "../core/render/scene_cache.h"
 #include "lsyscontext.h"
 #include <QtCore/QMutex>
 
@@ -70,8 +71,9 @@ public:
   std::string getFilename() const override;
 
   /** build from file/string */
-  void read( const std::string& filename,
-			 const boost::python::dict& parameters = boost::python::dict() );
+  void read(const std::string& filename) { read(filename, boost::python::dict()); }
+  void read(const std::string& filename, const boost::python::dict& parameters);
+  void setCode(const std::string& source) { set(source); }
 
   void set( const std::string& rules ,
 		    std::string * pycode = NULL,
@@ -98,6 +100,10 @@ public:
 
   /** Axiom setter with resource locking. */
   void setAxiom(const core::AxialTree& axiom);
+
+  core::AxialTree applyInterpretationRules(const core::AxialTree& source) const;
+  void applyTurtleQueries(core::AxialTree& commands) const;
+  PGL(ScenePtr) renderScene(const core::AxialTree& commands) const;
 
   /** Plot and interpret */
   void plot( core::AxialTree& workstring, bool checkLastComputedScene =  false);
@@ -127,13 +133,17 @@ public:
   core::AxialTree derive( const core::AxialTree& workstring,
                      size_t starting_iter ,
                      size_t nb_iter ,
-                     bool previouslyinterpreted = false  );
+                     bool previouslyinterpreted);
+  core::AxialTree derive(const core::AxialTree& source, std::size_t startingIteration, std::size_t iterations)
+  { return derive(source, startingIteration, iterations, false); }
 
+  core::AxialTree partial_derivation(const core::AxialTree& source, std::size_t offset, std::size_t length) const;
   core::AxialTree partial_derivation(core::AxialTree& workingstring,
                                  size_t beg,
                                  size_t size);
 
-  core::AxialTree decompose( const core::AxialTree& workstring  );
+  core::AxialTree decompose(const core::AxialTree& source);
+  core::AxialTree decompose(const core::AxialTree& source) const;
 
   /** Animation */
   inline core::AxialTree animate()
@@ -158,6 +168,8 @@ public:
   /** context */
   inline LsysContext * context() { return &__context; }
   inline const LsysContext * context() const { return &__context; }
+  core::LsysContext& executionContext() { return __context; }
+  const core::LsysContext& executionContext() const { return __context; }
   /** make current or disable the context of self */
   inline void makeCurrent() { return __context.makeCurrent(); }
   inline bool isCurrent() const { return __context.isCurrent(); }
@@ -172,7 +184,7 @@ public:
 
   /* last computation result */
   size_t getLastIterationNb() { return __context.getIterationNb(); }
-  PGL(ScenePtr) getLastComputedScene() { return __lastcomputedscene; }
+  PGL(ScenePtr) getLastComputedScene() { return lastComputedScene_.get(); }
 
    /** test if self is actually iterating */
    bool isRunning() const;
@@ -235,7 +247,8 @@ protected:
                       const core::AxialTree& workstring,
                       bool previouslyinterpreted = false);
 
- core::AxialTree __decompose( const core::AxialTree& workstring );
+ core::AxialTree __decompose(const core::AxialTree& source);
+ core::AxialTree __decompose(const core::AxialTree& source) const;
 
  void __recursiveStepInterpretation(core::AxialTree& workingstring,
 				                const RulePtrMap& ruleset,
@@ -251,8 +264,8 @@ protected:
  PGL(ScenePtr) __apply_post_process(core::AxialTree& workstring, bool endeach = true);
 
   size_t __currentGroup = 0;
-  LocalContext __context;
-  PGL(ScenePtr) __lastcomputedscene;
+  mutable LocalContext __context;
+  core::render::SceneCache lastComputedScene_;
 
 
   void prepareProductionQueries(core::AxialTree& source) override;
@@ -262,8 +275,13 @@ protected:
                                      const LsysRule& rule, const ArgList& captures, eDirection direction) override;
 
 private:
+    core::AxialTree deriveWithPythonHooks(const core::AxialTree& source, std::size_t start, std::size_t count,
+                                        bool previouslyInterpreted, DerivationRun run);
     void writeRuleGroups(std::ostream& out, bool code) const;
     class SourceBuilder;
+    void load(const std::string& source, const std::string& filename, std::string* pycode,
+              const boost::python::dict& parameters);
+    bool loadSource(const std::string& source, std::string* pycode, const boost::python::dict& parameters);
     LsysRule prepareRule(const std::string& source, int lineno, std::size_t id, std::size_t group,
                          char prefix, const core::syntax::RuleNode* node);
 #ifdef MULTI_THREADED_LSYSTEM

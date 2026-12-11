@@ -65,7 +65,7 @@ To have all intermediate lstrings, the following code can be used
 
     l = Lsystem("myfile.lpy")
     lstring = l.axiom
-    for i in xrange(l.derivationLength):
+    for i in range(l.derivationLength):
         lstring = l.derive(lstring, i, 1)
 
 A more compact version using iterator is 
@@ -76,6 +76,24 @@ A more compact version using iterator is
     for lstring in lsystem:
         pass
 
+Both ``Lsystem`` and ``LsystemCpp`` support ``derivations()``, which yields
+the axiom (step zero) and then each intermediate tree up to the configured
+derivation length. Use ``derivations(stop)`` to set the last step, or
+``derivations(start, stop, step)`` to choose the first step and the interval
+between trees. The stop is included when the interval reaches it exactly.
+
+To resume from an existing tree in either Python class, call
+``system.derive(tree, starting_iter, nb_iter)``. The same overload is
+available on ``lpy::cpp::Lsystem`` in C++. For example,
+``system.derive(tree, 2, 1)`` takes the tree after two steps and runs step
+three. ``Start`` runs only when starting at step zero.
+
+When embedding LPy in a C++ application, ``lpy::python::Lsystem`` and
+``lpy::cpp::Lsystem`` share the entry points ``read(filename)``,
+``setCode(source)``, ``derive``, ``decompose`` and ``partial_derivation``.
+Use ``executionContext()`` to access the common context for operations such
+as selecting a rule group or changing direction. The typed ``context()``
+accessors are also available.
 
 Note that the function ``interpret`` of the Lsystem makes it possible to apply interpretation rules on an Lstring and return the resulting interpretation string.
 
@@ -86,6 +104,32 @@ Note that the function ``interpret`` of the Lsystem makes it possible to apply i
         ilstring = lsystem.interpret(lstring)
 
 
+
+Explicit interpretation steps
+-----------------------------
+
+The same methods are available on both backends in Python and C++.
+
+* ``applyInterpretationRules(tree)`` returns the rewritten chain for the
+  selected group and interpretation depth. It skips interpretation hooks and
+  does not execute turtle commands in the chain. Python rule bodies that take
+  a turtle receive a fresh turtle.
+* ``applyTurtleQueries(commands)`` executes the turtle commands in order and
+  writes query results such as ``GetPos`` into the supplied tree.
+* ``renderScene(commands)`` builds a PlantGL scene from an already interpreted
+  chain of commands. It executes commands on a copy, so query results do not
+  change the supplied tree.
+
+.. code-block:: python
+
+    commands = system.applyInterpretationRules(system.derive())
+    system.applyTurtleQueries(commands)  # Keep query results for later use.
+    scene = system.renderScene(commands)
+
+The query pass is optional when you only need the scene. The explicit command
+passes skip interpretation rules and hooks. Models that use a live turtle
+while evaluating interpretation rules can continue using
+``sceneInterpretation(tree)`` for the integrated traversal.
 
 Graphical output
 ----------------
@@ -146,7 +190,12 @@ In such case, the viewer used to plot the 3D scene can be parameterized (By defa
                 """ Wait for selection of elements with the following text """
                 pass
 
-From the Lsystem point of view, it is possible to use the function ``animate`` or ``record`` to plot at each step the 3D interpretation of the Lsystem using the defined plotter.
+Both backends provide ``animate()`` and ``record()`` in Python and C++.
+They display the initial tree and step through the derivation with the
+registered plotter. ``animate(dt)`` paces the display and returns the last
+tree. ``record(prefix)`` writes a numbered image for the initial tree and
+each step. When a step skips refresh, the saved image shows the previous
+view. A stop request during a step takes effect after processing its image.
 
 Running a C++ model from Python
 -------------------------------
@@ -234,6 +283,8 @@ The event provides the current iteration number and the number of modules in
 the current chain as ``size``. It can select a rule group, change the direction
 with ``forward()`` or ``backward()``, or request an early stop with ``stop()``.
 Group and direction changes made in ``StartEach`` apply to that step.
+Call ``event.frameDisplay(false)`` in a derivation hook to skip the current
+step's refresh during animation or recording.
 ``PostDraw`` runs after a successful call to the plotter. A callback exception
 reports the callback name and the model filename.
 
@@ -273,6 +324,10 @@ edited chain.
 Pass ``checkLastComputedScene=True`` to ``system.plot(tree)`` to display the
 scene produced by the most recent derivation, as with the Python backend.
 An empty replacement scene is displayed as an empty scene.
+Both backends expose ``getLastComputedScene()`` in Python and C++. It returns
+the retained hook scene, including an empty scene supplied explicitly, or
+``None`` in Python and a null scene pointer in C++ when no scene is cached.
+Rendering and plotting with a fresh scene leave this cache intact.
 
 Graphical Parameters Manipulation
 =====================================

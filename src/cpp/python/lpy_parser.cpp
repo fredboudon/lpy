@@ -52,16 +52,6 @@ namespace syntax = LPY(core::syntax);
 
 /*---------------------------------------------------------------------------*/
 
-#ifdef MULTI_THREADED_LSYSTEM
-#define ACQUIRE_RESSOURCE  LsysAcquirer ressource(this); 
-#define RELEASE_RESSOURCE  
-#else
-#define ACQUIRE_RESSOURCE  
-#define RELEASE_RESSOURCE
-#endif
-
-/*---------------------------------------------------------------------------*/
-
 const std::string LpyParsing::InitialisationBeginTag("###### INITIALISATION ######");
 const std::string LpyParsing::VersionTag("# -*- lpy version: %f -*-");
 
@@ -747,14 +737,10 @@ private:
     };
 };
 
-void 
-Lsystem::set( const std::string&   _rules , std::string * pycode, 
-			  const boost::python::dict& parameters){
-  ACQUIRE_RESSOURCE
-  std::string filename = getFilename();
-  __clear();
-  if(!filename.empty())setFilename(filename);
-  filename = getShortFilename();
+bool Lsystem::loadSource(const std::string& _rules, std::string* pycode,
+                         const boost::python::dict& parameters)
+{
+  const auto filename = getShortFilename();
 //  printf("A\n");
   int lineno = 1;
   std::string _nrules;
@@ -825,6 +811,7 @@ Lsystem::set( const std::string&   _rules , std::string * pycode,
       std::ostringstream error;
       error << "Not supported lpy format : " << lpyversion << ". Supported = " << LpyParsing::LPY_FORMAT_VERSION << '.';
       LsysError(error.str(), filename, 0);
+      return false;
   }
 
   // Initialisation configures the context before syntax such as variadic module arguments is read.
@@ -838,13 +825,12 @@ Lsystem::set( const std::string&   _rules , std::string * pycode,
   } catch (const syntax::ParseError& error) {
       if (error.invalidValue) LsysError(error.what(), filename, error.line);
       else LsysSyntaxError(error.what(), filename, error.line);
-      return;
+      return false;
   }
 
   SourceBuilder backend(*this, document.source, document.layout, filename, pycode);
   SourceBuilder::Builder(*this).build(document.tree, backend);
-
-  RELEASE_RESSOURCE
+  return true;
 }
 
 /*---------------------------------------------------------------------------*/
