@@ -9,6 +9,16 @@
 
 namespace lpy::python::wrapper {
 
+inline std::string filesystem_path(const boost::python::object& filename)
+{
+    const boost::python::object path(boost::python::handle<>(PyOS_FSPath(filename.ptr())));
+    if (PyBytes_Check(path.ptr())) return boost::python::extract<std::string>(path)();
+    Py_ssize_t size = 0;
+    const auto* utf8 = PyUnicode_AsUTF8AndSize(path.ptr(), &size);
+    if (!utf8) boost::python::throw_error_already_set();
+    return std::string(utf8, size);
+}
+
 template<class System, class AlternateSystem>
 struct SystemBindings : boost::python::def_visitor<SystemBindings<System, AlternateSystem>> {
     template<class Class>

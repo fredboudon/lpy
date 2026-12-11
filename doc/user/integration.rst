@@ -28,6 +28,29 @@ Both backends accept a model containing just an axiom, for example
 ``Axiom: F``. If loading via ``read`` or ``setCode`` fails, the previously
 loaded model remains available.
 
+Use ``load_model(path)`` to select the backend from a file.
+
+.. code-block:: python
+
+    from openalea.lpy import load_model
+
+    system = load_model("myfile.lpy")
+
+A file can declare its language on a line of its own before any model code
+and after the optional LPy version tag.
+
+.. code-block:: text
+
+    %language: cpp
+    Axiom: F(2)
+
+The supported identifiers are ``python`` and ``cpp``. An explicit
+declaration takes precedence over the extension. Without a declaration,
+``.lpy`` selects Python and ``.lcpp`` selects C++. ``load_model()`` returns
+an instance of the selected class. The explicit ``Lsystem`` and
+``LsystemCpp`` classes keep their backend and report a language conflict
+before changing the current model.
+
 To configure the creation of an Lsystems by setting predefined variables, it is possible to pass as an argument a dictionnary of variables.
 
 .. code-block:: python
@@ -229,6 +252,25 @@ the evaluation and rule-body compilation needed by its host language.
 its filters through the core's owning ``ConsiderFilterPtr``.
 Both backends implement their ``Lsystem::SourceBuilder`` in
 ``source_builder.cpp`` and generate host code in ``codegen/source_generator.cpp``.
+
+Use ``lpy::core::ModelLoaderRegistry`` when the source selects its backend.
+Register the backends linked into the host. A native SDK application can
+register C++ alone.
+
+.. code-block:: cpp
+
+    #include <lpy/core/model_loader.h>
+    #include <lpy/cpp/lsystem.h>
+
+    lpy::core::ModelLoaderRegistry<> loaders;
+    loaders.registerBackend<lpy::cpp::Lsystem>();
+    auto model = loaders.load("myfile.lcpp");
+
+A new backend supplies its ``modelLanguage`` identifier and
+``loadModelSource(source, filename)``. The registry reads the file once
+and passes its source and original name to the selected backend. Bindings
+can specify their own result type and provide a wrapper when registering
+a backend to preserve the concrete host object.
 
 Choose the builder path according to when the language binds modules.
 

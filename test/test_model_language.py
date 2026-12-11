@@ -55,3 +55,44 @@ payload = """
 Axiom: F(int("%language: cpp" in payload))
 ''')
     assert system.axiom[0].args == [1]
+
+
+@pytest.mark.parametrize(
+    "suffix, header, backend, host",
+    [
+        (".lpy", "", lpy.Lsystem, "distance = 3\n"),
+        (".lcpp", "", lpy.LsystemCpp, "constexpr int distance = 3;\n"),
+        (".lcpp", "%language: python\n", lpy.Lsystem, "distance = 3\n"),
+        (".lpy", "%language: cpp\n", lpy.LsystemCpp, "constexpr int distance = 3;\n"),
+        (".model", "%language: python\n", lpy.Lsystem, "distance = 3\n"),
+    ],
+)
+def test_load_model_uses_the_header_or_the_legacy_extension(tmp_path, suffix, header, backend, host):
+    filename = tmp_path / ("modèle" + suffix)
+    filename.write_text(header + host + "Axiom: F(distance)\n")
+    system = lpy.load_model(filename)
+    assert type(system) is backend
+    assert system.filename == str(filename)
+    assert system.derive()[0].args == [3]
+
+
+@pytest.mark.parametrize(
+    "source, diagnostic",
+    [
+        ("%language: unknown\nAxiom: F\n", r"line 1: unknown model backend 'unknown'"),
+        ("Axiom: F\n", r"cannot determine the model language"),
+        ("%language: cpp\n%language: python\n", r"line 2: duplicate %language"),
+    ],
+)
+def test_load_model_reports_language_selection_errors(tmp_path, source, diagnostic):
+    filename = tmp_path / "model.source"
+    filename.write_text(source)
+    with pytest.raises((ValueError, RuntimeError), match=diagnostic):
+        lpy.load_model(filename)
+
+
+def test_load_model_preserves_source_line_numbers(tmp_path):
+    filename = tmp_path / "broken.lcpp"
+    filename.write_text("%language: cpp\nAxiom: F\nproduction:\nignore +\n")
+    with pytest.raises(RuntimeError, match=r"broken\.lcpp: line 4: Cannot find ':' after ignore"):
+        lpy.load_model(filename)

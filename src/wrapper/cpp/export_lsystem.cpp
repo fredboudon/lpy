@@ -15,15 +15,7 @@ using LPY(cpp::Lsystem);
 using LPY(cpp::LsysRule);
 using LPY(cpp::LsysContext);
 
-std::string filesystem_path(const bp::object& filename)
-{
-    const bp::object path(bp::handle<>(PyOS_FSPath(filename.ptr())));
-    if (PyBytes_Check(path.ptr())) return bp::extract<std::string>(path)();
-    Py_ssize_t size = 0;
-    const auto* utf8 = PyUnicode_AsUTF8AndSize(path.ptr(), &size);
-    if (!utf8) bp::throw_error_already_set();
-    return std::string(utf8, size);
-}
+using lpy::python::wrapper::filesystem_path;
 
 Lsystem* load_lsystem(const bp::object& filename)
 { return new Lsystem(filesystem_path(filename)); }

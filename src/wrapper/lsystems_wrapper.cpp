@@ -31,6 +31,10 @@
 #include <iostream>
 #include <boost/python.hpp>
 #include "export_lsystem.h"
+#include "export_api.h"
+#include "cpp/lsystem.h"
+#include "python/lsystem.h"
+#include "core/model_loader.h"
 #include "cpp/export_cpp.h"
 #include "python/module.h"
 #include "python/lsyscontext.h"
@@ -45,6 +49,27 @@
 using namespace boost::python;
 namespace lpy::python::wrapper {
 
+namespace {
+
+template<class System>
+object wrapModel(std::unique_ptr<System> system)
+{
+    using Wrap = typename manage_new_object::apply<System*>::type;
+    return object(handle<>(Wrap{}(system.release())));
+}
+
+object load_model(const object& filename)
+{
+    static const auto registry = [] {
+        core::ModelLoaderRegistry<object> loaders;
+        loaders.registerBackend<python::Lsystem>(wrapModel<python::Lsystem>);
+        loaders.registerBackend<cpp::Lsystem>(wrapModel<cpp::Lsystem>);
+        return loaders;
+    }();
+    return registry.load(filesystem_path(filename));
+}
+
+} // namespace
 
 void cleanLpy() 
 {
@@ -104,5 +129,7 @@ BOOST_PYTHON_MODULE(__lpy_kernel__)
     export_cpp_lsyscontext();
     export_cpp_lsysrule();
     export_cpp_lsystem();
+    def("load_model", &load_model, arg("filename"),
+        "Load an L-system using its %language header or its legacy file extension.");
 	def("cleanLpy",&cleanLpy);
 };
