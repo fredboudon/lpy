@@ -42,23 +42,11 @@ struct lpy::core::ArgumentPresentation<example::Module::ParameterList> {
 
 namespace example {
 
-struct PatternAccess;
-using PatternModule = core::PatternModule<core::AbstractParamModule<PatternVariable>, PatternAccess>;
+using PatternModule = core::PatternModule<core::AbstractParamModule<PatternVariable>>;
 using Pattern = core::PatternString<PatternModule>;
-
-struct PatternAccess {
-    static const Pattern* subpattern(const PatternVariable&) { return nullptr; }
-    static Pattern* subpattern(PatternVariable&) { return nullptr; }
-    static std::optional<std::size_t> capturedClassId(const PatternVariable&) { return std::nullopt; }
-};
 
 struct MatchingValues : core::MatchingBackendDefaults<Pattern, std::vector<Value>>,
                         core::ModuleArgumentReader<Module::ParameterList> {
-    static bool is_args(const PatternVariable& var) { return var.isArgs(); }
-    static bool is_kwargs(const PatternVariable& var) { return var.isKwds(); }
-    static bool ignores_value(const PatternVariable& var) { return !var.isNamed(); }
-    static bool has_condition(const PatternVariable&) { return false; }
-    static bool is_compatible(const PatternVariable&, const Value&) { return true; }
     static Value name_value(const core::ParamModule& module) { return module.name(); }
 };
 
@@ -218,6 +206,12 @@ int main()
         if (std::string(error.what()).find("positional packs (*args)") == std::string::npos || !captures.empty())
             throw;
     }
+    try {
+        Rule(pattern("or", {"alternative"}), [](const auto&) { return AxialTree{}; });
+        throw std::runtime_error("Expected an error for an unsupported alternative");
+    } catch (const std::logic_error& error) {
+        if (std::string(error.what()).find("subpatterns") == std::string::npos) throw;
+    }
 
     checkReadOnlyTurtle();
     auto distance = system.makeModule("F", {3});
@@ -231,11 +225,12 @@ int main()
         if (std::string(error.what()).find("Missing parameter 2") == std::string::npos) throw;
     }
 
-    system.setAxiom(AxialTree{system.makeModule("Shoot", {2, std::string("green")})});
-    system.addRule(Rule(pattern("Shoot", {"length", "label"}), [&](const auto& captures) {
+    system.setAxiom(AxialTree{system.makeModule("Shoot", {2, 0, std::string("green")})});
+    system.addRule(Rule(pattern("Shoot", {"length", "-", "label"}), [&](const auto& captures) {
         auto* context = core::LsysContextWithProduction::currentProductionContext();
         if (context != system.context()) throw std::runtime_error("Expected the system's production context");
         if (!system.isRunning()) throw std::runtime_error("Expected an active derivation");
+        if (captures.size() != 2) throw std::runtime_error("Expected only the named captures");
         context->nproduce(AxialTree{system.makeModule("Mark", {captures.at(1)})});
         return AxialTree{system.makeModule("Advance", {std::get<int>(captures.at(0)) + 1})};
     }));

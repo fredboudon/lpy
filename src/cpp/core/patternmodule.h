@@ -5,6 +5,8 @@
 #include "global.h"
 #include <algorithm>
 #include <optional>
+#include <stdexcept>
+#include <type_traits>
 
 namespace lpy::core {
 
@@ -33,9 +35,9 @@ private:
     }
 };
 
-// Access exposes the stored subpattern (const and mutable) and the optional
-// class ID used to index a module-capture rule.
-template<class Storage, class Access>
+// The default supports fixed-arity modules. An optional Access supplies stored
+// subpatterns (const and mutable) and the class ID used to index module captures.
+template<class Storage, class Access = void>
 class PatternModule : public Storage {
 public:
     using Storage::Storage;
@@ -120,10 +122,14 @@ public:
             return classes;
         }
         if (this->isGetModule()) {
-            if (this->size() > 1) {
-                if (const auto captured = Access::capturedClassId(this->getAt(1))) return {*captured};
+            if constexpr (std::is_void_v<Access>) {
+                throw std::logic_error("The matching backend does not support module captures");
+            } else {
+                if (this->size() > 1) {
+                    if (const auto captured = Access::capturedClassId(this->getAt(1))) return {*captured};
+                }
+                return {ModuleClassTable::get().getClass("*")->getId()};
             }
-            return {ModuleClassTable::get().getClass("*")->getId()};
         }
         return {this->getClassId()};
     }
@@ -135,10 +141,14 @@ private:
 
     template<class Pattern, class Visitor>
     static void visitSubpatterns(Pattern& module, Visitor visit) {
-        const auto count = module.isRepExp() ? std::min<std::size_t>(1, module.size()) : module.size();
-        for (std::size_t index = 0; index < count; ++index) {
-            if (auto* subpattern = Access::subpattern(module.getAt(index)); subpattern && visit(*subpattern))
-                return;
+        if constexpr (std::is_void_v<Access>) {
+            throw std::logic_error("The matching backend does not support subpatterns");
+        } else {
+            const auto count = module.isRepExp() ? std::min<std::size_t>(1, module.size()) : module.size();
+            for (std::size_t index = 0; index < count; ++index) {
+                if (auto* subpattern = Access::subpattern(module.getAt(index)); subpattern && visit(*subpattern))
+                    return;
+            }
         }
     }
 };

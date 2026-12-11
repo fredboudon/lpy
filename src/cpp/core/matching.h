@@ -39,6 +39,12 @@ struct MatchingBackendDefaults {
     using Arguments = Captures;
     using Value = typename Captures::value_type;
 
+    static bool is_args(const Variable& variable) { return variable.isArgs(); }
+    static bool is_kwargs(const Variable& variable) { return variable.isKwds(); }
+    static bool ignores_value(const Variable& variable) { return !variable.isNamed(); }
+    static bool has_condition(const Variable&) { return false; }
+    static bool is_compatible(const Variable&, const Value&) { return true; }
+
     static std::size_t capture_count(const Arguments& captures) { return captures.size(); }
     static const Value& capture_at(const Arguments& captures, std::size_t index) { return captures.at(index); }
     static void append_arg(Arguments& captures, const Value& value) { captures.push_back(value); }
