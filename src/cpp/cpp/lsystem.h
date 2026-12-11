@@ -16,6 +16,9 @@ class Lsystem : public core::SystemExecution<Lsystem, LsysRule, std::vector<Para
     using Base = core::SystemExecution<Lsystem, LsysRule, std::vector<ParameterValue>>;
 
 public:
+    static constexpr std::string_view modelLanguage = "cpp";
+    static LPY_CPP_API std::unique_ptr<Lsystem> loadModelSource(std::string source, const std::string& filename);
+
     LPY_CPP_API Lsystem();
     explicit Lsystem(const std::string& filename) : Lsystem() { read(filename); }
 

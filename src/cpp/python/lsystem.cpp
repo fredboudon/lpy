@@ -203,10 +203,17 @@ void Lsystem::set(const std::string& source, std::string* pycode, const boost::p
     setModelCode(source, pycode, parameters);
 }
 
+std::unique_ptr<Lsystem> Lsystem::loadModelSource(std::string source, const std::string& filename)
+{
+    auto system = std::make_unique<Lsystem>();
+    system->reloadModel(std::move(source), filename);
+    return system;
+}
+
 void Lsystem::reloadModel(std::string source, const std::string& filename, std::string* pycode,
                           const boost::python::dict& parameters)
 {
-    core::syntax::takeModelLanguage(source, filename, "python");
+    core::syntax::takeModelLanguage(source, filename, modelLanguage);
 
     // Keep the context and its dictionaries at their existing addresses. Existing
     // rule functions refer to their globals dictionary directly.

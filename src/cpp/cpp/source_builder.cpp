@@ -532,9 +532,16 @@ private:
     core::StagedModuleDeclarations modules{*bindings};
 };
 
+std::unique_ptr<Lsystem> Lsystem::loadModelSource(std::string source, const std::string& filename)
+{
+    auto system = std::make_unique<Lsystem>();
+    system->reloadModel(std::move(source), filename);
+    return system;
+}
+
 void Lsystem::reloadModel(std::string source, const std::string& filename)
 {
-    core::syntax::takeModelLanguage(source, filename, "cpp");
+    core::syntax::takeModelLanguage(source, filename, modelLanguage);
     const auto label = filename.empty() ? std::string("<string>") : filename;
     try {
         loadDocument(LpyParsing::parseDocument(std::move(source)), filename, label);

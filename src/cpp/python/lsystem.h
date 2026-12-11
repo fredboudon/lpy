@@ -46,6 +46,9 @@ class LPY_PYTHON_API Lsystem : public core::SystemExecution<Lsystem, LsysRule, b
   friend class core::render::InterpretationExecution<Lsystem>;
   using Base = core::SystemExecution<Lsystem, LsysRule, boost::python::tuple>;
 public:
+    static constexpr std::string_view modelLanguage = "python";
+    static std::unique_ptr<Lsystem> loadModelSource(std::string source, const std::string& filename);
+
   /** Constructor and Destructor */
   Lsystem();
   Lsystem(const std::string& filename);

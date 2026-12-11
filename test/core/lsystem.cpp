@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #include "cpp/lsystem.h"
+#include "core/model_loader.h"
 #include "core/parsing/lpy_parser.h"
 #include "core/render/plot.h"
 #include "core/render/text.h"
@@ -43,6 +44,38 @@ LsysRule rename(const char* input, const char* output)
     return LsysRule({capture(input, "value")}, [output](const MatchArguments& arguments) {
         return AxialTree{numbered(output, std::get<std::int64_t>(std::get<PatternValue>(arguments[0].value)))};
     });
+}
+
+void load_registered_model()
+{
+    lpy::core::ModelLoaderRegistry<> registry;
+    registry.registerBackend<Lsystem>();
+    const auto model = registry.loadSource("%language: cpp\nAxiom: F(2)\n", "model.lpy");
+    const auto& native = dynamic_cast<const Lsystem&>(*model);
+    assert(native.getFilename() == "model.lpy" && value(native.getAxiom()[0]) == 2);
+
+    try {
+        registry.loadSource("%language: python\nAxiom: F\n", "model.lcpp");
+        assert(false);
+    } catch (const std::invalid_argument& error) {
+        assert(std::string(error.what()) == "model.lcpp: line 1: unavailable model backend 'python'");
+    }
+
+    registry.registerLoader("custom", [](std::string source, const std::string& filename) {
+        assert(source.find("%language") == std::string::npos);
+        assert(source.find('\n') == std::string("%language: custom").size());
+        auto result = std::make_unique<lpy::core::Lsystem>();
+        result->setFilename(filename);
+        return result;
+    });
+    assert(registry.loadSource("%language: custom\n", "example")->getFilename() == "example");
+
+    try {
+        registry.registerBackend<Lsystem>();
+        assert(false);
+    } catch (const std::invalid_argument& error) {
+        assert(std::string(error.what()) == "duplicate model loader for language 'cpp'");
+    }
 }
 
 void derive_and_decompose()
@@ -532,6 +565,7 @@ X --> X F
 int main()
 {
     static_assert(std::is_base_of_v<LPY(core::Lsystem), Lsystem>);
+    load_registered_model();
     derive_with_polymorphic_core();
     run_with_a_minimal_backend();
     apply_shared_module_declarations();
