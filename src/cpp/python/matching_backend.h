@@ -37,26 +37,19 @@ struct PythonMatching : ArgsCollector, core::ModuleArgumentReader<ParamModule::P
     static bp::list empty_list() { return bp::list(); }
     static bp::object missing_value() { return bp::object(); }
 
-    static bp::object single_positional_pack(const Module& module, bool includeName, bool constraints) {
-        if (!includeName && !constraints) return positional_values(module, 0, module.size());
-        ArgList packed;
-        if (includeName) append_arg(packed, name_value(module));
-        for (std::size_t i = 0; i < module.size(); ++i) append_arg_ref(packed, argument_at(module, i));
-        return toPyList(packed);
-    }
-    static bp::list positional_values(const Module& module, std::size_t first, std::size_t last) {
+    static bp::object pack_positional(Arguments&& values, bool singleCapture) {
+        // A sole positional pack in the constrained or wildcard forms has
+        // historically exposed ArgList with the default Python collector.
+        if (singleCapture) return toPyList(values);
         bp::list result;
-        for (auto index = first; index < last; ++index) result.append(argument_at(module, index));
+        const auto count = len(values);
+        for (std::size_t index = 0; index < count; ++index) result.append(values[index]);
         return result;
     }
 
-    static bp::dict keyword_values(const Module& module, std::size_t from, bool includeName) {
-        bp::dict arguments;
-        if (includeName) arguments["name"] = name_value(module);
-        module.forEachNamedPosition([&](const std::string& name, std::size_t i) {
-            arguments[name] = argument_at(module, i);
-        }, from);
-        return arguments;
+    static bp::dict make_keyword_pack() { return {}; }
+    static void set_keyword(bp::dict& pack, const std::string& name, const bp::object& value) {
+        pack[name] = value;
     }
 
     static const PatternString& subpattern(const LsysVar& variable) {

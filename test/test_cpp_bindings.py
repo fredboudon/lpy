@@ -2915,6 +2915,55 @@ def test_turtle_query_writes_existing_fields(host_type):
     ]
 
 
+def test_packs_follow_the_named_prefix_of_a_partial_native_frame():
+    native = LsystemCpp()
+    native.setCode("""\
+using Coordinates = std::array<double, 3>;
+module GetFrame(Coordinates position)
+module NativeFramePacks(int count, double headingZ, double positionZ)
+Axiom: MoveTo(1, 2, 3) GetFrame(Coordinates{0, 0, 0})
+production:
+GetFrame(*args, **kw):
+    const int count = args.size();
+    const double headingZ = args[0].as<Coordinates>()[2];
+    const double positionZ = kw.at("position").as<Coordinates>()[2];
+    produce NativeFramePacks(count, headingZ, positionZ)
+""")
+    source = native.axiom
+    native.applyTurtleQueries(source)
+    assert native.derive(source, 0, 1, previouslyinterpreted=True)[-1].args == [3, 1, 3]
+
+    python = lpy.Lsystem()
+    python.setCode("""\
+module PythonFramePacks(count, namedCount, headingZ)
+Axiom: A
+production:
+GetFrame(-, *args, **kw):
+    produce PythonFramePacks(len(args), len(kw), args[0].z)
+""")
+    # The first field is opaque to Python and is consumed by the ignored slot.
+    assert python.derive(source, 0, 1, previouslyinterpreted=True)[-1].args == [3, 0, 1]
+
+
+@pytest.mark.parametrize(("mode", "pattern", "expected_type", "expected_values"), [
+    (1, "A(*values)", "list", [1, 2]),
+    (2, "A(*values)", "ArgList", [1, 2]),
+    (1, "*(*values)", "ArgList", ["A", 1, 2]),
+    (2, "*(*values)", "ArgList", ["A", 1, 2]),
+])
+def test_python_positional_pack_keeps_its_legacy_container(mode, pattern, expected_type, expected_values):
+    system = lpy.Lsystem()
+    system.context().options.setSelection("Module matching", mode)
+    system.setCode(f"""\
+module PackResult(values, container)
+Axiom: A(1, 2)
+production:
+{pattern}:
+    produce PackResult(list(values), type(values).__name__)
+""")
+    assert system.derive()[0].args == [expected_values, expected_type]
+
+
 def test_native_rule_captures_and_emits_default_getpos_vector():
     from openalea.plantgl.all import Vector3
 

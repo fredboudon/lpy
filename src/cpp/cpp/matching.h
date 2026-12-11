@@ -72,26 +72,13 @@ struct NativeMatching : core::ModuleArgumentReader<ParamModule::ParameterList> {
     static MatchValue empty_list() { return {MatchValue::List{}}; }
     static MatchValue missing_value() { return {}; }
 
-    static MatchValue single_positional_pack(const Module& module, bool includeName, bool) {
-        MatchValue::List values;
-        values.reserve(module.size() + std::size_t(includeName));
-        if (includeName) values.push_back(name_value(module));
-        for (std::size_t i = 0; i < module.size(); ++i) append_arg_ref(values, argument_at(module, i));
-        return {std::move(values)};
+    static MatchValue pack_positional(Arguments&& values, bool) { return {std::move(values)}; }
+    static MatchValue make_keyword_pack() { return {MatchValue::Keywords{}}; }
+    static void set_keyword(MatchValue& pack, const std::string& name, MatchValue value) {
+        std::get<MatchValue::Keywords>(pack.value).insert_or_assign(name, std::move(value));
     }
-    static MatchValue positional_values(const Module& module, std::size_t first, std::size_t last) {
-        MatchValue::List values;
-        values.reserve(last - first);
-        for (auto index = first; index < last; ++index) values.push_back({argument_at(module, index)});
-        return {std::move(values)};
-    }
-    static MatchValue keyword_values(const Module& module, std::size_t from, bool includeName) {
-        MatchValue::Keywords values;
-        if (includeName) values.emplace("name", name_value(module));
-        module.forEachNamedPosition([&](const std::string& name, std::size_t i) {
-            values.insert_or_assign(name, MatchValue{argument_at(module, i)});
-        }, from);
-        return {std::move(values)};
+    static void set_keyword(MatchValue& pack, const std::string& name, PatternValue value) {
+        set_keyword(pack, name, MatchValue{std::move(value)});
     }
 
     static const PatternString& subpattern(const PatternArgument& argument) {

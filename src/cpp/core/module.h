@@ -200,6 +200,7 @@ public:
         const auto fields = fieldNames();
         return fields.names ? fields.count : getClass()->getNamedParameterNb();
     }
+    std::size_t getFirstNamedParameter() const { return firstNamedParameter(); }
     bool hasParameter(const std::string& name) const { return getParameterPosition(name) != ModuleClass::NOPOS; }
     std::size_t getParameterPosition(const std::string& name) const {
         const auto fields = fieldNames();

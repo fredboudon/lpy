@@ -8,6 +8,8 @@
 #include <algorithm>
 #include <iterator>
 #include <stdexcept>
+#include <type_traits>
+#include <utility>
 
 namespace lpy::core {
 
@@ -66,6 +68,16 @@ private:
         throw std::logic_error(std::string("The matching backend does not support ") + feature);
     }
 };
+
+namespace detail {
+template<class Backend, class = void>
+inline constexpr bool usesMatchingPackBuilders = false;
+
+template<class Backend>
+inline constexpr bool usesMatchingPackBuilders<Backend, std::void_t<
+    decltype(Backend::pack_positional(std::declval<typename Backend::Arguments&&>(), false)),
+    decltype(Backend::make_keyword_pack())>> = true;
+} // namespace detail
 
 // The backend supplies value conversions and language-specific capture objects.
 // Traversal, arity, argument positions and capture ordering are shared.
@@ -133,8 +145,11 @@ public:
         if (fixed > moduleSize || (!positionalPack && !keywords && fixed != moduleSize)) return false;
         const auto named = keywords ? module.getNamedParameterNb() : 0;
         if (keywords && packsOnly && (named > moduleSize || (!positionalPack && named != moduleSize))) return false;
-        const auto firstNamed = moduleSize - std::min(moduleSize, named);
-        if (keywords && !positionalPack && fixed < firstNamed) return false;
+        const auto firstNamed = keywords && detail::usesMatchingPackBuilders<Backend>
+            ? std::min(module.getFirstNamedParameter(), moduleSize) : moduleSize - std::min(moduleSize, named);
+        const auto endNamed = firstNamed + std::min(named, moduleSize - firstNamed);
+        if (keywords && !positionalPack && fixed < moduleSize && (fixed < firstNamed || endNamed < moduleSize))
+            return false;
 
         Arguments matched;
         if (captureName && needs_value(pattern.getAt(0), constraints)) {
@@ -151,18 +166,14 @@ public:
         if (positionalPack) {
             const auto& variable = pattern.getAt(patternSize - 1 - std::size_t(precedingArgs));
             if (needs_value(variable, constraints)) {
-                const auto end = keywords ? std::max(fixed, firstNamed) : moduleSize;
-                const bool singlePack = patternSize == 1;
-                const auto values = singlePack
-                    ? Backend::single_positional_pack(module, wildcard, constraints)
-                    : Backend::positional_values(module, fixed, end);
+                const auto values = positional_pack(module, fixed, firstNamed, endNamed,
+                                                    patternSize == 1, wildcard, constraints);
                 if (!capture_value(variable, values, constraints, matched))
                     return false;
             }
         }
         if (keywords && needs_value(last, constraints)) {
-            const auto from = fixed - std::min(fixed, firstNamed);
-            if (!capture_value(last, Backend::keyword_values(module, from, wildcard && packsOnly), constraints, matched))
+            if (!capture_value(last, keyword_pack(module, fixed, firstNamed, wildcard && packsOnly), constraints, matched))
                 return false;
         }
         Backend::append_args(captures, std::move(matched));
@@ -233,6 +244,39 @@ private:
     inline static std::atomic<bool> inheritance_ = false;
 
     using Variable = typename PatternModule::ParameterType;
+
+    static auto positional_pack(const Module& module, std::size_t fixed, std::size_t firstNamed,
+                                std::size_t endNamed, bool single, bool wildcard, bool constraints) {
+        if constexpr (detail::usesMatchingPackBuilders<Backend>) {
+            Arguments values;
+            if (single && wildcard) Backend::append_arg(values, Backend::name_value(module));
+            const auto size = module.size();
+            for (std::size_t index = fixed; index < size; ++index) {
+                if (index < firstNamed || index >= endNamed)
+                    Backend::append_arg_ref(values, Backend::argument_at(module, index));
+            }
+            return Backend::pack_positional(std::move(values), single && (wildcard || constraints));
+        } else {
+            // Existing backend traits can still supply the complete pack.
+            if (single) return Backend::single_positional_pack(module, wildcard, constraints);
+            return Backend::positional_values(module, fixed, std::max(fixed, firstNamed));
+        }
+    }
+
+    static auto keyword_pack(const Module& module, std::size_t fixed, std::size_t firstNamed, bool includeName) {
+        if constexpr (detail::usesMatchingPackBuilders<Backend>) {
+            auto values = Backend::make_keyword_pack();
+            if (includeName) Backend::set_keyword(values, "name", Backend::name_value(module));
+            const auto size = module.size();
+            module.forEachNamedPosition([&](const std::string& name, std::size_t index) {
+                if (index >= fixed && index < size)
+                    Backend::set_keyword(values, name, Backend::argument_at(module, index));
+            }, fixed - std::min(fixed, firstNamed));
+            return values;
+        } else {
+            return Backend::keyword_values(module, fixed - std::min(fixed, firstNamed), includeName);
+        }
+    }
 
     static bool needs_value(const Variable& variable, bool constraints) {
         return !constraints || variable.isNamed() || Backend::has_condition(variable);
