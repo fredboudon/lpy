@@ -24,6 +24,10 @@ or
     l = Lsystem()
     l.setCode(mycode)
 
+Both backends accept a model containing just an axiom, for example
+``Axiom: F``. If loading via ``read`` or ``setCode`` fails, the previously
+loaded model remains available.
+
 To configure the creation of an Lsystems by setting predefined variables, it is possible to pass as an argument a dictionnary of variables.
 
 .. code-block:: python
@@ -296,6 +300,23 @@ Provide a setter when a turtle query such as ``GetPos`` should write the field.
 
 Pass ``--no-viewer`` to build the scene without opening a window.
 
+Embedding the native runtime in C++
+-----------------------------------
+
+Configure LPy with ``-DLPY_BUILD_PYTHON=OFF`` for a native installation.
+Consumer projects can use its installed CMake package.
+
+.. code-block:: cmake
+
+    find_package(LPy CONFIG REQUIRED)
+    add_executable(my_model main.cpp)
+    target_link_libraries(my_model PRIVATE LPy::cpp)
+
+Add the LPy installation prefix to the consumer's ``CMAKE_PREFIX_PATH``
+if it is not already on CMake's search path. The
+:download:`minimal example <../../share/examples/lcpp/embed/main.cpp>` uses
+``<lpy/cpp/lsystem.h>` to load and derive a C++ model.
+
 C++ model headers
 -----------------
 
@@ -371,8 +392,9 @@ Both backends publish a scene as soon as a derivation hook supplies one.
 ``End`` without a return value keeps the scene from ``EndEach``, including
 an explicitly empty scene. A hook can edit its scene argument in place.
 To publish the edited scene from ``End`` when ``EndEach`` already published
-a scene, return it explicitly. The cache is reset at the start of a
-derivation call and before each step.
+a scene, return it explicitly. When no scene has been published, the
+scene supplied to the callback can become the cached scene. The cache is
+reset at the start of a derivation call and before each step.
 
 .. list-table::
    :header-rows: 1
