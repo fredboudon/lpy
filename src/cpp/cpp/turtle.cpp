@@ -5,6 +5,8 @@
 #include "../core/render/plot.h"
 #include <cmath>
 #include <iostream>
+#include <limits>
+#include <optional>
 
 namespace lpy::cpp {
 namespace {
@@ -14,42 +16,6 @@ public:
     explicit NativeTurtleArguments(core::ParamModule& module) : TurtleArguments(*module.getClass()), module_(module) {}
 
     std::size_t size() const override { return module_.size(); }
-
-    real_t real(std::size_t index) const override {
-        if (index < size()) {
-            const auto value = field(index).scalar;
-            switch (value.kind) {
-            case detail::ScalarKind::Boolean: return value.boolean;
-            case detail::ScalarKind::Signed: return static_cast<real_t>(value.signedInteger);
-            case detail::ScalarKind::Unsigned: return static_cast<real_t>(value.unsignedInteger);
-            case detail::ScalarKind::Real: return value.real;
-            default: break;
-            }
-        }
-        invalidArgument(index, "a number");
-    }
-
-    int integer(std::size_t index) const override {
-        const auto value = real(index);
-        if (!std::isfinite(value) || value != std::trunc(value) ||
-            value < std::numeric_limits<int>::min() || value > std::numeric_limits<int>::max())
-            invalidArgument(index, "an integer");
-        return static_cast<int>(value);
-    }
-
-    bool boolean(std::size_t index) const override {
-        const auto value = real(index);
-        if (value != 0 && value != 1) invalidArgument(index, "a boolean");
-        return value != 0;
-    }
-
-    std::string string(std::size_t index) const override {
-        if (index < size()) {
-            const auto value = field(index).scalar;
-            if (value.kind == detail::ScalarKind::Text) return std::string(value.text, value.textSize);
-        }
-        invalidArgument(index, "a string");
-    }
 
     bool isNone(std::size_t) const override { return false; }
 
@@ -90,24 +56,23 @@ public:
 
 protected:
     bool readObject(std::size_t index, Object& value, bool checkOnly) const override {
-        if (auto* vector = std::get_if<TOOLS(Vector3)>(&value))
-            return readVector<3>(index, *vector, checkOnly);
-        if (auto* vector = std::get_if<TOOLS(Vector2)>(&value))
-            return readVector<2>(index, *vector, checkOnly);
-        if (auto* result = std::get_if<bool>(&value)) {
-            if (!checkOnly) *result = boolean(index);
-            return true;
-        }
-        if (auto* result = std::get_if<uchar_t>(&value)) {
-            if (!checkOnly) {
-                const auto channel = integer(index);
-                if (channel < 0 || channel > std::numeric_limits<uchar_t>::max()) invalidArgument(index, "a color channel");
-                *result = static_cast<uchar_t>(channel);
+        const auto source = field(index);
+        return std::visit([&](auto& result) {
+            using T = std::decay_t<decltype(result)>;
+            if constexpr (std::is_arithmetic_v<T>) {
+                return readNumber(source.scalar, result, checkOnly);
+            } else if constexpr (std::is_same_v<T, std::string>) {
+                if (source.scalar.kind != detail::ScalarKind::Text) return false;
+                if (!checkOnly) result.assign(source.scalar.text, source.scalar.textSize);
+                return true;
+            } else if constexpr (std::is_same_v<T, TOOLS(Vector3)>) {
+                return readVector<3>(source, result, checkOnly);
+            } else if constexpr (std::is_same_v<T, TOOLS(Vector2)>) {
+                return readVector<2>(source, result, checkOnly);
+            } else {
+                return false;
             }
-            return true;
-        }
-        if (checkOnly) return false;
-        invalidArgument(index, "a PlantGL object");
+        }, value);
     }
 
 private:
@@ -122,21 +87,41 @@ private:
     detail::FieldView field(std::size_t index) const {
         return module_.readArguments<NativeArguments>().field(index);
     }
-    template<std::size_t N, class Vector>
-    bool readVector(std::size_t index, Vector& vector, bool checkOnly) const {
-        if (index < size()) {
-            const auto value = field(index);
-            if (value.coordinates && value.coordinates->dimension == N) {
-                if (!checkOnly) {
-                    double coordinates[N];
-                    value.coordinates->read(value.address, coordinates);
-                    for (std::size_t i = 0; i < N; ++i) vector[i] = coordinates[i];
-                }
-                return true;
-            }
+    static std::optional<real_t> number(detail::ScalarView source) {
+        switch (source.kind) {
+        case detail::ScalarKind::Boolean: return source.boolean;
+        case detail::ScalarKind::Signed: return static_cast<real_t>(source.signedInteger);
+        case detail::ScalarKind::Unsigned: return static_cast<real_t>(source.unsignedInteger);
+        case detail::ScalarKind::Real: return source.real;
+        default: return std::nullopt;
         }
-        if (!checkOnly) invalidArgument(index, "a vector");
-        return false;
+    }
+
+    template<class T>
+    static bool readNumber(detail::ScalarView source, T& result, bool checkOnly) {
+        const auto value = number(source);
+        if (!value) return false;
+        if constexpr (std::is_same_v<T, bool>) {
+            if (*value != 0 && *value != 1) return false;
+        } else if constexpr (std::is_integral_v<T>) {
+            const long double integral = *value;
+            if (!std::isfinite(integral) || integral != std::trunc(integral) ||
+                integral < std::numeric_limits<T>::lowest() || integral > std::numeric_limits<T>::max())
+                return false;
+        }
+        if (!checkOnly) result = static_cast<T>(*value);
+        return true;
+    }
+
+    template<std::size_t N, class Vector>
+    static bool readVector(const detail::FieldView& value, Vector& vector, bool checkOnly) {
+        if (!value.coordinates || value.coordinates->dimension != N) return false;
+        if (!checkOnly) {
+            double coordinates[N];
+            value.coordinates->read(value.address, coordinates);
+            for (std::size_t i = 0; i < N; ++i) vector[i] = coordinates[i];
+        }
+        return true;
     }
     void writeVector(std::size_t index, const TOOLS(Vector3)& vector, bool allowVector2 = false) {
         const auto info = field(index);
@@ -146,11 +131,6 @@ private:
         const double coordinates[] = {vector[0], vector[1], vector[2]};
         args().setCoordinates(index, coordinates);
     }
-    [[noreturn]] void invalidArgument(std::size_t index, const char* expected) const {
-        throw std::invalid_argument("Invalid parameter " + std::to_string(index + 1) +
-                                    " in turtle module '" + name() + "': expected " + expected);
-    }
-
     core::ParamModule& module_;
 };
 

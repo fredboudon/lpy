@@ -2927,6 +2927,34 @@ GetPos(p):
 
 
 @pytest.mark.parametrize("host_type", [lpy.Lsystem, LsystemCpp])
+def test_turtle_reports_invalid_scalar_and_vector_arguments(host_type):
+    from openalea.plantgl.all import Vector3
+
+    system = host_type()
+    cases = [
+        ("F", ("long",), "Invalid parameter 1 in turtle module 'F': expected a number"),
+        ("Label", (3,), "Invalid parameter 1 in turtle module '@L': expected a string"),
+        ("SetHead", (Vector3(0, 0, 1), 2), "Invalid parameter 2 in turtle module '@R': expected a three-dimensional vector"),
+    ]
+    for name, args, expected in cases:
+        tree = AxialTree([system.makeModule(name, *args)])
+        with pytest.raises(ValueError) as error:
+            system.applyTurtleQueries(tree)
+        assert str(error.value) == expected
+
+
+def test_turtle_keeps_backend_numeric_conversions():
+    python, native = lpy.Lsystem(), LsystemCpp()
+    with pytest.raises(ValueError, match="expected an integer"):
+        python.applyTurtleQueries(AxialTree([python.makeModule("SetColor", 1.0)]))
+    native.applyTurtleQueries(AxialTree([native.makeModule("SetColor", 1.0)]))
+    with pytest.raises(OverflowError):
+        python.applyTurtleQueries(AxialTree([python.makeModule("SetColor", 0, 256, 1)]))
+    with pytest.raises(ValueError, match="expected a color channel"):
+        native.applyTurtleQueries(AxialTree([native.makeModule("SetColor", 0, 256, 1)]))
+
+
+@pytest.mark.parametrize("host_type", [lpy.Lsystem, LsystemCpp])
 def test_getframe_fills_missing_fields_and_preserves_trailing_arguments(host_type):
     from openalea.plantgl.all import Vector3
 

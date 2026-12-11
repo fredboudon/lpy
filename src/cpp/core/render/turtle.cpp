@@ -31,6 +31,7 @@
 
 #include "turtle.h"
 #include <sstream>
+#include <stdexcept>
 #include <unordered_map>
 #include <plantgl/scenegraph/pgl_version.h>
 
@@ -1273,6 +1274,14 @@ void clearModuleClasses()
     PREDEFINED_MODULE_APPLY(LPY_CLEAR_PREDEFINED)
 #undef LPY_CLEAR_PREDEFINED
     ModuleClassTable::get().clear();
+}
+
+void TurtleArguments::invalidArgument(std::size_t index, const char* expected, bool missing) const
+{
+    const auto message = std::string(missing ? "Missing" : "Invalid") + " parameter " + std::to_string(index + 1) +
+                         " in turtle module '" + name() + "': expected " + expected;
+    error(message);
+    throw std::invalid_argument(message);
 }
 
 void interpretModule(TurtleArguments& arguments, PGL::Turtle& turtle)

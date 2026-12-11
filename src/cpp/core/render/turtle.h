@@ -4,6 +4,8 @@
 #include "../moduleclass.h"
 #include <plantgl/algo/modelling/pglturtle.h>
 #include <algorithm>
+#include <type_traits>
+#include <utility>
 #include <variant>
 
 namespace lpy::core::render {
@@ -14,7 +16,8 @@ class TurtleArguments {
 public:
     using Object = std::variant<TOOLS(Vector2), TOOLS(Vector3), PGL::GeometryPtr, PGL::AppearancePtr,
                                 PGL::MaterialPtr, PGL::ShapePtr, PGL::ScenePtr, PGL::Curve2DPtr,
-                                PGL::LineicModelPtr, PGL::QuantisedFunctionPtr, bool, uchar_t>;
+                                PGL::LineicModelPtr, PGL::QuantisedFunctionPtr, bool, uchar_t,
+                                real_t, int, std::string>;
 
     explicit TurtleArguments(const core::ModuleClass& type) : type_(type) {}
     virtual ~TurtleArguments() = default;
@@ -23,10 +26,10 @@ public:
     virtual std::size_t size() const = 0;
     bool empty() const { return size() == 0; }
 
-    virtual real_t real(std::size_t index) const = 0;
-    virtual int integer(std::size_t index) const = 0;
-    virtual bool boolean(std::size_t index) const = 0;
-    virtual std::string string(std::size_t index) const = 0;
+    virtual real_t real(std::size_t index) const { return get<real_t>(index); }
+    virtual int integer(std::size_t index) const { return get<int>(index); }
+    virtual bool boolean(std::size_t index) const { return get<bool>(index); }
+    virtual std::string string(std::size_t index) const { return get<std::string>(index); }
     virtual bool isNone(std::size_t index) const = 0;
     virtual void setVector(const TOOLS(Vector3)& vector) = 0;
     virtual void setFrame(const TOOLS(Vector3)& position, const TOOLS(Vector3)& heading,
@@ -39,13 +42,15 @@ public:
     public:
         Extract(const TurtleArguments& args, std::size_t index) : args_(args), index_(index) {}
         bool check() const {
+            if (index_ >= args_.size()) return false;
             Object value(std::in_place_type<T>);
             return args_.readObject(index_, value, true);
         }
         T operator()() const {
+            if (index_ >= args_.size()) args_.invalidArgument(index_, expected<T>(), true);
             Object value(std::in_place_type<T>);
-            args_.readObject(index_, value, false);
-            return std::get<T>(value);
+            if (!args_.readObject(index_, value, false)) args_.invalidArgument(index_, expected<T>());
+            return std::get<T>(std::move(value));
         }
     private:
         const TurtleArguments& args_;
@@ -56,9 +61,24 @@ public:
     template<class T> T get(std::size_t index) const { return extract<T>(index)(); }
 
 protected:
+    // The core checks the index first. A probe checks convertibility without
+    // extracting a value. A required read may propagate a conversion error.
     virtual bool readObject(std::size_t index, Object& value, bool checkOnly) const = 0;
+    [[noreturn]] LPY_API void invalidArgument(std::size_t index, const char* expected, bool missing = false) const;
 
 private:
+    template<class T>
+    static constexpr const char* expected() {
+        if constexpr (std::is_same_v<T, real_t>) return "a number";
+        else if constexpr (std::is_same_v<T, int>) return "an integer";
+        else if constexpr (std::is_same_v<T, bool>) return "a boolean";
+        else if constexpr (std::is_same_v<T, std::string>) return "a string";
+        else if constexpr (std::is_same_v<T, uchar_t>) return "a color channel";
+        else if constexpr (std::is_same_v<T, TOOLS(Vector2)>) return "a two-dimensional vector";
+        else if constexpr (std::is_same_v<T, TOOLS(Vector3)>) return "a three-dimensional vector";
+        else return "a PlantGL object";
+    }
+
     const core::ModuleClass& type_;
 };
 

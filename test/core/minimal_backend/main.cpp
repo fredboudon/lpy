@@ -134,10 +134,6 @@ public:
     explicit TurtleValues(core::ParamModule& module) : TurtleArguments(*module.getClass()), module_(module) {}
 
     std::size_t size() const override { return module_.size(); }
-    int integer(std::size_t index) const override { return std::get<int>(field(index)); }
-    real_t real(std::size_t index) const override { return integer(index); }
-    std::string string(std::size_t index) const override { return std::get<std::string>(field(index)); }
-    bool boolean(std::size_t index) const override { return integer(index) != 0; }
     bool isNone(std::size_t) const override { return false; }
 
     void setVector(const TOOLS(Vector3)& vector) override {
@@ -168,14 +164,25 @@ public:
 
 protected:
     bool readObject(std::size_t index, Object& result, bool checkOnly) const override {
-        if (auto* vector = std::get_if<TOOLS(Vector3)>(&result)) {
-            if (const auto* value = std::get_if<TOOLS(Vector3)>(&field(index))) {
-                if (!checkOnly) *vector = *value;
-                return true;
+        const auto& argument = field(index);
+        return std::visit([&](auto& value) {
+            using T = std::decay_t<decltype(value)>;
+            if constexpr (std::is_arithmetic_v<T>) {
+                if (const auto* number = std::get_if<int>(&argument)) {
+                    if constexpr (std::is_same_v<T, uchar_t>) {
+                        if (*number < 0 || *number > std::numeric_limits<uchar_t>::max()) return false;
+                    }
+                    if (!checkOnly) value = static_cast<T>(*number);
+                    return true;
+                }
+            } else if constexpr (std::is_same_v<T, std::string> || std::is_same_v<T, TOOLS(Vector3)>) {
+                if (const auto* field = std::get_if<T>(&argument)) {
+                    if (!checkOnly) value = *field;
+                    return true;
+                }
             }
-        }
-        if (checkOnly) return false;
-        error("This backend only stores three-dimensional vectors as turtle objects");
+            return false;
+        }, result);
     }
 
 private:
@@ -219,6 +226,17 @@ int main()
 {
     using namespace example;
     System system;
+    auto distance = system.makeModule("F", {3});
+    const TurtleValues arguments(distance);
+    if (arguments.real(0) != 3 || arguments.extract<TOOLS(Vector3)>(0).check() || arguments.extract<int>(1).check())
+        throw std::runtime_error("Expected checked scalar and vector argument reads");
+    try {
+        arguments.real(1);
+        throw std::runtime_error("Expected a required read to reject a missing field");
+    } catch (const std::invalid_argument& error) {
+        if (std::string(error.what()).find("Missing parameter 2") == std::string::npos) throw;
+    }
+
     system.setAxiom(AxialTree{system.makeModule("Shoot", {2, std::string("green")})});
     system.addRule(Rule(pattern("Shoot", {"length", "label"}), [&](const auto& captures) {
         auto* context = core::LsysContextWithProduction::currentProductionContext();

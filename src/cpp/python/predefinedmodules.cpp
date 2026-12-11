@@ -40,10 +40,6 @@ public:
     explicit PythonTurtleArguments(ParamModule& module) : TurtleArguments(*module.getClass()), module_(module) {}
 
     std::size_t size() const override { return module_.size(); }
-    real_t real(std::size_t index) const override { return module_._getReal(index); }
-    int integer(std::size_t index) const override { return module_._getInt(index); }
-    bool boolean(std::size_t index) const override { return module_._getBool(index); }
-    std::string string(std::size_t index) const override { return module_._getString(index); }
     bool isNone(std::size_t index) const override { return module_.getAt(index) == boost::python::object(); }
     void setVector(const TOOLS(Vector3)& vector) override { module_._setValues(vector); }
     void setFrame(const TOOLS(Vector3)& position, const TOOLS(Vector3)& heading,
@@ -55,11 +51,25 @@ public:
 
 protected:
     bool readObject(std::size_t index, Object& value, bool checkOnly) const override {
-        const auto& argument = module_.getAt(index);
+        const auto& argument = std::as_const(module_).getAt(index);
         return std::visit([&](auto& result) {
-            const boost::python::extract<std::decay_t<decltype(result)>> extract(argument);
-            if (checkOnly) return extract.check();
-            result = extract();
+            using T = std::decay_t<decltype(result)>;
+            if constexpr (std::is_same_v<T, std::string>) {
+                const boost::python::extract<const char*> extract(argument);
+                if (!extract.check()) return false;
+                if (!checkOnly) {
+                    const auto* text = extract();
+                    result = text ? text : "";
+                }
+            } else {
+                const boost::python::extract<T> extract(argument);
+                if (checkOnly) return extract.check();
+                if constexpr (std::is_arithmetic_v<T> || std::is_same_v<T, TOOLS(Vector2)> ||
+                              std::is_same_v<T, TOOLS(Vector3)>) {
+                    if (!extract.check()) return false;
+                }
+                result = extract();
+            }
             return true;
         }, value);
     }

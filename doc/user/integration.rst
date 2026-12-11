@@ -173,8 +173,14 @@ execution are optional capabilities.
   Implement a ``TurtleArguments`` view over a writable ``ParamModule`` and
   pass ``TurtleAdapter::fromArguments<View>()`` to the ``TreeInterpreter``
   returned by ``commandInterpreter(PGL::Turtle&) const``. The view reads
-  requested fields as C++ or PlantGL types and writes query results back in
-  the backend's parameter representation. A backend with a typed module
+  requested fields as C++ or PlantGL types through ``readObject()`` and writes
+  query results back in the backend's parameter representation. For an
+  overload probe, return whether the field can be read as the requested type.
+  For a required read, return the converted value through the supplied
+  argument and indicate success. The core checks field positions and reports
+  missing arguments or failed reads through the backend's error handler.
+  Conversion rules and conversion exceptions stay with the backend.
+  A backend with a typed module
   wrapper can pass it as the second template argument. The adapter copies the
   wrapped module back to the tree after the command succeeds. Register it in
   ``ArgumentPresentation<ParameterList>::turtle`` to use it for modules
