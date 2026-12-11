@@ -2109,8 +2109,9 @@ endlsystem
     bounds = BoundingBox(scene[0].geometry)
     assert bounds.lowerLeftCorner.z == pytest.approx(4)
     assert bounds.upperRightCorner.z == pytest.approx(6)
-    # The turtle writes its working copy; the source still contains Position{0,0,0}.
-    assert system.derive(tree, 1)[-1].args == [0, 6]
+    # Scene interpretation leaves the source untouched. Skip query evaluation to read its original field.
+    assert system.derive(tree, 0, 1, previouslyinterpreted=True)[-1].args == [0, 6]
+    assert system.derive(tree, 1)[-1].args == [6, 6]
 
 
 def test_turtle_reads_captured_position_in_an_undeclared_graphic_module():
@@ -2727,6 +2728,30 @@ X --> X F
         assert not system.context().isEarlyReturnEnabled()
     finally:
         lpy.cleanPlotter()
+
+
+@pytest.mark.parametrize("system_type", [lpy.Lsystem, LsystemCpp])
+def test_derivation_evaluates_turtle_queries_before_production(system_type):
+    system = system_type()
+    system.setCode("""\
+module QueryCarrier(x), QueryPosition(z)
+Axiom: QueryCarrier(2) GetPos(0, 0, 0)
+derivation length: 2
+production:
+QueryCarrier(x) --> QueryCarrier(x+1)
+GetPos(x,y,z) --> QueryPosition(z) GetPos(x,y,z)
+interpretation:
+QueryCarrier(x) --> F(x)
+""")
+
+    def positions(tree):
+        return [module[0] for module in tree if module.name == "QueryPosition"]
+
+    assert positions(system.derive()) == pytest.approx([2, 3])
+    first = system.derive(1)
+    assert positions(system.derive(first, 1, 1)) == pytest.approx([2, 3])
+    assert positions(system.derive(first, 1, 1, previouslyinterpreted=True)) == pytest.approx([2, 2])
+    assert system.axiom[-1].args == [0, 0, 0]
 
 
 @pytest.mark.parametrize(("system_type", "hooks"), [

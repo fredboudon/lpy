@@ -61,6 +61,8 @@ public:
     }
 
 protected:
+    PGL::Turtle productionQueryTurtle() const { return PGL::Turtle(); }
+
     void beforeDerivationStep(AxialTree&) {}
     void afterDerivationStep(AxialTree&) {}
     void validateRuleGroup(std::size_t) const {}
@@ -84,6 +86,12 @@ protected:
     }
 
 private:
+    void prepareProductionQueries(AxialTree& source) override {
+        const auto& system = backend();
+        decltype(auto) turtle = system.productionQueryTurtle();
+        system.interpretWorkingTree(source, turtle, false);
+    }
+
     Backend& backend() { return static_cast<Backend&>(*this); }
     const Backend& backend() const { return static_cast<const Backend&>(*this); }
 

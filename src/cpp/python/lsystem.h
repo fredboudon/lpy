@@ -198,7 +198,6 @@ protected:
   mutable LocalContext __context;
 
 
-  void prepareProductionQueries(core::AxialTree& source) override;
   bool parallelProductionEnabled() const override { return __context.multicoreProcessing(); }
   RewriteResult parallelProduction(core::AxialTree& source, const RulePtrMap& rules, eDirection direction) override;
   RuleAttempt recoverProductionError(Base::Debugger& debugger, Iterator first, Iterator last, core::AxialTree& output,
@@ -206,6 +205,7 @@ protected:
 
 private:
     PGL::PglTurtle& interpretationTurtle() const { return __context.turtle; }
+    PGL::Turtle& productionQueryTurtle() const { return __context.envturtle; }
     core::AxialTree interpretWorkingTree(core::AxialTree& source, PGL::Turtle& turtle, bool collect) const;
     LsysContext& backendContext() const { return __context; }
     void plotWorkingTree(core::AxialTree& tree, bool reuseScene);

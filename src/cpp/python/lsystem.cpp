@@ -466,11 +466,6 @@ void Lsystem::setDebugger(DebuggerPtr debugger, boost::python::object owner)
     Base::setDebugger({lifetime, &*debugger});
 }
 
-void Lsystem::prepareProductionQueries(core::AxialTree& source)
-{
-    __turtle_interpretation(source, __context.envturtle);
-}
-
 Lsystem::RuleAttempt Lsystem::recoverProductionError(Base::Debugger& debugger, Iterator first, Iterator last,
         core::AxialTree& output, const LsysRule& rule, const ArgList& captures, eDirection direction)
 {
@@ -734,7 +729,8 @@ ScenePtr Lsystem::renderScene(const core::AxialTree& commands) const
 
 core::AxialTree Lsystem::interpretWorkingTree(core::AxialTree& source, PGL::Turtle& turtle, bool collect) const
 {
-    return __interpretWithTurtle(source, turtle, __context.pyturtle(), collect);
+    const auto pyturtle = &turtle == &__context.turtle ? __context.pyturtle() : boost::python::object();
+    return __interpretWithTurtle(source, turtle, pyturtle, collect);
 }
 
 void Lsystem::__turtle_interpretation(core::AxialTree& source, PGL::Turtle& turtle, boost::python::object pyturtle)

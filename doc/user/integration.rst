@@ -161,6 +161,13 @@ The same methods are available on both backends in Python and C++.
 The query pass is optional when you only need the scene. The explicit command
 passes skip interpretation rules and hooks.
 
+In both backends, ``derive()`` interprets the working tree before a production
+step whose selected rules match a turtle query such as ``GetPos``. The
+interpretation rules and hooks run before the production captures read the
+query values. When resuming with a tree whose queries have already been
+filled, pass ``previouslyinterpreted=True`` to reuse its values for the first
+step.
+
 Use ``sceneInterpretation(tree)`` for the integrated traversal with a live
 turtle and interpretation hooks. It renders a working copy on both
 backends. ``plot(tree)`` uses the same rendering behavior and then runs
