@@ -106,6 +106,20 @@ def test_system_loads_axiom_without_rules(tmp_path, system_type, extension):
         assert [(module.name, module.args) for module in system.derive()] == [("A", [41])]
 
 
+@pytest.mark.parametrize("system_type", [lpy.Lsystem, LsystemCpp])
+def test_assigning_axiom_uses_the_selected_decomposition_rules(system_type):
+    system = system_type()
+    system.setCode("Axiom: A\ndecomposition:\nA --> B\n")
+    axiom = system.axiom
+    system.context().axiomDecompositionEnabled = True
+    system.axiom = axiom
+    assert str(system.axiom) == "B"
+    assert str(axiom) == "A"
+    system.context().axiomDecompositionEnabled = False
+    system.axiom = axiom
+    assert str(system.axiom) == "A"
+
+
 @pytest.mark.parametrize(
     ("system_type", "extension", "host", "broken_host", "expression"),
     [

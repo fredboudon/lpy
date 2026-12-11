@@ -448,7 +448,7 @@ void Lsystem::addSubLsystem(const Lsystem& subsystem)
 void Lsystem::setAxiom(const core::AxialTree& axiom)
 {
     ACQUIRE_RESSOURCE
-    Base::setAxiom(axiom);
+    setAxiomInContext(axiom, __context);
 }
 
 pgl_hash_map_string<std::string> Lsystem::get_rule_fonction_table() const

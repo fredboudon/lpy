@@ -159,8 +159,12 @@ protected:
         return rewriteRecursively(source, selectRules(eDecomposition, group, eForward), decompositionDepth_);
     }
 
-    void setDecomposedAxiom(const String& axiom, std::size_t group) {
-        axiom_ = decomposeString(axiom, group);
+    template<class Context>
+    void setAxiomInContext(const String& axiom, Context& context) {
+        if (context.axiomDecompositionEnabled()) {
+            ContextMaintainer<Context> scope(&context);
+            Lsystem::setAxiom(decomposeString(axiom, context.getGroup()));
+        } else Lsystem::setAxiom(axiom);
     }
 
     template<class Source, class Interpreter>

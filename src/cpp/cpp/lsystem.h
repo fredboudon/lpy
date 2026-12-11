@@ -32,12 +32,7 @@ public:
     const LsysContext& context() const { return context_; }
     core::LsysContext& executionContext() { return context_; }
     const core::LsysContext& executionContext() const { return context_; }
-    void setAxiom(const core::AxialTree& axiom) {
-        if (context_.axiomDecompositionEnabled()) {
-            core::ContextMaintainer<LsysContext> scope(&context_);
-            setDecomposedAxiom(axiom, getGroup());
-        } else Base::setAxiom(axiom);
-    }
+    void setAxiom(const core::AxialTree& axiom) { setAxiomInContext(axiom, context_); }
     void setGroup(std::size_t group) { context_.useGroup(group); }
     std::size_t getGroup() const { return context_.getGroup(); }
     void setDirection(eDirection direction) { context_.setDirection(direction); }
