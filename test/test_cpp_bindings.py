@@ -3073,11 +3073,12 @@ def test_python_subsystem_context_import_is_explicit():
     assert target.context().get("subsystem_value", None) == 3
 
 
-@pytest.mark.parametrize(("system_type", "hooks"), [
+@pytest.mark.parametrize(("system_type", "end_each", "end"), [
     (lpy.Lsystem, """\
 from openalea.plantgl.all import Scene
 def EndEach():
     return Scene()
+""", """\
 def End(tree, scene):
     assert scene is not None and len(scene) == 1
 """),
@@ -3085,14 +3086,17 @@ def End(tree, scene):
 void EndEach(DerivationEvent& event) {
     event.replaceScene(event.makeScene());
 }
+""", """\
 void End(DerivationEvent&, const HookScene& scene) {
     if (!scene || scene.size() != 1) throw 1;
 }
 """),
 ])
-def test_end_receives_an_entry_snapshot_without_replacing_the_endeach_scene(system_type, hooks):
+@pytest.mark.parametrize("publish_endeach", [False, True])
+def test_end_entry_snapshot_is_published_only_without_an_endeach_scene(system_type, end_each, end, publish_endeach):
     system = system_type()
+    hooks = (end_each if publish_endeach else "") + end
     system.setCode(hooks + "Axiom: F\nproduction:\nF --> F\n")
     system.derive()
     scene = system.getLastComputedScene()
-    assert scene is not None and len(scene) == 0
+    assert scene is not None and len(scene) == (0 if publish_endeach else 1)

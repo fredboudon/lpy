@@ -567,15 +567,14 @@ public:
             if (!hook) continue;
             hooks[index] = [compiled = compiled, bindings = bindings, hook, index, filename = filename]
                 (LsysContext& active, const core::AxialTree& source, core::AxialTree* editable,
-                 const LsysContext::SceneProvider& scene, bool publishSnapshot) -> LsysContext::SceneUpdate {
+                 const LsysContext::SceneProvider& scene) -> core::render::HookSceneResult {
                 HookState event{active, source, editable, scene, {{}, {}, *bindings, nullptr, compiled}, {}, {}, {}};
                 const auto status = hook(&event, active.getIterationNb(), &hookAccess);
                 if (event.production.error) std::rethrow_exception(event.production.error);
                 if (status < 0)
                     throw std::runtime_error(filename + ": exception in C++ " + hookNames[index]);
-                if (event.replacement) return event.replacement;
-                if (publishSnapshot && event.snapshot && *event.snapshot) return event.snapshot;
-                return std::nullopt;
+                if (event.snapshot && !*event.snapshot) event.snapshot.reset();
+                return {std::move(event.replacement), std::move(event.snapshot)};
             };
         }
         context.replaceLoadedDeclarations(declarations, aliases, std::move(attributes));
@@ -664,17 +663,17 @@ core::AxialTree Lsystem::deriveWithNativeHooks(const core::AxialTree& source, st
                                               std::size_t iterations, DerivationRun run) {
     return runDerivation(context_, source, start, iterations, false, run,
         [this] { context_.frameDisplay(true); },
-        [&](DerivationHook hook, core::AxialTree& tree, bool) {
-            if (!context_.hasHook(hook)) return;
+        [&](DerivationHook hook, core::AxialTree& tree, bool) -> core::render::HookSceneResult {
+            if (!context_.hasHook(hook)) return {};
             if (hook == DerivationHook::EndEach || hook == DerivationHook::End) {
                 const auto input = tree;
-                const bool publishSnapshot = hook != DerivationHook::End || !lastComputedScene_.get();
-                auto scene = context_.runSceneHook(hook, tree, [&](bool currentTree) {
+                return context_.runSceneHook(hook, tree, [&](bool currentTree) {
                     if (currentTree) return sceneInterpretation(tree);
                     return core::render::callbackScene(context_.isFrameDisplayed(), [&] { return sceneInterpretation(input); });
-                }, publishSnapshot);
-                if (scene) lastComputedScene_.set(std::move(*scene));
-            } else context_.runHook(hook, tree);
+                });
+            }
+            context_.runHook(hook, tree);
+            return {};
         },
         [this, iterations](core::AxialTree&, std::size_t index) { context_.frameDisplay(index + 1 == iterations); },
         [](core::AxialTree&, std::size_t) { return true; },

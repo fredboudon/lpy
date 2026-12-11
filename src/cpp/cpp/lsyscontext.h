@@ -4,7 +4,7 @@
 #include "matching.h"
 #include "../core/lsyscontext.h"
 #include <functional>
-#include <plantgl/scenegraph/scene/scene.h>
+#include "../core/render/scene_cache.h"
 
 namespace lpy::cpp {
 
@@ -43,11 +43,13 @@ public:
     bool hasHook(DerivationHook hook) const { return bool(hooks_[static_cast<std::size_t>(hook)]); }
 
     PGL::ScenePtr runHook(DerivationHook hook, core::AxialTree& source, const SceneProvider& scene = {}) {
-        return runSceneHook(hook, source, scene).value_or(PGL::ScenePtr{});
+        auto result = runSceneHook(hook, source, scene);
+        if (result.replacement) return std::move(*result.replacement);
+        return std::move(result.snapshot).value_or(PGL::ScenePtr{});
     }
 
     void runHook(DerivationHook hook, const core::AxialTree& source) {
-        if (const auto& callback = hooks_[static_cast<std::size_t>(hook)]) callback(*this, source, nullptr, {}, true);
+        if (const auto& callback = hooks_[static_cast<std::size_t>(hook)]) callback(*this, source, nullptr, {});
     }
 
     void clear() {
@@ -59,16 +61,14 @@ public:
 
 private:
     friend class Lsystem;
-    using SceneUpdate = std::optional<PGL::ScenePtr>;
-    using Hook = std::function<SceneUpdate(LsysContext&, const core::AxialTree&, core::AxialTree*,
-                                           const SceneProvider&, bool publishSnapshot)>;
+    using Hook = std::function<core::render::HookSceneResult(LsysContext&, const core::AxialTree&,
+                                                            core::AxialTree*, const SceneProvider&)>;
     std::array<Hook, 7> hooks_;
 
-    SceneUpdate runSceneHook(DerivationHook hook, core::AxialTree& source, const SceneProvider& scene,
-                             bool publishSnapshot = true) {
+    core::render::HookSceneResult runSceneHook(DerivationHook hook, core::AxialTree& source, const SceneProvider& scene) {
         if (const auto& callback = hooks_[static_cast<std::size_t>(hook)])
-            return callback(*this, source, &source, scene, publishSnapshot);
-        return std::nullopt;
+            return callback(*this, source, &source, scene);
+        return {};
     }
     bool frameDisplayed_ = true;
     bool animationEnabled_ = false;

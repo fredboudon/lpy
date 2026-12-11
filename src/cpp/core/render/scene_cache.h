@@ -2,9 +2,17 @@
 #pragma once
 
 #include <plantgl/scenegraph/scene/scene.h>
+#include <optional>
 #include <utility>
 
 namespace lpy::core::render {
+
+struct HookSceneResult {
+    // An explicit null replacement invalidates the cache.
+    std::optional<PGL::ScenePtr> replacement;
+    // A snapshot is only a fallback. A disengaged value leaves the cache alone.
+    std::optional<PGL::ScenePtr> snapshot;
+};
 
 class SceneCache {
 public:

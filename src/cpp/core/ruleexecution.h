@@ -80,8 +80,17 @@ protected:
             lastComputedScene_.clear();
             before(tree, index);
         };
+        const auto dispatchHook = [&](DerivationHook hook, String& tree, bool displayFrame) {
+            auto result = dispatch(hook, tree, displayFrame);
+            if (hook != DerivationHook::EndEach && hook != DerivationHook::End) return;
+            if (result.replacement) {
+                lastComputedScene_.set(std::move(*result.replacement));
+            } else if (result.snapshot && (hook != DerivationHook::End || !lastComputedScene_.get())) {
+                lastComputedScene_.set(std::move(*result.snapshot));
+            }
+        };
         return deriveWithCallbacks(*this, context, source, start, count, previouslyInterpreted,
-                                   dispatch, beginStep, after, getState);
+                                   dispatchHook, beginStep, after, getState);
     }
 
     virtual void prepareProductionQueries(String&) {}

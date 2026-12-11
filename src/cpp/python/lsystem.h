@@ -266,7 +266,7 @@ protected:
 
 
  void __apply_pre_process(core::AxialTree& workstring, bool starteach = true);
- PGL(ScenePtr) __apply_post_process(core::AxialTree& workstring, bool endeach = true);
+ core::render::HookSceneResult __apply_post_process(core::AxialTree& workstring, bool endeach);
 
   mutable LocalContext __context;
 

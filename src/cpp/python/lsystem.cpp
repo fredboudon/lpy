@@ -642,18 +642,19 @@ core::AxialTree Lsystem::deriveWithPythonHooks(const core::AxialTree& wstring, s
         if (index + 1 < nb_iter && __context.isSelectionRequested()) __plot(source, true);
         return true;
     };
-    const auto dispatch = [&](core::DerivationHook hook, core::AxialTree& source, bool) {
+    const auto dispatch = [&](core::DerivationHook hook, core::AxialTree& source, bool) -> core::render::HookSceneResult {
         switch (hook) {
         case core::DerivationHook::Start: __apply_pre_process(source, false); break;
         case core::DerivationHook::StartEach: __apply_pre_process(source, true); break;
         case core::DerivationHook::EndEach:
-            if (__context.hasEndEachFunction()) lastComputedScene_.set(__apply_post_process(source));
+            if (__context.hasEndEachFunction()) return __apply_post_process(source, true);
             break;
         case core::DerivationHook::End:
-            if (__context.hasEndFunction()) lastComputedScene_.set(__apply_post_process(source, false));
+            if (__context.hasEndFunction()) return __apply_post_process(source, false);
             break;
         default: break;
         }
+        return {};
     };
     return runDerivation(__context, wstring, starting_iter, nb_iter, previouslyinterpreted, run,
                          [&] { __context.frameDisplay(true); }, dispatch, before, after, getState);
@@ -705,7 +706,7 @@ Lsystem::__apply_pre_process(core::AxialTree& workstring, bool starteach)
 	    workstring = extract<core::AxialTree>(result)();
 }
 
-ScenePtr
+core::render::HookSceneResult
 Lsystem::__apply_post_process(core::AxialTree& workstring, bool endeach)
 {
 	// Call endeach function
@@ -726,26 +727,17 @@ Lsystem::__apply_post_process(core::AxialTree& workstring, bool endeach)
 				result = endeach ? __context.endEach(workstring,rep) : __context.end(workstring,rep);
 				break;
 	}
-    if (!endeach && result == object() && lastComputedScene_.get())
-        return lastComputedScene_.get();
+    if (result == object()) return {std::nullopt, std::move(rep)};
 
-	// Check result of endeach function
-	if(PyTuple_Check(result.ptr()) && len(result) >= 2){
-		if (result[0] != object()) {
-            workstring = extract<core::AxialTree>(result[0])();
-        }
-		if (result[1] == object()) rep = ScenePtr();
-		else rep = extract<ScenePtr>(result[1])();
-	}
-	else if (result != object()){
-		extract<ScenePtr> scextract(result);
-		if(scextract.check())rep = scextract();
-		else {
-			workstring = extract<core::AxialTree>(result)();
-			rep = ScenePtr();
-		}
-	}
-	return rep;
+    if (PyTuple_Check(result.ptr()) && len(result) >= 2) {
+        if (result[0] != object()) workstring = extract<core::AxialTree>(result[0])();
+        if (result[1] == object()) return {ScenePtr{}, std::nullopt};
+        return {extract<ScenePtr>(result[1])(), std::nullopt};
+    }
+    extract<ScenePtr> scene(result);
+    if (scene.check()) return {scene(), std::nullopt};
+    workstring = extract<core::AxialTree>(result)();
+    return {ScenePtr{}, std::nullopt};
 }
 
 
