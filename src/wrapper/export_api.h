@@ -27,6 +27,7 @@ struct SystemBindings : boost::python::def_visitor<SystemBindings<System, Altern
             .def("isCurrent", &System::isCurrent)
             .def("done", &System::done)
             .add_property("early_return", &System::isEarlyReturnEnabled, &System::enableEarlyReturn)
+            .add_property("productionThreadCount", &System::productionThreadCount, &System::setProductionThreadCount)
             .def("getShortFilename", &System::getShortFilename)
             .def("nbGroups", &System::nbGroups)
             .def("nbTotalRules", &System::nbTotalRules)

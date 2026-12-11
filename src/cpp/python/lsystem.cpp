@@ -452,6 +452,11 @@ bool Lsystem::acceptsForeignProductionRule(const core::LsysRule& rule) const
     return dynamic_cast<const cpp::LsysRule*>(&rule) != nullptr;
 }
 
+bool Lsystem::supportsParallelSource(const core::AxialTree& source) const
+{
+    return std::all_of(source.cbegin(), source.cend(), cpp::hasNativeOrAbsentArguments);
+}
+
 std::size_t Lsystem::requestedProductionThreadCount() const
 {
     const auto configured = productionThreadCount();

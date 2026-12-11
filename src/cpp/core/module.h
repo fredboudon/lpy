@@ -240,6 +240,8 @@ protected:
     }
 
 public:
+    bool hasArgumentStorage() const { return bool(arguments_); }
+
     template<class List>
     bool hasArgumentLayout() const {
         return arguments_ && (&arguments_->layout == &Arguments<List>::layout || arguments_->layout.type == typeid(List));

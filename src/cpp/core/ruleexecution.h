@@ -5,6 +5,7 @@
 #include "debugger.h"
 #include "parallelproduction.h"
 #include "render/scene_cache.h"
+#include <utility>
 
 namespace lpy::core {
 
@@ -37,6 +38,12 @@ public:
         bool operator()(const Rule& rule, String& destination, const Arguments& captures,
                         Iterator, Iterator, eDirection direction) const {
             return rule.applyTo(destination, captures, nullptr, direction);
+        }
+
+        bool operator()(const LsysRule& rule, const String& source, Iterator position, String& destination,
+                        Iterator& next, IteratorMap* map, eDirection direction,
+                        const LsysRule::AcceptPosition& accept) const {
+            return rule.rewriteProduction(source, position, destination, next, map, direction, accept);
         }
     };
 
@@ -308,6 +315,16 @@ protected:
     bool inheritanceEnabled() const { return Rule::Matching::isInheritanceModuleMatchingActivated(); }
 
 private:
+    struct ParallelApply {
+        LsysContextWithProduction* context;
+
+        template<class... Args>
+        bool operator()(Args&&... args) const {
+            LsysContextWithProduction::ProductionScope scope(context);
+            return ApplyRule{}(std::forward<Args>(args)...);
+        }
+    };
+
     RewriteResult rewriteParallel(const String& source, const RuleMap& rules, eDirection direction,
                                   std::size_t threads, int bracketMapping,
                                   LsysContextWithProduction* context) const {
@@ -319,12 +336,8 @@ private:
             const auto index = direction == eForward ? task : count - 1 - task;
             const auto start = index * quotient + std::min(index, remainder);
             const auto length = quotient + (index < remainder ? 1 : 0);
-            const auto apply = [&](const Rule& rule, String& output, const Arguments& captures,
-                                   Iterator, Iterator, eDirection dir) {
-                LsysContextWithProduction::ProductionScope scope(context);
-                return rule.applyTo(output, captures, nullptr, dir);
-            };
-            parts[index] = rewriteRange(source, rules, start, length, direction, true, bracketMapping, apply);
+            parts[index] = rewriteRange(source, rules, start, length, direction, true, bracketMapping,
+                                        ParallelApply{context});
         });
         RewriteResult result;
         for (const auto& part : parts) {
@@ -354,11 +367,14 @@ private:
             }
             return false;
         }, [&](const LsysRule& rule) {
-            if constexpr (!std::is_same_v<Apply, ApplyRule>)
-                throw std::logic_error("This rule callback requires rules from the host backend");
             auto candidate = current;
-            if (!rule.rewriteProduction(source, current, destination, candidate, map, direction, accept))
-                return false;
+            const auto execute = [&] {
+                if constexpr (std::is_same_v<Apply, ParallelApply>)
+                    return apply(rule, source, current, destination, candidate, map, direction, accept);
+                // Typed callbacks such as the debugger can inspect host captures only.
+                else return ApplyRule{}(rule, source, current, destination, candidate, map, direction, accept);
+            };
+            if (!execute()) return false;
             next = candidate;
             return true;
         });

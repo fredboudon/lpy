@@ -936,6 +936,142 @@ def test_cpp_rule_with_python_callback_keeps_sequential_execution():
     assert calls == [caller] * 4
 
 
+def test_python_host_parallelizes_imported_native_rules_with_sequential_fallback():
+    import threading
+
+    source = LsystemCpp()
+    source.setCode("""\
+#include <thread>
+
+static const auto importing_thread = std::this_thread::get_id();
+
+module ImportedParallelStem(double length), ImportedParallelTag(double value)
+module ImportedParallelProbe(bool worker), ImportedParallelHeight(double z)
+Axiom: ImportedParallelStem(2) ImportedParallelStem(3) ImportedParallelStem(4) ImportedParallelStem(5) GetPos(0,0,0)
+derivation length: 2
+production:
+ImportedParallelStem(length):
+    nproduce ImportedParallelTag(length)
+    nproduce ImportedParallelProbe(std::this_thread::get_id() != importing_thread)
+    produce ImportedParallelStem(length + 1)
+GetPos(x,y,z):
+    nproduce ImportedParallelHeight(z)
+    produce GetPos(x,y,z)
+""")
+    for index in range(source.nbProductionRules()):
+        source.setProductionRuleParallelizable(index)
+    axiom = source.axiom
+
+    host = lpy.Lsystem()
+    host.setCode("""\
+from threading import get_ident
+from openalea.plantgl.all import Scene
+events = []
+python_active = False
+
+def Start():
+    events.append(("Start", getIterationNb(), get_ident()))
+
+def StartEach():
+    events.append(("StartEach", getIterationNb(), get_ident()))
+    useGroup(2 if python_active else 0)
+
+def EndEach():
+    events.append(("EndEach", getIterationNb(), get_ident()))
+    return Scene()
+
+def End():
+    events.append(("End", getIterationNb(), get_ident()))
+
+module ImportedParallelStem(length), ImportedParallelTag(value)
+module ImportedParallelProbe(worker), ImportedParallelHeight(z), NeverMatches
+Axiom: A
+derivation length: 2
+production:
+group 2:
+NeverMatches:
+    raise AssertionError("This rule should be selected but never match")
+endgroup
+interpretation:
+ImportedParallelStem(length) --> F(length)
+""")
+    host.addRulesFrom(source)
+    source.clear()
+    del source
+
+    context = host.context()
+    caller = threading.get_ident()
+    expected_events = [(phase, step, caller) for phase, step in [
+        ("Start", 1), ("StartEach", 1), ("EndEach", 1),
+        ("StartEach", 2), ("EndEach", 2), ("End", 2),
+    ]]
+
+    def derive_with(threads, python_active, *, from_axiom=False):
+        host.productionThreadCount = threads
+        context["python_active"] = python_active
+        context["events"].clear()
+        result = host.derive() if from_axiom else host.derive(axiom, 0, 2)
+        assert context["events"] == expected_events
+        assert host.getLastComputedScene() is not None
+        assert len(host.getLastComputedScene()) == 0
+        assert not context.get_nproduction()
+        assert axiom[-1].args == [0, 0, 0]
+        workers = [module[0] for module in result if module.name == "ImportedParallelProbe"]
+        assert len(workers) == 8
+        modules = [(module.name, module.args) for module in result if module.name != "ImportedParallelProbe"]
+        return modules, workers
+
+    expected, serial_workers = derive_with(1, False)
+    assert not any(serial_workers)
+    assert [args[0] for name, args in expected if name == "ImportedParallelHeight"] == pytest.approx([14, 18])
+    assert [args[0] for name, args in expected if name == "ImportedParallelTag"] == [2, 3, 3, 4, 4, 5, 5, 6]
+
+    threaded, native_workers = derive_with(4, False)
+    assert threaded == expected
+    assert any(native_workers)
+
+    mixed, mixed_workers = derive_with(4, True)
+    assert mixed == expected
+    assert not any(mixed_workers)
+
+
+    host.axiom = axiom
+    threaded_from_axiom, axiom_workers = derive_with(4, False, from_axiom=True)
+    assert threaded_from_axiom == expected
+    assert any(axiom_workers)
+
+
+def test_python_host_keeps_imported_native_rules_serial_with_python_arguments():
+    source = LsystemCpp()
+    source.setCode("""\
+#include <thread>
+
+static const auto importing_thread = std::this_thread::get_id();
+
+module ImportedStorageSeed(int x), ImportedStorageProbe(int x, bool worker)
+Axiom: ImportedStorageSeed(1) ImportedStorageSeed(2) ImportedStorageSeed(3) ImportedStorageSeed(4)
+production:
+ImportedStorageSeed(x):
+    produce ImportedStorageProbe(x, std::this_thread::get_id() != importing_thread)
+""")
+    source.setProductionRuleParallelizable(0)
+
+    host = lpy.Lsystem()
+    host.setCode("Axiom: A\n")
+    host.addRulesFrom(source)
+    host.productionThreadCount = 4
+
+    payload = object()
+    workstring = source.axiom
+    workstring.append(host.makeModule("ImportedStoragePythonObject", payload))
+    result = host.derive(workstring, 0, 1)
+    assert [(module.name, module.args) for module in result[:-1]] == [
+        ("ImportedStorageProbe", [value, False]) for value in (1, 2, 3, 4)
+    ]
+    assert result[-1].name == "ImportedStoragePythonObject"
+    assert result[-1].args[0] is payload
+
+
 @pytest.mark.parametrize("multicore", [False, True])
 def test_python_multicore_option_preserves_production_on_the_calling_thread(multicore):
     import threading

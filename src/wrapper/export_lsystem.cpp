@@ -136,9 +136,7 @@ void export_Lsystem(){
         return system.makeModule(name, values);
     }))
 	.enable_pickling()
-	.add_property("axiom",&lsys_axiom,+[](Lsystem& system, const core::AxialTree& tree) {
-        withTreeArguments<ParamModule>(tree, [&](const auto& input) { system.setAxiom(input); });
-    })
+	.add_property("axiom", &lsys_axiom, &Lsystem::setAxiom)
 	.def(lpy::python::wrapper::SystemBindings<Lsystem, cpp::Lsystem>())
 	.def("__str__", &Lsystem::str)
 	//.def("__repr__", &Lsystem::str)
@@ -158,13 +156,13 @@ void export_Lsystem(){
 	.def("derive", (core::AxialTree(Lsystem::*)())&Lsystem::derive)
 	.def("derive", (core::AxialTree(Lsystem::*)(size_t))&Lsystem::derive)
 	.def("derive", +[](Lsystem& system, const core::AxialTree& tree) {
-        return withTreeArguments<ParamModule>(tree, [&](const auto& input) { return system.derive(input); });
+        return system.derive(tree);
     })
 	.def("derive", +[](Lsystem& system, const core::AxialTree& tree, size_t count) {
-        return withTreeArguments<ParamModule>(tree, [&](const auto& input) { return system.derive(input, count); });
+        return system.derive(tree, count);
     })
     .def("derive", +[](Lsystem& system, const core::AxialTree& tree, size_t start, size_t count, bool interpreted) {
-        return withTreeArguments<ParamModule>(tree, [&](const auto& input) { return system.derive(input, start, count, interpreted); });
+        return system.derive(tree, start, count, interpreted);
     },(bp::arg("workstring"),bp::arg("starting_iter"),bp::arg("nb_iter"),bp::arg("previouslyinterpreted")=false))
     .def("partial_derivation", +[](Lsystem& system, core::AxialTree& tree, size_t start, size_t count) {
         return withTreeArguments<ParamModule>(tree, [&](auto& input) { return system.partial_derivation(input, start, count); });

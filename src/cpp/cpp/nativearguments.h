@@ -189,6 +189,11 @@ private:
 
 LPY_CPP_API std::string formatField(const core::ParamModule&, std::size_t, const core::render::TextFormat&, bool);
 extern LPY_CPP_API const core::render::TurtleAdapter nativeTurtleAdapter;
+
+inline bool hasNativeOrAbsentArguments(const core::ParamModule& module)
+{
+    return !module.hasArgumentStorage() || module.hasArgumentLayout<NativeArguments>();
+}
 } // namespace lpy::cpp
 
 namespace lpy::core {

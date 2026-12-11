@@ -32,7 +32,7 @@ public:
         : index_(rules, direction, Rule::Matching::isInheritanceModuleMatchingActivated()),
           size_(rules.size()), mixed_(std::any_of(rules.begin(), rules.end(), [](const LsysRule* rule) {
               return dynamic_cast<const Rule*>(rule) == nullptr;
-          })), parallelizable_(!mixed_ && !rules.empty() &&
+          })), parallelizable_(!rules.empty() &&
               std::all_of(rules.begin(), rules.end(), [](const LsysRule* rule) {
                   return rule->supportsParallelProduction();
               })) {}

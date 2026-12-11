@@ -179,6 +179,7 @@ protected:
 
 private:
     bool acceptsForeignProductionRule(const core::LsysRule& rule) const override;
+    bool supportsParallelSource(const core::AxialTree& source) const override;
     void clearBackendState();
     core::ParamModule makeBackendModule(const std::string& name, const boost::python::tuple& values) const;
     PGL::PglTurtle& interpretationTurtle() const { return __context.turtle; }

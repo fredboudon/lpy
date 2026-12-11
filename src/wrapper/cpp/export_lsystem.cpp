@@ -81,7 +81,6 @@ void export_cpp_lsystem()
         .def("addProductionRule", &Lsystem::addProductionRule, (bp::arg("rule"), bp::arg("group") = 0))
         .def("addDecompositionRule", &Lsystem::addDecompositionRule, (bp::arg("rule"), bp::arg("group") = 0))
         .def("addInterpretationRule", &Lsystem::addInterpretationRule, (bp::arg("rule"), bp::arg("group") = 0))
-        .add_property("productionThreadCount", &Lsystem::productionThreadCount, &Lsystem::setProductionThreadCount)
         .def("setProductionRuleParallelizable", &Lsystem::setProductionRuleParallelizable,
              (bp::arg("index"), bp::arg("group") = 0, bp::arg("enabled") = true))
         .def("productionRule", rule_at<Lsystem::eProduction>, (bp::arg("index") = 0, bp::arg("group") = 0))

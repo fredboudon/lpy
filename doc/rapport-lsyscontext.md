@@ -22,6 +22,10 @@ Les backends Python et C++ utilisent désormais le même cycle de remise à zér
 
 La pile des contextes actifs et le registre de modules restent partagés à l’échelle du processus. Les options de matching conservent leur portée statique par moteur. La production C++ parallèle utilise un tampon local à chaque application déclarée compatible. Exécuter plusieurs systèmes indépendants avec leurs propres options et déclarations en parallèle demanderait de revoir la portée de ces registres. [Pile des contextes](../src/cpp/core/lsyscontext.cpp) · [Exécution parallèle](../src/cpp/core/ruleexecution.h)
 
+Depuis Python, `Lsystem.addRulesFrom(LsystemCpp)` copie les règles de production natives. La validation de toutes les sections précède la copie. Si le système source contient une décomposition ou une interprétation d’un autre backend, le lot est rejeté. Une production C++ déjà importée dans `Lsystem` peut aussi être recopiée dans `LsystemCpp`. Une règle Python reste réservée à `Lsystem`.
+
+Pour une production native importée, déclarer la règle parallélisable sur le système C++ source avant la copie, puis régler `productionThreadCount` sur `Lsystem`. Le core vérifie les règles sélectionnées, y compris celles du groupe zéro, et le stockage de l’arbre après les requêtes de tortue. Une règle Python sélectionnée ou un module à stockage Python maintient toute l’étape sur le thread appelant. Les hooks Python s’exécutent sur ce même thread, y compris quand une étape de production utilise des workers.
+
 ## Vérification
 
 - La suite Python couvre la restauration après un rechargement en échec, les hooks de scène, `GetPos`, la sélection sur les deux backends, la restauration d’une requête après une exception imbriquée et la parité de `nproduce` en production parallèle.
