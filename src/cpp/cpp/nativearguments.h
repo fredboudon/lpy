@@ -14,13 +14,13 @@ namespace lpy::cpp {
 
 namespace detail {
 #define LPY_MODEL_OBJECT(...) __VA_ARGS__
-#include "object_value.h"
+#include "../model/detail/object_value.h"
 #undef LPY_MODEL_OBJECT
 #define LPY_MODEL_ABI(...) __VA_ARGS__
-#include "model_abi.inc"
+#include "../model/detail/model_abi.inc"
 #undef LPY_MODEL_ABI
 #define LPY_DYNAMIC_SCALAR(...) __VA_ARGS__
-#include "dynamic_scalar.inc"
+#include "../model/detail/dynamic_scalar.inc"
 #undef LPY_DYNAMIC_SCALAR
 
     using ScalarValue = std::variant<bool, std::int64_t, std::uint64_t, double, std::string, ObjectValue>;

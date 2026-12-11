@@ -206,6 +206,16 @@ Provide a setter when a turtle query such as ``GetPos`` should write the field.
 
 Pass ``--no-viewer`` to build the scene without opening a window.
 
+C++ model headers
+-----------------
+
+LPy includes ``<lpy/model/model.h>`` in every generated C++ model. The same
+header is installed with the native runtime and can be included explicitly
+from model helper headers. The ``lpy::model`` namespace provides ``Module``,
+``String``, ``Scalar``, ``Capture`` and the callback types, including
+``DerivationEvent`` and ``HookScene``. Existing ``.lcpp`` models can continue
+using their existing names.
+
 Callbacks in a C++ model
 ------------------------
 
