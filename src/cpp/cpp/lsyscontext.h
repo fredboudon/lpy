@@ -43,8 +43,7 @@ public:
     bool hasHook(DerivationHook hook) const { return bool(hooks_[static_cast<std::size_t>(hook)]); }
 
     PGL::ScenePtr runHook(DerivationHook hook, core::AxialTree& source, const SceneProvider& scene = {}) {
-        if (const auto& callback = hooks_[static_cast<std::size_t>(hook)]) return callback(*this, source, &source, scene);
-        return {};
+        return runSceneHook(hook, source, scene).value_or(PGL::ScenePtr{});
     }
 
     void runHook(DerivationHook hook, const core::AxialTree& source) {
@@ -60,8 +59,14 @@ public:
 
 private:
     friend class Lsystem;
-    using Hook = std::function<PGL::ScenePtr(LsysContext&, const core::AxialTree&, core::AxialTree*, const SceneProvider&)>;
+    using SceneUpdate = std::optional<PGL::ScenePtr>;
+    using Hook = std::function<SceneUpdate(LsysContext&, const core::AxialTree&, core::AxialTree*, const SceneProvider&)>;
     std::array<Hook, 7> hooks_;
+
+    SceneUpdate runSceneHook(DerivationHook hook, core::AxialTree& source, const SceneProvider& scene) {
+        if (const auto& callback = hooks_[static_cast<std::size_t>(hook)]) return callback(*this, source, &source, scene);
+        return std::nullopt;
+    }
     bool frameDisplayed_ = true;
     bool animationEnabled_ = false;
     double animationTimestep_ = 0.05;

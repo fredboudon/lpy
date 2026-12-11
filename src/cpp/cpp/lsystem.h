@@ -3,7 +3,6 @@
 
 #include "lsysrule.h"
 #include "../core/ruleexecution.h"
-#include "../core/render/scene_cache.h"
 
 namespace lpy {
 namespace core::syntax { struct SourceDocument; }
@@ -119,7 +118,6 @@ private:
     void loadDocument(const core::syntax::SourceDocument& document, const std::string& filename);
 
     mutable LsysContext context_;
-    core::render::SceneCache lastComputedScene_;
 };
 
 } // namespace cpp

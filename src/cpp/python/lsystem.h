@@ -33,7 +33,6 @@
 
 #include "lsysrule.h"
 #include "../core/ruleexecution.h"
-#include "../core/render/scene_cache.h"
 #include "lsyscontext.h"
 #include <QtCore/QMutex>
 
@@ -265,7 +264,6 @@ protected:
 
   size_t __currentGroup = 0;
   mutable LocalContext __context;
-  core::render::SceneCache lastComputedScene_;
 
 
   void prepareProductionQueries(core::AxialTree& source) override;

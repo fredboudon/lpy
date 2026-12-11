@@ -2891,6 +2891,26 @@ F --> F
     assert system.getLastComputedScene() is None
 
 
+def test_native_end_can_explicitly_invalidate_an_existing_scene():
+    system = LsystemCpp()
+    system.setCode("""\
+void EndEach(DerivationEvent& event) {
+    event.replaceScene(event.makeScene());
+}
+void End(DerivationEvent& event) {
+    event.scene();
+    event.tree.append("F");
+    event.clearScene();
+}
+Axiom: F
+production:
+F --> F
+""")
+    final = system.derive()
+    assert str(final) == "FF"
+    assert system.getLastComputedScene() is None
+
+
 def test_native_end_hooks_can_edit_or_replace_the_displayed_scene():
     system = LsystemCpp()
     sizes = []

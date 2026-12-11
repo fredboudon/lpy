@@ -93,6 +93,10 @@ struct DerivationEvent {
         if (!scene || !access.scene.replace(context, scene.nativeHandle()))
             throw std::logic_error("Cannot replace the callback scene");
     }
+    void clearScene() const {
+        if (!access.scene.replace(context, nullptr))
+            throw std::logic_error("Scene invalidation requires EndEach or End");
+    }
     void useGroup(std::size_t group) const { access.setGroup(context, group); }
     void forward() const { access.setForward(context, true); }
     void backward() const { access.setForward(context, false); }

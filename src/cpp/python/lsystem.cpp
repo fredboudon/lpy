@@ -120,13 +120,16 @@ Lsystem::Lsystem(const Lsystem& other)
     , __ressource(std::make_unique<LsysRessource>())
 #endif
 {
+    lastComputedScene_.clear();
     IncTracker(Lsystem)
     PRINT_RESSOURCE("create")
 }
 
 Lsystem& Lsystem::operator=(const Lsystem& other)
 {
+    auto scene = lastComputedScene_;
     Base::operator=(other);
+    lastComputedScene_ = std::move(scene);
     __context = other.__context;
     return *this;
 }
@@ -149,6 +152,7 @@ Lsystem::clear(){
 void
 Lsystem::__clear(){
   clearDerivation();
+  lastComputedScene_.clear();
   __context.clear();
   reference_existing_object::apply<Lsystem*>::type converter;
   PyObject* obj = converter( this );
@@ -617,7 +621,6 @@ core::AxialTree Lsystem::deriveWithPythonHooks(const core::AxialTree& wstring, s
                 if (position < size) source.insertAt(position + added++, ParamModule("X"));
             }
         }
-        lastComputedScene_.clear();
         __context.frameDisplay(index == nb_iter - 1);
     };
     const auto getState = [&] {

@@ -176,7 +176,7 @@ struct HookState {
     Production production;
     std::optional<PGL::ScenePtr> snapshot;
     std::vector<PGL::ScenePtr> createdScenes;
-    PGL::ScenePtr replacement;
+    std::optional<PGL::ScenePtr> replacement;
 };
 
 const HookAccess hookAccess{
@@ -245,6 +245,10 @@ const HookAccess hookAccess{
         },
         [](void* event, const void* scene) noexcept {
             auto& state = *static_cast<HookState*>(event);
+            if (!scene && state.renderScene) {
+                state.replacement.emplace();
+                return true;
+            }
             if (state.snapshot && state.snapshot->get() == scene) {
                 state.replacement = *state.snapshot;
                 return true;
@@ -563,14 +567,15 @@ public:
             if (!hook) continue;
             hooks[index] = [compiled = compiled, bindings = bindings, hook, index, filename = filename]
                 (LsysContext& active, const core::AxialTree& source, core::AxialTree* editable,
-                 const LsysContext::SceneProvider& scene) {
+                 const LsysContext::SceneProvider& scene) -> LsysContext::SceneUpdate {
                 HookState event{active, source, editable, scene, {{}, {}, *bindings, nullptr, compiled}, {}, {}, {}};
                 const auto status = hook(&event, active.getIterationNb(), &hookAccess);
                 if (event.production.error) std::rethrow_exception(event.production.error);
                 if (status < 0)
                     throw std::runtime_error(filename + ": exception in C++ " + hookNames[index]);
                 if (event.replacement) return event.replacement;
-                return event.snapshot.value_or(PGL::ScenePtr{});
+                if (event.snapshot && *event.snapshot) return event.snapshot;
+                return std::nullopt;
             };
         }
         context.replaceLoadedDeclarations(declarations, aliases, std::move(attributes));
@@ -657,29 +662,22 @@ core::AxialTree Lsystem::derive(const core::AxialTree& source, std::size_t start
 
 core::AxialTree Lsystem::deriveWithNativeHooks(const core::AxialTree& source, std::size_t start,
                                               std::size_t iterations, DerivationRun run) {
-    core::render::SceneCache pendingScene;
-    auto result = runDerivation(context_, source, start, iterations, false, run,
-        [this] {
-            lastComputedScene_.clear();
-            context_.frameDisplay(true);
-        },
+    return runDerivation(context_, source, start, iterations, false, run,
+        [this] { context_.frameDisplay(true); },
         [&](DerivationHook hook, core::AxialTree& tree, bool) {
-            if (hook == DerivationHook::EndEach) pendingScene.clear();
             if (!context_.hasHook(hook)) return;
             if (hook == DerivationHook::EndEach || hook == DerivationHook::End) {
                 const auto input = tree;
-                auto scene = context_.runHook(hook, tree, [&](bool currentTree) {
+                auto scene = context_.runSceneHook(hook, tree, [&](bool currentTree) {
                     if (currentTree) return sceneInterpretation(tree);
                     return core::render::callbackScene(context_.isFrameDisplayed(), [&] { return sceneInterpretation(input); });
                 });
-                if (scene) pendingScene.set(std::move(scene));
+                if (scene) lastComputedScene_.set(std::move(*scene));
             } else context_.runHook(hook, tree);
         },
         [this, iterations](core::AxialTree&, std::size_t index) { context_.frameDisplay(index + 1 == iterations); },
         [](core::AxialTree&, std::size_t) { return true; },
         [this] { return IterationControl{getDirection(), getGroup()}; });
-    lastComputedScene_ = std::move(pendingScene);
-    return result;
 }
 
 core::AxialTree Lsystem::animate(const core::AxialTree& source, double dt, std::size_t start,

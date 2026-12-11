@@ -3,6 +3,7 @@
 
 #include "lsystem.h"
 #include "debugger.h"
+#include "render/scene_cache.h"
 
 namespace lpy::core {
 
@@ -49,6 +50,7 @@ public:
     }
 
 protected:
+    render::SceneCache lastComputedScene_;
     static const Rule& backendRule(const LsysRule& rule) { return dynamic_cast<const Rule&>(rule); }
     static Rule& backendRule(LsysRule& rule) { return dynamic_cast<Rule&>(rule); }
     void setDebugger(std::shared_ptr<Debugger> debugger) { debugger_ = std::move(debugger); }
@@ -75,9 +77,14 @@ protected:
             bool enabled;
             ~StopReset() { if (enabled) context.enableEarlyReturn(false); }
         } stopReset{context, resetStop};
+        lastComputedScene_.clear();
         setup();
+        const auto beginStep = [&](String& tree, std::size_t index) {
+            lastComputedScene_.clear();
+            before(tree, index);
+        };
         return deriveWithCallbacks(*this, context, source, start, count, previouslyInterpreted,
-                                   dispatch, before, after, getState);
+                                   dispatch, beginStep, after, getState);
     }
 
     virtual void prepareProductionQueries(String&) {}
