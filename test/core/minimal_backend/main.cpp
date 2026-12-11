@@ -14,7 +14,6 @@
 #include <cmath>
 #include <functional>
 #include <initializer_list>
-#include <iostream>
 #include <limits>
 #include <memory>
 #include <optional>
@@ -134,7 +133,6 @@ public:
     explicit TurtleValues(core::ParamModule& module) : TurtleArguments(*module.getClass()), module_(module) {}
 
     std::size_t size() const override { return module_.size(); }
-    bool isNone(std::size_t) const override { return false; }
 
     void setVector(const TOOLS(Vector3)& vector) override {
         core::render::writeTurtleVector(size(), vector,
@@ -158,9 +156,6 @@ public:
             [&](std::size_t index, const TOOLS(Vector3)& value) { args().at(index) = value; },
             [&](const TOOLS(Vector3)& value) { args().emplace_back(value); });
     }
-
-    void warning(const std::string& message) const override { std::clog << message << '\n'; }
-    [[noreturn]] void error(const std::string& message) const override { throw std::invalid_argument(message); }
 
 protected:
     bool readObject(std::size_t index, Object& result, bool checkOnly) const override {
@@ -193,6 +188,42 @@ private:
 
 const core::render::TurtleAdapter turtleAdapter = core::render::TurtleAdapter::fromArguments<TurtleValues>();
 
+class ReadOnlyTurtleValues final : public core::render::TurtleArguments {
+public:
+    explicit ReadOnlyTurtleValues(const core::ParamModule& module)
+        : TurtleArguments(*module.getClass()), module_(module) {}
+
+    std::size_t size() const override { return module_.size(); }
+
+protected:
+    bool readObject(std::size_t, Object&, bool) const override { return false; }
+
+private:
+    const core::ParamModule& module_;
+};
+
+void checkReadOnlyTurtle() {
+    PGL::PglTurtle turtle;
+    const auto adapter = core::render::TurtleAdapter::fromArguments<ReadOnlyTurtleValues>();
+    core::render::TreeInterpreter interpreter(turtle, adapter,
+        [](const std::string& error) { throw std::invalid_argument(error); });
+    AxialTree drawing{core::ParamModule("F")};
+    interpreter.run(drawing);
+    if (turtle.getScene()->size() != 1)
+        throw std::runtime_error("Expected a drawing with a read-only turtle adapter");
+    for (const auto* name : {"GetPos", "GetFrame"}) {
+        AxialTree query{core::ParamModule(name)};
+        try {
+            interpreter.run(query);
+            throw std::runtime_error("Expected a turtle query error from a read-only adapter");
+        } catch (const std::invalid_argument& error) {
+            if (std::string(error.what()).find("requires a writable argument adapter") == std::string::npos ||
+                query[0].hasArgumentStorage())
+                throw;
+        }
+    }
+}
+
 class System final : public core::SystemExecution<System, Rule, std::vector<Value>> {
 public:
     System() { core::render::initializeModuleClasses(); }
@@ -223,6 +254,7 @@ int main()
 {
     using namespace example;
     System system;
+    checkReadOnlyTurtle();
     auto distance = system.makeModule("F", {3});
     const TurtleValues arguments(distance);
     if (arguments.real(0) != 3 || arguments.extract<TOOLS(Vector3)>(0).check() || arguments.extract<int>(1).check())

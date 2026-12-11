@@ -4,7 +4,6 @@
 #include "../core/render/text.h"
 #include "../core/render/plot.h"
 #include <cmath>
-#include <iostream>
 #include <limits>
 #include <optional>
 
@@ -16,8 +15,6 @@ public:
     explicit NativeTurtleArguments(core::ParamModule& module) : TurtleArguments(*module.getClass()), module_(module) {}
 
     std::size_t size() const override { return module_.size(); }
-
-    bool isNone(std::size_t) const override { return false; }
 
     void setVector(const TOOLS(Vector3)& vector) override {
         core::render::writeTurtleVector(size(), vector,
@@ -50,9 +47,6 @@ public:
             },
             [&](const TOOLS(Vector3)& value) { appendVector(value); });
     }
-
-    void warning(const std::string& message) const override { std::clog << message << '\n'; }
-    void error(const std::string& message) const override { throw std::invalid_argument(message); }
 
 protected:
     bool readObject(std::size_t index, Object& value, bool checkOnly) const override {

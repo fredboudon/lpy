@@ -30,12 +30,12 @@ public:
     virtual int integer(std::size_t index) const { return get<int>(index); }
     virtual bool boolean(std::size_t index) const { return get<bool>(index); }
     virtual std::string string(std::size_t index) const { return get<std::string>(index); }
-    virtual bool isNone(std::size_t index) const = 0;
-    virtual void setVector(const TOOLS(Vector3)& vector) = 0;
-    virtual void setFrame(const TOOLS(Vector3)& position, const TOOLS(Vector3)& heading,
-                          const TOOLS(Vector3)& up, const TOOLS(Vector3)& left) = 0;
-    virtual void warning(const std::string& message) const = 0;
-    virtual void error(const std::string& message) const = 0;
+    virtual bool isNone(std::size_t) const { return false; }
+    virtual LPY_API void setVector(const TOOLS(Vector3)& vector);
+    virtual LPY_API void setFrame(const TOOLS(Vector3)& position, const TOOLS(Vector3)& heading,
+                                 const TOOLS(Vector3)& up, const TOOLS(Vector3)& left);
+    virtual LPY_API void warning(const std::string& message) const;
+    virtual LPY_API void error(const std::string& message) const;
 
     template<class T>
     class Extract {
@@ -65,6 +65,7 @@ protected:
     // extracting a value. A required read may propagate a conversion error.
     virtual bool readObject(std::size_t index, Object& value, bool checkOnly) const = 0;
     [[noreturn]] LPY_API void invalidArgument(std::size_t index, const char* expected, bool missing = false) const;
+    [[noreturn]] LPY_API void unsupportedQueryWrite() const;
 
 private:
     template<class T>

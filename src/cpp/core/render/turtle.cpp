@@ -30,6 +30,7 @@
 
 
 #include "turtle.h"
+#include <iostream>
 #include <sstream>
 #include <stdexcept>
 #include <unordered_map>
@@ -1273,6 +1274,34 @@ void clearModuleClasses()
     PREDEFINED_MODULE_APPLY(LPY_CLEAR_PREDEFINED)
 #undef LPY_CLEAR_PREDEFINED
     ModuleClassTable::get().clear();
+}
+
+void TurtleArguments::setVector(const TOOLS(Vector3)&)
+{
+    unsupportedQueryWrite();
+}
+
+void TurtleArguments::setFrame(const TOOLS(Vector3)&, const TOOLS(Vector3)&,
+                               const TOOLS(Vector3)&, const TOOLS(Vector3)&)
+{
+    unsupportedQueryWrite();
+}
+
+void TurtleArguments::warning(const std::string& message) const
+{
+    std::clog << message << '\n';
+}
+
+void TurtleArguments::error(const std::string& message) const
+{
+    throw std::invalid_argument(message);
+}
+
+void TurtleArguments::unsupportedQueryWrite() const
+{
+    const auto message = "Turtle query '" + name() + "' requires a writable argument adapter";
+    error(message);
+    throw std::invalid_argument(message);
 }
 
 void TurtleArguments::invalidArgument(std::size_t index, const char* expected, bool missing) const
