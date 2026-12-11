@@ -139,7 +139,7 @@ void LsysContext::done()
 
 void LsysContext::currentEvent()
 {
-    for (auto option = options.begin(); option != options.end(); ++option) (*option)->activateSelection();
+    activateOptions();
     Base::activate();
 }
 
@@ -163,7 +163,7 @@ LsysContext::pyturtle() {
 }
 
 LsysContext::LsysContext(const LsysContext& other)
-    : Base(other), turtle_in_interpretation(false), __selection_always_required(other.__selection_always_required),
+    : Base(other, OptionRegistration::Deferred), turtle_in_interpretation(false), __selection_always_required(other.__selection_always_required),
       __selection_requested(false), __warn_with_sharp_module(other.__warn_with_sharp_module),
       __nbargs_of_starteach(0), __nbargs_of_start(0), __nbargs_of_endeach(0), __nbargs_of_end(0),
       __multicore(false)
@@ -173,7 +173,7 @@ LsysContext::LsysContext(const LsysContext& other)
 }
 
 LsysContext::LsysContext(const boost::python::dict& locals)
-    : turtle_in_interpretation(false), __locals(locals), __selection_always_required(false),
+    : Base(OptionRegistration::Deferred), turtle_in_interpretation(false), __locals(locals), __selection_always_required(false),
       __selection_requested(false), __warn_with_sharp_module(true),
       __nbargs_of_starteach(0), __nbargs_of_start(0), __nbargs_of_endeach(0),
       __nbargs_of_end(0), __multicore(false)
@@ -234,12 +234,7 @@ void LsysContext::init_options()
 		option->addValue("Cython",&Compilation::setCompiler,Compilation::eCython,"Use Cython compiler.");
 	option->setDefault(Compilation::eDefaultCompiler);
 	option->setGlobal(true);
-	/** optimization option */
-	option = options.add("Optimization","Specify the level of optimization to use","Compilation");
-	option->addValue("Level 0",this,&LsysContext::setOptimizationLevel,0,"Use Level 0.");
-	option->addValue("Level 1",this,&LsysContext::setOptimizationLevel,1,"Use Level 1.");
-	option->addValue("Level 2",this,&LsysContext::setOptimizationLevel,2,"Use Level 2.");
-	option->setDefault(DEFAULT_OPTIMIZATION_LEVEL);
+    addExecutionOption(ExecutionOption::Optimization);
 	/** module matching option */
 	option = options.add("Module matching","Specify the way modules are matched to rules pattern","Matching");
 	option->addValue("Simple",&MatchingEngine::setModuleMatchingMethod,MatchingEngine::eMSimple,"Simple module matching : Same name and same number of arguments . '*' module allowed.");
@@ -261,16 +256,8 @@ void LsysContext::init_options()
 	option->addValue("As Multiscale AxialTree",&MatchingEngine::setStringMatchingMethod,MatchingEngine::eMScaleAxialTree,"String is considered as a multi scale axial tree and some modules can be skipped according to module scale.");
 	option->setDefault(MatchingEngine::eDefaultStringMatching);
 	option->setGlobal(true);
-	/** early return when no matching option */
-	option = options.add("Early return when no matching","Set whether the L-systems end prematurely if no matching has occured in the last iteration.","Processing");
-	option->addValue("Disabled",this,&LsysContext::setReturnIfNoMatching,false,"Disable early return.");
-	option->addValue("Enabled",this,&LsysContext::setReturnIfNoMatching,true,"Enable early return.");
-	option->setDefault(0);
-
-    option = options.add("Axiom decomposition","Set whether the axiom is immediatly decomposed.","Processing");
-    option->addValue("Disabled",this,&LsysContext::enableAxiomDecomposition,false,"Disable early return.");
-    option->addValue("Enabled",this,&LsysContext::enableAxiomDecomposition,true,"Enable early return.");
-    option->setDefault(0);
+    addExecutionOption(ExecutionOption::NoMatch);
+    addExecutionOption(ExecutionOption::AxiomDecomposition);
 
 #if (PGL_VERSION >= 0x020B00)
     /** warn if turtle has invalid value option */
@@ -302,25 +289,12 @@ void LsysContext::init_options()
     option->setDefault(0);
 #endif
 
-    option = options.add("Bracket mapping optimization","Specify the level of optimization of mapping brackets for lstring traversal.","Processing");
-    option->addValue("Disabled",this,&LsysContext::setBracketMappingOptimLevel,0,"Disable brackets mapping optimization.");
-    option->addValue("On the fly",this,&LsysContext::setBracketMappingOptimLevel,1,"Enable brackets mapping on the fly.");
-    option->addValue("As preprocessing",this,&LsysContext::setBracketMappingOptimLevel,2,"Compute brackets mapping as preprocessing of each step.");
-    option->setDefault(0);
-
+    addExecutionOption(ExecutionOption::BracketMapping);
 	/** selection required option */
 	option = options.add("Selection Always Required","Set whether selection check in GUI is required or not. Selection is then transform in X module in the Lstring.","Interaction");
 	option->addValue("Disabled",this,&LsysContext::setSelectionAlwaysRequired,false,"Disable Selection Check.");
 	option->addValue("Enabled",this,&LsysContext::setSelectionAlwaysRequired,true,"Enable Selection Check.");
 	option->setDefault(0);
-}
-
-void LsysContext::setReturnIfNoMatching(bool enabled)
-{
-    Base::setReturnIfNoMatching(enabled);
-    auto* option = options.find("Early return when no matching");
-    const std::size_t selection = enabled ? 1 : 0;
-    if (option && option->getCurrentValueId() != selection) option->setSelection(selection);
 }
 
 void LsysContext::resetBackendState()
@@ -884,17 +858,6 @@ LsysContext::setWarnWithSharpModule(bool enabled)
     if (__warn_with_sharp_module != enabled){
         __warn_with_sharp_module = enabled;
         options.setSelection("Warning with sharp module",(size_t)__warn_with_sharp_module);
-    }
-}
-
-/*---------------------------------------------------------------------------*/
-
-void
-LsysContext::enableAxiomDecomposition(bool enabled)
-{
-    if (axiomDecompositionEnabled() != enabled){
-        setAxiomDecomposition(enabled);
-        options.setSelection("Axiom decomposition",(size_t)enabled);
     }
 }
 

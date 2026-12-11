@@ -35,20 +35,22 @@ LsysContextWithProduction::ProductionScope::~ProductionScope()
     activeProductionScope() = previous_;
 }
 
-LsysContext::LsysContext()
+LsysContext::LsysContext(OptionRegistration registration)
 {
     // Keep both shared registries alive through destruction of static contexts.
     (void)stack();
     (void)ModuleClassTable::get();
+    if (registration == OptionRegistration::Standard) addStandardOptions();
 }
 
-LsysContext::LsysContext(const LsysContext& other)
+LsysContext::LsysContext(const LsysContext& other, OptionRegistration registration)
     : return_if_no_matching(other.return_if_no_matching), optimizationLevel(other.optimizationLevel),
       direction_(other.direction_), group_(other.group_), axiomDecomposition_(other.axiomDecomposition_),
       frameDisplayed_(other.frameDisplayed_), animationEnabled_(other.animationEnabled_),
       animationTimestep_(other.get_animation_timestep())
 {
     (void)stack();
+    if (registration == OptionRegistration::Standard) addStandardOptions();
 }
 
 LsysContext& LsysContext::operator=(const LsysContext& other)
@@ -67,6 +69,73 @@ LsysContext& LsysContext::operator=(const LsysContext& other)
 }
 
 LsysContext::~LsysContext() { detachContext(); }
+
+void LsysContext::addStandardOptions()
+{
+    addExecutionOption(ExecutionOption::Optimization);
+    addExecutionOption(ExecutionOption::NoMatch);
+    addExecutionOption(ExecutionOption::AxiomDecomposition);
+    addExecutionOption(ExecutionOption::BracketMapping);
+}
+
+void LsysContext::addExecutionOption(ExecutionOption entry)
+{
+    switch (entry) {
+    case ExecutionOption::Optimization: {
+        auto* option = options.add("Optimization", "Specify the level of optimization to use", "Compilation");
+        option->addValue("Level 0", this, &LsysContext::setOptimizationLevel, 0, "Use Level 0.");
+        option->addValue("Level 1", this, &LsysContext::setOptimizationLevel, 1, "Use Level 1.");
+        option->addValue("Level 2", this, &LsysContext::setOptimizationLevel, 2, "Use Level 2.");
+        option->setDefault(DEFAULT_OPTIMIZATION_LEVEL);
+        break;
+    }
+    case ExecutionOption::NoMatch: {
+        auto* option = options.add("Early return when no matching",
+                                   "Stop derivation when the last iteration had no match.", "Processing");
+        option->addValue("Disabled", this, &LsysContext::setReturnIfNoMatching, false, "Disable early return.");
+        option->addValue("Enabled", this, &LsysContext::setReturnIfNoMatching, true, "Enable early return.");
+        break;
+    }
+    case ExecutionOption::AxiomDecomposition: {
+        auto* option = options.add("Axiom decomposition", "Specify whether to decompose the axiom immediately.", "Processing");
+        option->addValue("Disabled", this, &LsysContext::enableAxiomDecomposition, false, "Keep the axiom as defined.");
+        option->addValue("Enabled", this, &LsysContext::enableAxiomDecomposition, true, "Decompose the axiom.");
+        break;
+    }
+    case ExecutionOption::BracketMapping: {
+        auto* option = options.add("Bracket mapping optimization", "Set when to map brackets during traversal.", "Processing");
+        option->addValue("Disabled", this, &LsysContext::setBracketMappingOptimLevel, 0, "Disable brackets mapping optimization.");
+        option->addValue("On the fly", this, &LsysContext::setBracketMappingOptimLevel, 1, "Map brackets during traversal.");
+        option->addValue("As preprocessing", this, &LsysContext::setBracketMappingOptimLevel, 2, "Map brackets before each step.");
+        break;
+    }
+    }
+}
+
+void LsysContext::activateOptions()
+{
+    for (auto* option : options)
+        if (!option->empty()) option->activateSelection();
+}
+
+void LsysContext::syncOptionSelection(const char* name, std::size_t selection)
+{
+    auto* option = options.find(name);
+    if (option && option->getCurrentValueId() != selection) option->setSelection(selection);
+}
+
+void LsysContext::setReturnIfNoMatching(bool enabled)
+{
+    return_if_no_matching = enabled;
+    syncOptionSelection("Early return when no matching", enabled);
+}
+
+void LsysContext::enableAxiomDecomposition(bool enabled)
+{
+    if (axiomDecompositionEnabled() == enabled) return;
+    setAxiomDecomposition(enabled);
+    syncOptionSelection("Axiom decomposition", enabled);
+}
 
 HookResult LsysContext::invokeHook(const HookEvent& event)
 {

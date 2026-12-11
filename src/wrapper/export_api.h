@@ -84,6 +84,13 @@ struct ContextBindings : boost::python::def_visitor<ContextBindings<Context, Tre
                 context.done();
                 return false;
             })
+            .add_property("options", make_function(+[](Context& context) -> auto& { return context.options; },
+                                                   return_internal_reference<>()))
+            .def("activateOptions", &Context::activateOptions)
+            .add_property("animation_timestep", &Context::get_animation_timestep, &Context::set_animation_timestep)
+            .def("frameDisplay", &Context::frameDisplay, (arg("enabled") = true))
+            .def("isFrameDisplayed", &Context::isFrameDisplayed)
+            .def("isAnimationEnabled", &Context::isAnimationEnabled)
             .add_property("direction", &Context::getDirection, &Context::setDirection)
             .add_property("group", &Context::getGroup, &Context::useGroup)
             .add_property("returnIfNoMatching", +[](const Context& context) { return context.return_if_no_matching; },

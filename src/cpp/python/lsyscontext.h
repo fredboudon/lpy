@@ -230,23 +230,15 @@ public:
   inline bool warnWithSharpModule() const { return __warn_with_sharp_module; }
   void setWarnWithSharpModule(bool);
 
-  /// Specify whether the axiom should be decomposed
-  void enableAxiomDecomposition(bool);
-
   /// Specify the multicore rewritting option
   inline bool multicoreProcessing() const { return __multicore; }
   void setMulticoreProcessing(bool enabled) { __multicore = enabled; }
-
-  void setBracketMappingOptimLevel(int level) { Base::setBracketMappingOptimLevel(level); }
 
   /** Turtles and interpretation structures */
   PGL(PglTurtle) turtle;
   PGL(Turtle)    envturtle;
   boost::python::object _pyturtle;
   boost::python::object& pyturtle();
-
-  /** Context options */
-  core::LsysOptions options;
 
   /** module declaration. */
   void declare(const std::string& modules);
@@ -260,12 +252,8 @@ public:
   void setModuleScale(const std::string& modules, int scale);
 
 
-  /// return if no matching
-  void setReturnIfNoMatching(bool enabled) override;
-
   /// optimization level
   static const int DEFAULT_OPTIMIZATION_LEVEL;
-  void setOptimizationLevel(int level) { Base::setOptimizationLevel(level); }
 
   bool turtle_in_interpretation;
   inline void setTurtleInIntepretation(bool enabled) { turtle_in_interpretation = enabled; }

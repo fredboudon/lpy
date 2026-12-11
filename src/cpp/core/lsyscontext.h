@@ -3,6 +3,7 @@
 
 #include "axialtree.h"
 #include "global.h"
+#include "lsysoptions.h"
 #include "render/scene_cache.h"
 #include <functional>
 #include <atomic>
@@ -51,7 +52,11 @@ public:
     bool return_if_no_matching = false;
     int optimizationLevel = DEFAULT_OPTIMIZATION_LEVEL;
 
-    virtual void setReturnIfNoMatching(bool enabled) { return_if_no_matching = enabled; }
+    LsysOptions options;
+    void activateOptions();
+
+    virtual void setReturnIfNoMatching(bool enabled);
+    void enableAxiomDecomposition(bool enabled);
     void setOptimizationLevel(int level) { optimizationLevel = level; }
     void setDirection(eDirection direction) { direction_ = direction; }
     eDirection getDirection() const { return direction_; }
@@ -95,8 +100,12 @@ public:
     void undeclareModule(const std::string& name);
 
 protected:
-    LsysContext();
-    LsysContext(const LsysContext& other);
+    enum class OptionRegistration { Standard, Deferred };
+    explicit LsysContext(OptionRegistration registration = OptionRegistration::Standard);
+    LsysContext(const LsysContext& other, OptionRegistration registration = OptionRegistration::Standard);
+    enum class ExecutionOption { Optimization, NoMatch, AxiomDecomposition, BracketMapping };
+    void addExecutionOption(ExecutionOption option);
+    void syncOptionSelection(const char* name, std::size_t selection);
     LsysContext& operator=(const LsysContext& other);
 
     void setIterationNb(std::size_t index) { iteration_.store(index, std::memory_order_relaxed); }
@@ -148,6 +157,7 @@ protected:
     void swapDeclarations(Declarations& other);
 
 private:
+    void addStandardOptions();
     ModuleClassPtr findScopedModule(const std::string& name) const;
     static void removeAlias(const std::string& name, const Alias& alias);
     void activateModules();
@@ -246,6 +256,10 @@ public:
     }
 
 protected:
+    using LsysContext::LsysContext;
+    LsysContextWithProduction() = default;
+    LsysContextWithProduction(const LsysContextWithProduction& other, OptionRegistration registration)
+        : LsysContext(other, registration) {}
     using PendingProduction = ProductionBuffer;
 
     virtual PendingProduction* productionBuffer(bool create) const = 0;

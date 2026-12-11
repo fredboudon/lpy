@@ -18,7 +18,6 @@ public:
     static LsysContext* current() { return dynamic_cast<LsysContext*>(activeContext()); }
     static LsysContext* currentContext() { return current(); }
     using core::LsysContext::setIterationNb;
-    void enableAxiomDecomposition(bool enabled) { setAxiomDecomposition(enabled); }
 
     core::ModuleClassPtr declare(const std::string& name, const std::vector<std::string>& parameters = {}) {
         return declareModule(name, parameters);

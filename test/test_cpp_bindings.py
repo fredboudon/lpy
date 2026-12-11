@@ -248,6 +248,22 @@ def test_context_clear_resets_derivation_and_production(context_type):
         assert not context.isDeclared("ClearContextModule")
 
 
+@pytest.mark.parametrize("context_type", [LsysContext, LsysContextCpp])
+def test_context_exposes_shared_execution_options(context_type):
+    context = context_type()
+    context.options.setSelection("Early return when no matching", 1)
+    context.options.setSelection("Axiom decomposition", 1)
+    context.options.setSelection("Bracket mapping optimization", 2)
+    context.activateOptions()
+    assert context.returnIfNoMatching
+    assert context.axiomDecompositionEnabled
+    assert context.bracketMappingOptimLevel == 2
+    context.animation_timestep = 0.125
+    context.frameDisplay(False)
+    assert context.animation_timestep == 0.125
+    assert not context.isFrameDisplayed()
+
+
 def test_typed_param_module_round_trips_through_a_native_axial_tree_and_rule():
     system = LsystemCpp()
     values = [True, 2**53 + 1, 2**64 - 1, "é\0x"]
