@@ -29,7 +29,7 @@
  */
 
 #include "python/plot/interpretation.h"
-#include "python/axialtree.h"
+#include "python/axialtree_io.h"
 
 #include <boost/python.hpp>
 

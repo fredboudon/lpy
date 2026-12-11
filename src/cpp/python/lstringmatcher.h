@@ -28,7 +28,7 @@
 # ---------------------------------------------------------------------------
 */
 
-#include "axialtree.h"
+#include "axialtree_io.h"
 #include "lsyscontext.h"
 #include "matching.h"
 #include "../core/contextquery.h"

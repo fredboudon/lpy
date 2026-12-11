@@ -30,7 +30,7 @@
 */
 
 #include "../module.h"
-#include "../axialtree.h"
+#include "../axialtree_io.h"
 #include "interpretation.h"
 #include "../lsyscontext.h"
 #include "../../core/tracker.h"

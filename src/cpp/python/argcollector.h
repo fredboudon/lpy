@@ -31,7 +31,11 @@
 #ifndef __arg_collector_h__
 #define __arg_collector_h__
 
+#include "../core/lpy_config.h"
 #include <plantgl/python/boost_python.h>
+#include <deque>
+#include <string>
+#include <vector>
 
 #ifndef bp
 #define bp boost::python

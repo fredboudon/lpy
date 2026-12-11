@@ -31,7 +31,7 @@
 #ifndef __LSYSCONTEXT_H__
 #define __LSYSCONTEXT_H__
 
-#include "axialtree.h"
+#include "axialtree_io.h"
 #include "../core/lsyscontext.h"
 #include "../core/lsysoptions.h"
 #include "paramproduction.h"

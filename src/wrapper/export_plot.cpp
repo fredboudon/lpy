@@ -29,7 +29,7 @@
  */
 
 #include "python/plot/plot.h"
-#include "python/axialtree.h"
+#include "python/axialtree_io.h"
 
 #include <boost/python.hpp>
 #include <plantgl/scenegraph/pgl_version.h>

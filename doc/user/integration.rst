@@ -361,7 +361,12 @@ Both backends define their ``detail::MatchingBackend`` in
 ``MatchingEngine`` alias.
 ``matching.cpp`` implements the exported ``MatchingEngine`` facade.
 ``matching_compat.cpp`` implements the historical ``MatchingImplementation``
-entry points.
+entry points. The Python capture collector implementations live in
+``argcollector_impl.h``.
+
+The Python helpers that parse, convert and format the core's ``AxialTree``
+live in ``axialtree_io.h`` and ``axialtree_io.cpp``. The historical Python
+includes ``argcollector_core.h`` and ``axialtree.h`` still work.
 
 .. _backend-turtle-adapter:
 

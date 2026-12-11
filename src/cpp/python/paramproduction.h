@@ -31,7 +31,7 @@
 #ifndef __lpy_param_prod_h__
 #define __lpy_param_prod_h__
 
-#include "axialtree.h"
+#include "axialtree_io.h"
 #include <plantgl/tool/util_hashmap.h>
 #include <queue>
 

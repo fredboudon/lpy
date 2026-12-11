@@ -28,7 +28,7 @@
  # ---------------------------------------------------------------------------
  */
 
-#include "python/axialtree.h"
+#include "python/axialtree_io.h"
 #include "python/matching.h"
 #include "python/patternstring.h"
 #include "python/nodemodule.h"

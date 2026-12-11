@@ -3,7 +3,7 @@
 
 #include "nativevalues.h"
 #include "../core/matching.h"
-#include "argcollector_core.h"
+#include "argcollector_impl.h"
 #include "axialtree_iter.h"
 #include "nodemodule.h"
 #include "patternstring.h"

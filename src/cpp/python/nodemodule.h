@@ -31,7 +31,7 @@
 #ifndef __lpy_node_module_h__
 #define __lpy_node_module_h__
 
-#include "axialtree.h"
+#include "axialtree_io.h"
 
 namespace lpy::python {
 

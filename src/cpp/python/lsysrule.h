@@ -31,7 +31,7 @@
 #ifndef __lpy_lsysrule_h__
 #define __lpy_lsysrule_h__
 
-#include "axialtree.h"
+#include "axialtree_io.h"
 #include "patternstring.h"
 #include "matching.h"
 #include "../core/lsysrule.h"

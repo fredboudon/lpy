@@ -31,7 +31,7 @@
 #ifndef __PGL_AXIALTREE_ITER_H__
 #define __PGL_AXIALTREE_ITER_H__
 
-#include "axialtree.h"
+#include "axialtree_io.h"
 #include "../core/axialtree_manip.h"
 #include <plantgl/python/exception.h>
 
