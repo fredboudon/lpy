@@ -146,15 +146,6 @@ protected:
         return rules.empty() ? source : recursiveStep(source, rules, depth, prepare).output;
     }
 
-    template<class Dispatch>
-    String interpretString(String& source, const RuleMap& rules, Dispatch dispatch) const {
-        if (source.empty()) return source;
-        dispatch(DerivationHook::StartInterpretation, source);
-        auto output = rewriteRecursively(source, rules, interpretationMaxDepth());
-        dispatch(DerivationHook::EndInterpretation, source);
-        return output;
-    }
-
     String decomposeString(const String& source, std::size_t group) const {
         return rewriteRecursively(source, selectRules(eDecomposition, group, eForward), decompositionDepth_);
     }

@@ -105,14 +105,18 @@ public:
   PGL(ScenePtr) renderScene(const core::AxialTree& commands) const;
 
   /** Plot and interpret */
-  void plot( core::AxialTree& workstring, bool checkLastComputedScene =  false);
+  void plot(core::AxialTree& workstring, bool checkLastComputedScene = false);
+  void plot(const core::AxialTree& workstring, bool checkLastComputedScene = false);
 
   inline void turtle_interpretation( core::AxialTree& workstring)
   { turtle_interpretation(workstring,__context.envturtle); }
   void turtle_interpretation( core::AxialTree& workstring, PGL::Turtle& t );
-  PGL(ScenePtr) sceneInterpretation( core::AxialTree& workstring );
+  PGL(ScenePtr) sceneInterpretation(core::AxialTree& workstring);
+  PGL(ScenePtr) sceneInterpretation(const core::AxialTree& workstring);
 
   core::AxialTree interpret(core::AxialTree& workstring);
+  core::AxialTree interpret(const core::AxialTree& workstring)
+  { auto working = workstring; return interpret(working); }
 
   // interpret the string and plot it module by module
   void stepInterpretation(core::AxialTree& workstring);
@@ -262,7 +266,6 @@ protected:
  void __apply_pre_process(core::AxialTree& workstring, bool starteach = true);
  PGL(ScenePtr) __apply_post_process(core::AxialTree& workstring, bool endeach = true);
 
-  size_t __currentGroup = 0;
   mutable LocalContext __context;
 
 

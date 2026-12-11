@@ -287,7 +287,7 @@ void Lsystem::load(const std::string& source, const std::string& filename, std::
         context.__selection_message, context.__warn_with_sharp_module, context.__animation_step,
         context.__animation_enabled, context.__nbargs_of_starteach, context.__nbargs_of_start,
         context.__nbargs_of_endeach, context.__nbargs_of_end, context.__paramproductions,
-        context.__multicore, context.turtle_in_interpretation, __currentGroup, lastComputedScene_);
+        context.__multicore, context.turtle_in_interpretation, lastComputedScene_);
     auto previousSettings = std::apply([](const auto&... values) { return std::make_tuple(values...); }, settings);
     const auto direction = context.getDirection();
     const auto group = context.getGroup();
@@ -627,7 +627,6 @@ core::AxialTree Lsystem::deriveWithPythonHooks(const core::AxialTree& wstring, s
         const auto direction = getDirection();
         const auto group = __context.getGroup();
         if (group > nbGroups()) LsysWarning("Group not valid.");
-        __currentGroup = group;
         return IterationControl{direction, group};
     };
     const auto after = [&](core::AxialTree& source, size_t index) {
@@ -742,10 +741,16 @@ Lsystem::__apply_post_process(core::AxialTree& workstring, bool endeach)
 }
 
 
+void Lsystem::plot(core::AxialTree& workstring, bool checkLastComputedScene)
+{
+    plot(std::as_const(workstring), checkLastComputedScene);
+}
+
 void
-Lsystem::plot( core::AxialTree& workstring, bool checkLastComputedScene ){
+Lsystem::plot(const core::AxialTree& workstring, bool checkLastComputedScene) {
     ACQUIRE_RESSOURCE
-    __plot(workstring,checkLastComputedScene);
+    auto working = workstring;
+    __plot(working, checkLastComputedScene);
     RELEASE_RESSOURCE
 }
 
@@ -757,11 +762,16 @@ Lsystem::turtle_interpretation( core::AxialTree& workstring, PGL::Turtle& t )
   RELEASE_RESSOURCE
 }
 
-ScenePtr Lsystem::sceneInterpretation( core::AxialTree& workstring )
+ScenePtr Lsystem::sceneInterpretation(core::AxialTree& workstring)
+{
+    return sceneInterpretation(std::as_const(workstring));
+}
+
+ScenePtr Lsystem::sceneInterpretation(const core::AxialTree& workstring)
 {
   ACQUIRE_RESSOURCE
-  return __sceneInterpretation(workstring);
-  RELEASE_RESSOURCE
+  auto working = workstring;
+  return __sceneInterpretation(working);
 }
 
 ScenePtr Lsystem::__sceneInterpretation(core::AxialTree& source)
@@ -775,7 +785,7 @@ void Lsystem::stepInterpretation(core::AxialTree& wstring)
 {
   ACQUIRE_RESSOURCE
   if ( wstring.empty() )return;
-  const auto interpretation = selectInterpretationRules(__currentGroup);
+  const auto interpretation = selectInterpretationRules(__context.getGroup());
   __recursiveStepInterpretation(wstring,interpretation,__context.turtle,__context.pyturtle(),interpretationDepth_);
   RELEASE_RESSOURCE
 }
@@ -832,7 +842,7 @@ core::AxialTree Lsystem::__interpretWithTurtle(core::AxialTree& source, PGL::Tur
         return {};
     }
     if (pyturtle == boost::python::object()) pyturtle = boost::python::object(boost::cref(turtle));
-    const auto rules = selectInterpretationRules(__currentGroup);
+    const auto rules = selectInterpretationRules(__context.getGroup());
     TurtleInterpreter interpreter(turtle, pyturtle, __context);
     if (rules.empty()) return interpretTree(source, nullptr, interpreter, interpretationDepth_, collect);
     ContextMaintainer context(&__context);

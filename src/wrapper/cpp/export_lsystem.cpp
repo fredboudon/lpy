@@ -91,6 +91,8 @@ void export_cpp_lsystem()
         .def("simulate", simulate, (bp::arg("iterations") = bp::object()),
              "Derive the axiom and return its final interpretation as an AxialTree.")
         .def("interpret", +[](const Lsystem& system, const bp::object& source) {
+            bp::extract<core::AxialTree&> tree(source);
+            if (tree.check()) return system.interpret(tree());
             return system.interpret(module_string<core::ParamModule>(source));
         }, bp::arg("source"))
         .def("sceneInterpretation", +[](const Lsystem& system, const bp::object& source) {

@@ -88,14 +88,10 @@ public:
     LPY_CPP_API void applyTurtleQueries(core::AxialTree& commands) const;
     LPY_CPP_API PGL::ScenePtr renderScene(const core::AxialTree& commands) const;
 
+    LPY_CPP_API core::AxialTree interpret(core::AxialTree& source) const;
     core::AxialTree interpret(const core::AxialTree& source) const {
-        core::ContextMaintainer<LsysContext> scope(&context_);
-        const auto rules = selectInterpretationRules(getGroup());
-        if (!context_.hasHook(DerivationHook::StartInterpretation) && !context_.hasHook(DerivationHook::EndInterpretation))
-            return rewriteRecursively(source, rules, interpretationMaxDepth());
         auto working = source;
-        return interpretString(working, rules,
-            [this](DerivationHook hook, core::AxialTree& input) { context_.runHook(hook, input); });
+        return interpret(working);
     }
     LPY_CPP_API void plot(const core::AxialTree& source, bool checkLastComputedScene = false) const;
     LPY_CPP_API PGL::ScenePtr sceneInterpretation(const core::AxialTree& source) const;

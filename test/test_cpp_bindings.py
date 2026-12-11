@@ -3035,3 +3035,16 @@ F --> F
         assert sizes == [2, 3, 2, 4, 0, 1]
     finally:
         lpy.cleanPlotter()
+
+
+@pytest.mark.parametrize("system_type", [lpy.Lsystem, LsystemCpp])
+def test_integrated_interpretation_separates_render_and_query_updates(system_type):
+    system = system_type()
+    tree = AxialTree([system.makeModule("F", 2), system.makeModule("GetPos", 0, 0, 0)])
+    query = tree[1]
+
+    assert len(system.sceneInterpretation(tree)) == 1
+    assert query.args == [0, 0, 0]
+    commands = system.interpret(tree)
+    assert query.args == pytest.approx([0, 0, 2])
+    assert commands[1].args == pytest.approx([0, 0, 2])

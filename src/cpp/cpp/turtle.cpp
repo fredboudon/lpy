@@ -194,6 +194,15 @@ PGL::ScenePtr Lsystem::renderScene(const core::AxialTree& commands) const
     return core::render::sceneFromCommands(commands, turtle, nativeTurtleAdapter, nativeTurtleError);
 }
 
+core::AxialTree Lsystem::interpret(core::AxialTree& source) const
+{
+    core::ContextMaintainer<LsysContext> scope(&context_);
+    PGL::PglTurtle turtle;
+    ModelInterpreter interpreter(turtle, context_);
+    const auto rules = selectInterpretationRules(getGroup());
+    return interpretTree(source, rules.empty() ? nullptr : &rules, interpreter, interpretationMaxDepth(), true);
+}
+
 PGL::ScenePtr Lsystem::sceneInterpretation(const core::AxialTree& source) const
 {
     core::ContextMaintainer<LsysContext> scope(&context_);
