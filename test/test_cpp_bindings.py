@@ -2964,6 +2964,31 @@ production:
     assert system.derive()[0].args == [expected_values, expected_type]
 
 
+@pytest.mark.parametrize(("axiom", "pattern", "observation", "foreign", "expected"), [
+    ("Z", "x(A(a,b),0) < Z", "(a, b, a is b)", False, ([], [], True)),
+    ("A(1) B(9) A(2) Z", "x(or(A(a),B(b)),3) < Z", "(a, b)", False, ([1, None, 2], [None, 9, None])),
+    ('A("first","second") A("third") Z', "x(A(*items),2) < Z",
+     "(type(items).__name__, [type(part).__name__ for part in items], [list(part) for part in items])",
+     True, ("list", ["ArgList", "ArgList"], [["first", "second"], ["third"]])),
+])
+def test_python_repetition_captures_keep_order_and_container_types(axiom, pattern, observation, foreign, expected):
+    system = lpy.Lsystem()
+    system.setCode(f"""\
+observed = []
+Axiom: {axiom}
+production:
+{pattern}:
+    observed.append({observation})
+""")
+    if foreign:
+        native = LsystemCpp()
+        native.setCode(f"Axiom: {axiom}")
+        system.derive(native.axiom, 0, 1)
+    else:
+        system.derive()
+    assert system.context()["observed"] == [expected]
+
+
 def test_native_rule_captures_and_emits_default_getpos_vector():
     from openalea.plantgl.all import Vector3
 

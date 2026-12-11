@@ -128,17 +128,8 @@ struct NativeMatching : core::ModuleArgumentReader<ParamModule::ParameterList> {
     static void append_modargs(Arguments& captures, const ParameterList& values) {
         for (const auto& value : values) append_arg_ref(captures, value);
     }
-    static Arguments fusion_args(const std::vector<Arguments>& rows) {
-        Arguments captures;
-        if (rows.empty()) return captures;
-        for (std::size_t index = 0; index < rows.front().size(); ++index) {
-            MatchValue::List column;
-            column.reserve(rows.size());
-            for (const auto& row : rows) column.push_back(row.at(index));
-            captures.push_back({std::move(column)});
-        }
-        return captures;
-    }
+    static std::size_t capture_count(const Arguments& captures) { return captures.size(); }
+    static const MatchValue& capture_at(const Arguments& captures, std::size_t index) { return captures.at(index); }
 };
 
 } // namespace detail

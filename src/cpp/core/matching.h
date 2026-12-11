@@ -39,6 +39,8 @@ struct MatchingBackendDefaults {
     using Arguments = Captures;
     using Value = typename Captures::value_type;
 
+    static std::size_t capture_count(const Arguments& captures) { return captures.size(); }
+    static const Value& capture_at(const Arguments& captures, std::size_t index) { return captures.at(index); }
     static void append_arg(Arguments& captures, const Value& value) { captures.push_back(value); }
     static void append_arg_ref(Arguments& captures, const Value& value) { append_arg(captures, value); }
     static void append_args(Arguments& captures, const Arguments& values) {
@@ -77,6 +79,27 @@ template<class Backend>
 inline constexpr bool usesMatchingPackBuilders<Backend, std::void_t<
     decltype(Backend::pack_positional(std::declval<typename Backend::Arguments&&>(), false)),
     decltype(Backend::make_keyword_pack())>> = true;
+
+template<class Backend, class = void>
+inline constexpr bool usesMatchingRepetitionBuilder = false;
+
+template<class Backend>
+inline constexpr bool usesMatchingRepetitionBuilder<Backend, std::void_t<
+    decltype(Backend::pack_positional(std::declval<typename Backend::Arguments&&>(), false)),
+    decltype(Backend::capture_count(std::declval<const typename Backend::Arguments&>())),
+    decltype(Backend::capture_at(std::declval<const typename Backend::Arguments&>(), std::size_t{}))>> = true;
+
+template<class Captures, class = void>
+inline constexpr bool canReserveMatchingCaptures = false;
+
+template<class Captures>
+inline constexpr bool canReserveMatchingCaptures<Captures,
+    std::void_t<decltype(std::declval<Captures&>().reserve(std::size_t{}))>> = true;
+
+template<class Captures>
+void reserveMatchingCaptures(Captures& captures, std::size_t count) {
+    if constexpr (canReserveMatchingCaptures<Captures>) captures.reserve(count);
+}
 } // namespace detail
 
 // The backend supplies value conversions and language-specific capture objects.
@@ -249,8 +272,10 @@ private:
                                 std::size_t endNamed, bool single, bool wildcard, bool constraints) {
         if constexpr (detail::usesMatchingPackBuilders<Backend>) {
             Arguments values;
-            if (single && wildcard) Backend::append_arg(values, Backend::name_value(module));
             const auto size = module.size();
+            const auto namedCount = endNamed - std::max(firstNamed, std::min(fixed, endNamed));
+            detail::reserveMatchingCaptures(values, size - fixed - namedCount + std::size_t(single && wildcard));
+            if (single && wildcard) Backend::append_arg(values, Backend::name_value(module));
             for (std::size_t index = fixed; index < size; ++index) {
                 if (index < firstNamed || index >= endNamed)
                     Backend::append_arg_ref(values, Backend::argument_at(module, index));
@@ -312,6 +337,28 @@ private:
         return true;
     }
 
+    static Arguments repetition_captures(const std::vector<Arguments>& rows) {
+        if constexpr (detail::usesMatchingRepetitionBuilder<Backend>) {
+            Arguments captures;
+            const auto columns = Backend::capture_count(rows.front());
+            if (std::any_of(rows.begin() + 1, rows.end(), [&](const Arguments& row) {
+                    return Backend::capture_count(row) < columns;
+                }))
+                throw std::out_of_range("Inconsistent repetition capture widths");
+
+            detail::reserveMatchingCaptures(captures, columns);
+            for (std::size_t index = 0; index < columns; ++index) {
+                Arguments column;
+                detail::reserveMatchingCaptures(column, rows.size());
+                for (const auto& row : rows) Backend::append_arg(column, Backend::capture_at(row, index));
+                Backend::append_arg(captures, Backend::pack_positional(std::move(column), false));
+            }
+            return captures;
+        } else {
+            return Backend::fusion_args(rows);
+        }
+    }
+
     template<bool Reverse, class TryMatch>
     static bool match_subpatterns(const PatternModule& pattern, TryMatch tryMatch, Arguments& captures) {
         Arguments matched;
@@ -330,7 +377,7 @@ private:
             if (rows.empty()) Backend::append_n_arg(matched, repeated.getVarNb(), Backend::empty_list());
             else {
                 if constexpr (Reverse) std::reverse(rows.begin(), rows.end());
-                matched = Backend::fusion_args(rows);
+                matched = repetition_captures(rows);
             }
         } else {
             bool found = false;

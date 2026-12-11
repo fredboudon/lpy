@@ -52,6 +52,9 @@ struct PythonMatching : ArgsCollector, core::ModuleArgumentReader<ParamModule::P
         pack[name] = value;
     }
 
+    static std::size_t capture_count(const Arguments& captures) { return len(captures); }
+    static bp::object capture_at(const Arguments& captures, std::size_t index) { return captures[index]; }
+
     static const PatternString& subpattern(const LsysVar& variable) {
         return bp::extract<const PatternString&>(variable.getPyValue())();
     }
