@@ -151,14 +151,12 @@ Implementing a backend
 ----------------------
 
 A typed backend derives from
-``lpy::core::SystemExecution<Backend, Rule, ModuleArguments>``. Use
-``lpy::core::MatchingRule`` for a rule with language-specific parameters.
+``lpy::core::SystemExecution<Backend, Rule, ModuleArguments>``.
 The system provides the public execution, interpretation, animation and
-recording interfaces. For an in-memory backend, construct the axiom and
-rules directly. Add a source loader when the language needs ``read()`` and
-``setCode()``. Match captures and construct typed parameters in the language
-adapter. Hook dispatch, viewer callbacks, source loading and parallel rule
-execution are optional capabilities.
+recording interfaces. Start with :ref:`rules in memory <backend-in-memory-rules>`
+to verify module creation, matching and production before adding a source
+loader. Hook dispatch, viewer callbacks and parallel rule execution are
+optional capabilities.
 
 * Supply ``backendContext() const`` returning a reference to the system's
   context. ``LsysContextWithProduction`` provides the usual ``nproduce``
@@ -172,41 +170,12 @@ execution are optional capabilities.
   :ref:`backend matching adapter <backend-matching-adapter>`.
 * To use the standard turtle commands, supply a
   :ref:`backend turtle adapter <backend-turtle-adapter>`.
-* For a source loader, supply ``reloadModel(source, filename)``. The shared
-  ``read`` and ``setCode`` entry points call it. If the language can build a
-  separate model, use ``reloadPreparedModel(filename, prepare, publish)``.
-  The core checks rule compatibility before invoking ``publish`` to install
-  the backend's context and resources. Use ``replaceLoadedDeclarations()``
-  to publish staged declarations, aliases and attributes together. Finish
-  fallible preparation before installing the backend state.
-* If loading evaluates code in the live system, use
-  ``reloadWorkingModel(filename, load, restoreNamespace, restoreResources)``.
-  On failure, the core restores the derivation and declarations, invokes
-  ``restoreNamespace``, restores the execution settings, production buffer
-  and cached scene, then invokes ``restoreResources``. Loaders such as Python
-  can override ``restoreModelAfterLoadError()`` to preserve the language's
-  exception state during rollback. Supply ``makeBackendModule(name, values)``
-  when exposing ``makeModule()``.
-* Implement ``invokeHook(const HookEvent&)`` on the context if the language
-  provides model hooks. ``HookEvent`` identifies the phase and provides the
-  input tree, an editable tree when available, the turtle for interpretation,
-  and a lazy scene provider for ``EndEach`` and ``End``. ``Original`` and
-  ``Current`` render copies from before and during the hook, respectively.
-  ``Working`` renders the editable tree and keeps turtle query updates such
-  as ``GetPos`` in it. ``Original`` and ``Working`` honor the frame-display
-  flag. A scene replacement can contain a scene or explicitly request
-  invalidation with a null scene.
-  An absent replacement preserves the existing scene, with an input snapshot
-  available as a fallback. Interpretation hooks can return turtle commands
-  in ``HookResult::commands``.
-* In ``MatchingRule::execute()``, call ``executeProduction()`` around the
-  language body. Return an empty optional to decline the rule or an empty
-  tree to apply an empty production. The shared executor places emissions
-  from ``nproduce`` before the body's returned modules. The active match is
-  available through ``currentQuery()``. A host whose context-query functions
-  take no explicit query can bind it with ``ContextQueryScope``.
-  See :ref:`the matching adapter <backend-matching-adapter>` for pattern
-  and capture storage.
+* To expose ``read()`` and ``setCode()``, supply a
+  :ref:`source loader <backend-source-loader>`.
+* To expose ``InLeftContext`` and ``InRightContext`` to rule bodies, use the
+  :ref:`context query adapter <backend-context-queries>`.
+* To expose callbacks to the host language, implement the
+  :ref:`model hook adapter <backend-model-hooks>`.
 
 The built-in selection handling is available through
 ``context.requestSelection(message)`` and
@@ -216,22 +185,149 @@ indices become ``X`` modules before the next production step. The optional
 viewer adapter can be installed with the selection functions in
 ``core/render/plot.h``.
 
+.. _backend-in-memory-rules:
+
+Defining rules in memory
+~~~~~~~~~~~~~~~~~~~~~~~~
+
+Use ``lpy::core::MatchingRule<RuleBackend>`` for rules with language-specific
+parameters. For a new rule backend, ``RuleBackend`` can declare just the
+``Matching`` type. The rule derives the pattern, arguments, iterator map
+and filter types from the matching engine. The engine appends captures
+through its matching adapter. A rule backend can supply ``append_captures()``
+when it needs its own capture assembly.
+
+.. code-block:: cpp
+
+    struct RuleBackend {
+        using Matching = lpy::core::MatchingEngine<MatchingValues>;
+    };
+
+In the rule subclass, set the predecessor and call
+``collectFormalParameters()``. Implement ``clone()`` and
+``execute(const Arguments*)``. Call ``executeProduction()`` around the
+language body. The shared executor places emissions from ``nproduce``
+before the body's returned modules. When there are no pending emissions,
+an empty optional declines the rule and an explicit empty tree applies an
+empty production.
+
+Use ``setAxiom()`` and ``addRule()`` to run a model assembled in memory.
+``makeModule()`` uses the backend's ``makeBackendModule(name, values)`` to
+materialize its parameter storage. See
+:ref:`the matching adapter <backend-matching-adapter>` for pattern and capture
+storage.
+
+.. _backend-source-loader:
+
+Loading source models
+~~~~~~~~~~~~~~~~~~~~~
+
+Supply ``reloadModel(source, filename)`` to implement the shared ``read()``
+and ``setCode()`` entry points. The front end parses the source and implements
+the evaluation and rule-body compilation needed by its host language.
+``lpy::core::LsystemBuilder<Rule>`` assembles the parsed model and retains
+its filters through the core's owning ``ConsiderFilterPtr``.
+
+Choose the builder path according to when the language binds modules.
+
+* ``build(tree, backend)`` walks the syntax tree in source order, compiles
+  the model after the visit and reads the axiom. An interpreted loader can
+  construct an ``ActiveModuleDeclarations`` from its context and expose it by
+  reference through ``moduleDeclarations()``.
+* ``buildStaged(tree, backend)`` calls ``prepare(tree, plan)``, applies
+  declarations and filters in source order, then assembles the axiom,
+  numeric settings, groups and rules. A compiled loader can construct a
+  ``StagedModuleDeclarations`` from its ``SourceModuleClasses``, expose it by
+  reference through ``moduleDeclarations()`` and publish its declarations when
+  the new model is ready.
+
+The declaration adapters are in ``lpy/core/sourcemoduledeclarations.h``.
+They manage module names, aliases, scales and inheritance. The source loader
+converts filter operands to module classes through ``resolveFilter(node)``,
+using its own syntax. The builder assembles the filter and attaches it to
+the rules in the corresponding section. Derive the source builder from
+``LsystemBuildNotifications`` for defaults for ``modulesAdded()``,
+``filterResolved()``, ``ruleAdded()`` and ``finish()``. The staged path
+also offers ``finishBindings()`` before it reads the axiom.
+
+Use ``reloadPreparedModel(filename, prepare, publish)`` for a staged load.
+The core checks rule compatibility before it calls ``publish`` to install
+the new context and resources. Finish fallible preparation before that
+callback installs the backend state. ``StagedModuleDeclarations::publish(context)``
+installs declarations, aliases and their metadata in the context.
+
+Use ``reloadWorkingModel(filename, load, restoreNamespace, restoreResources)``
+when the language evaluates code in the live system. On failure, the core
+restores the derivation and declarations, calls ``restoreNamespace``,
+restores the execution settings, production buffer and cached scene, then
+calls ``restoreResources``. A loader can override
+``restoreModelAfterLoadError()`` to preserve its language's exception state
+during rollback.
+
+.. _backend-context-queries:
+
+Querying the context of a rule match
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+``MatchingRule::currentQuery()`` gives a rule body access to its active
+``ContextQuery<Matching>``. To implement the host's context functions, lower
+the query to a pattern and call ``match(left, pattern)`` for a boolean result
+or ``capture(left, pattern, receive)`` to receive named captures. Pass
+``true`` for ``InLeftContext`` and ``false`` for ``InRightContext``.
+The core runs the match and advances that side's cursor on success. The
+capture form forwards each named value to ``receive`` for conversion into
+the host's capture container. A failed query leaves its cursor in place.
+
+Use ``executeProductionWithQuery(body, context, query)`` when the host
+functions take their query implicitly. It supplies a
+``ContextQueryScope<Query>`` for the rule body, including a null binding for
+an inner call without a query. The query belongs to the active match and its
+lifetime ends with that match.
+
+.. _backend-model-hooks:
+
+Adapting model hooks
+~~~~~~~~~~~~~~~~~~~~
+
+Implement ``invokeHook(const HookEvent&)`` on the context to call the host
+language. ``HookEvent`` identifies the phase and provides the input tree, an
+editable tree when available, the turtle for interpretation, and a lazy
+scene provider for ``EndEach`` and ``End``.
+
+For derivation hooks, use ``HookResult::scene`` to publish a replacement.
+An explicit null replacement invalidates the cached scene. With no
+replacement, the existing scene is preserved and an input snapshot is
+available as a fallback. Request ``Original`` or ``Current`` to render a
+copy from before or during the hook. Request ``Working`` to render the
+editable tree and keep turtle query updates such as ``GetPos`` in it.
+``Original`` and ``Working`` honor the frame-display flag.
+
+For interpretation hooks, translate any returned commands into
+``HookResult::commands``. The core runs commands from
+``StartInterpretation`` before it traverses the model and commands from
+``EndInterpretation`` afterward. The returned sequence goes directly to the
+turtle, so interpretation rules apply only to the model's tree. See
+:ref:`C++ hook returns <cpp-interpretation-hook-returns>` for a model example.
+
 .. _backend-matching-adapter:
 
 Adapting pattern matching
 ~~~~~~~~~~~~~~~~~~~~~~~~~
 
-For fixed-arity matching, derive the adapter from
+For fixed-arity patterns, use ``PatternModule<AbstractParamModule<PatternVariable>>``
+in a ``PatternString``. The built-in pattern variable handles named and
+ignored captures. Derive a matching adapter from
 ``lpy::core::MatchingBackendDefaults<Pattern, Captures>`` and instantiate
 ``lpy::core::MatchingEngine`` with the adapter. The defaults supply the type
-aliases and the sequence operations for adding captures. The backend
-supplies its pattern variables, value conversions and capture storage.
-Its adapter identifies variable forms through methods such as ``is_args()``
-and ``is_kwargs()``, and supplies its condition checks and ``name_value()``
-for a captured module name.
-Use ``ModuleArgumentReader<ParameterList>`` to read arguments from modules
-that use the backend's layout. A backend that reads foreign layouts can
-provide its own ``argument_at()``.
+aliases, sequence operations for adding captures and predicates for the
+built-in pattern variables. ``ModuleArgumentReader<ParameterList>`` reads
+arguments from modules that use the backend's layout. The minimal adapter
+adds ``name_value()`` to represent a captured module name.
+
+A backend can override ``argument_at()`` to read foreign layouts and supply
+its own condition checks and value conversions. For a backend that stores
+nested patterns and captured module classes, supply the optional access type
+to ``PatternModule``.
 
 The default advanced capture operations report a ``std::logic_error`` naming
 the feature when a match needs it. A backend can support fixed-arity patterns
@@ -601,10 +697,10 @@ to locate PlantGL, Qt and Boost.
     ctest --test-dir build-minimal-backend -C Release --output-on-failure
 
 The example defines its own rule type with ``MatchingRule``, a
-``MatchingBackendDefaults`` adapter for fixed-arity named captures, a context
-based on ``LsysContextWithProduction``, and a typed argument view for the core
-turtle. The matching test checks the default diagnostic when a pattern
-requires a positional pack.
+``MatchingBackendDefaults`` adapter for fixed-arity patterns, a context based
+on ``LsysContextWithProduction``, and a typed argument view for the core
+turtle. The matching checks cover named and ignored fields, and the default
+diagnostics for a positional pack and an alternative subpattern.
 The view implements conversion and field writes, and the system supplies
 ``turtleFallbackAdapter()`` to the common interpreter.
 It constructs the axiom and rules in memory. Its test checks that ``nproduce``
@@ -639,6 +735,9 @@ The matching regressions in ``test/test_cpp_bindings.py`` cover variadic
 captures with a partial C++ frame, Python pack container compatibility, and
 nested repetitions and alternatives. ``test/test_tree_matching.py`` checks
 the axial matching modes.
+The hook regressions in ``test/test_native_interpretation_hooks.py`` check
+the order and rendered effect of commands returned by C++ interpretation
+hooks with and without interpretation rules.
 The turtle regressions in ``test/test_cpp_bindings.py`` also exercise mixed
 parameter layouts, a Python list updated in place by ``GetPos``, and C++
 typed fields preserved when ``GetFrame`` fills a partial declaration.
@@ -725,6 +824,25 @@ edited chain.
         if (scene && !scene.empty()) result.append(scene, 0);
         return result;
     }
+
+.. _cpp-interpretation-hook-returns:
+
+Both ``StartInterpretation`` and ``EndInterpretation`` may return a
+``lpy::model::String`` of turtle commands. The commands run before or after
+the model's interpretation, respectively.
+
+.. code-block:: cpp
+
+    lpy::model::String StartInterpretation() {
+        return {{"F", {1.0}}};
+    }
+
+    lpy::model::String EndInterpretation(DerivationEvent&) {
+        return {{"F", {2.0}}};
+    }
+
+``interpret()`` includes these commands in the returned tree.
+``sceneInterpretation()`` draws them in the same order.
 
 Scene returned by derivation hooks
 ----------------------------------
