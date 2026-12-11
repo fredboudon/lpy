@@ -116,6 +116,38 @@ protected:
     LsysContext(const LsysContext& other, OptionRegistration registration = OptionRegistration::Standard);
     enum class ExecutionOption { Optimization, NoMatch, AxiomDecomposition, BracketMapping, Selection };
     void addExecutionOption(ExecutionOption option);
+    void addModuleDeclarationOption();
+
+    template<class Matching>
+    void addMatchingOptions() {
+        auto* option = options.add("Module matching", "Select how a module matches a rule pattern.", "Matching");
+        option->addValue("Simple", &Matching::setModuleMatchingMethod, Matching::eMSimple,
+                         "Match module names and argument counts.");
+        option->addValue("Extension : *args", &Matching::setModuleMatchingMethod, Matching::eMWithStar,
+                         "Allow variadic module arguments.");
+        option->addValue("Extensions : *args and arg value constraints", &Matching::setModuleMatchingMethod,
+                         Matching::eMWithStarNValueConstraint, "Allow variadic arguments and value constraints.");
+        option->setDefault(Matching::eDefaultModuleMatching);
+        option->setGlobal(true);
+
+        option = options.add("Module inheritance", "Allow matching through module inheritance.", "Matching");
+        option->addValue("Disabled", &Matching::setInheritanceModuleMatchingActivated, false,
+                         "Match independently of module inheritance.");
+        option->addValue("Enabled", &Matching::setInheritanceModuleMatchingActivated, true,
+                         "Match derived modules when their parameters are compatible.");
+        option->setGlobal(true);
+
+        option = options.add("String matching", "Select how context queries traverse the input.", "Matching");
+        option->addValue("As String", &Matching::setStringMatchingMethod, Matching::eString, "Traverse a flat sequence.");
+        option->addValue("As AxialTree", &Matching::setStringMatchingMethod, Matching::eAxialTree,
+                         "Traverse according to the tree connectivity.");
+        option->addValue("As Multi-level AxialTree", &Matching::setStringMatchingMethod, Matching::eMLevelAxialTree,
+                         "Traverse using module levels.");
+        option->addValue("As Multiscale AxialTree", &Matching::setStringMatchingMethod, Matching::eMScaleAxialTree,
+                         "Traverse using module scales.");
+        option->setDefault(Matching::eDefaultStringMatching);
+        option->setGlobal(true);
+    }
     void syncOptionSelection(const char* name, std::size_t selection);
     LsysContext& operator=(const LsysContext& other);
 

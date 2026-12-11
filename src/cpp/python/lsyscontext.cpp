@@ -209,12 +209,7 @@ LsysContext::~LsysContext()
 void LsysContext::init_options()
 {
 	core::LsysOption* option;
-	/** module declaration option */
-	option = options.add("Module declaration","Specify if module declaration is mandatory.","Compilation");
-	option->addValue("On the fly",&core::ModuleClassTable::setMandatoryDeclaration,false,"Module declaration is made on the fly when parsing string.");
-	option->addValue("Mandatory",&core::ModuleClassTable::setMandatoryDeclaration,true,"Module declaration is mandatory before use in string.");
-	option->setDefault(0);
-	option->setGlobal(true);
+    addModuleDeclarationOption();
 	/** Warning with sharp module option */
 	option = options.add("Warning with sharp module","Set whether a warning is made when sharp symbol is met when parsing (compatibility with cpfg).","Compilation");
 	option->addValue("Disabled",this,&LsysContext::setWarnWithSharpModule,false,"Disable Warning.");
@@ -229,27 +224,7 @@ void LsysContext::init_options()
 	option->setDefault(Compilation::eDefaultCompiler);
 	option->setGlobal(true);
     addExecutionOption(ExecutionOption::Optimization);
-	/** module matching option */
-	option = options.add("Module matching","Specify the way modules are matched to rules pattern","Matching");
-	option->addValue("Simple",&MatchingEngine::setModuleMatchingMethod,MatchingEngine::eMSimple,"Simple module matching : Same name and same number of arguments . '*' module allowed.");
-	option->addValue("Extension : *args",&MatchingEngine::setModuleMatchingMethod,MatchingEngine::eMWithStar,"Add matching rule that * module can match any module and allow *args to match a number of module arguments");
-	option->addValue("Extensions : *args and arg value constraints",&MatchingEngine::setModuleMatchingMethod,MatchingEngine::eMWithStarNValueConstraint,"With * module and *args. A module argument can also be set to a given value adding thus a new matching constraint.");
-	option->setDefault(MatchingEngine::eDefaultModuleMatching);
-	option->setGlobal(true);
-	/** module matching option */
-	option = options.add("Module inheritance","Specify if modules inheritance is taken into account in rules pattern matching","Matching");
-	option->addValue("Disabled",&MatchingEngine::setInheritanceModuleMatchingActivated,false,"Modules with different names are considered as different even if they inherit from each other.");
-	option->addValue("Enabled",&MatchingEngine::setInheritanceModuleMatchingActivated,true,"A module inheriting from a second one can be used for application of the first one if number of parameters are also compatible.");
-	option->setDefault(0);
-	option->setGlobal(true);
-	/** string matching option */
-	option = options.add("String matching","Specify the way strings are matched to rules pattern","Matching");
-	option->addValue("As String",&MatchingEngine::setStringMatchingMethod,MatchingEngine::eString,"String is considered as a simple string.");
-	option->addValue("As AxialTree",&MatchingEngine::setStringMatchingMethod,MatchingEngine::eAxialTree,"String is considered as an axial tree and some modules can be skipped according to tree connectivity.");
-	option->addValue("As Multi-level AxialTree",&MatchingEngine::setStringMatchingMethod,MatchingEngine::eMLevelAxialTree,"String is considered as a multi level axial tree and some modules can be skipped according to module level. Level are not ordered.");
-	option->addValue("As Multiscale AxialTree",&MatchingEngine::setStringMatchingMethod,MatchingEngine::eMScaleAxialTree,"String is considered as a multi scale axial tree and some modules can be skipped according to module scale.");
-	option->setDefault(MatchingEngine::eDefaultStringMatching);
-	option->setGlobal(true);
+    addMatchingOptions<MatchingEngine>();
     addExecutionOption(ExecutionOption::NoMatch);
     addExecutionOption(ExecutionOption::AxiomDecomposition);
 

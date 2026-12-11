@@ -251,6 +251,8 @@ def test_context_clear_resets_derivation_and_production(context_type):
 @pytest.mark.parametrize("context_type", [LsysContext, LsysContextCpp])
 def test_context_exposes_shared_execution_options(context_type):
     context = context_type()
+    assert context.options.find("Module inheritance").currentValue() == "Disabled"
+    assert context.options.find("String matching").currentValue() == "As AxialTree"
     context.options.setSelection("Early return when no matching", 1)
     context.options.setSelection("Axiom decomposition", 1)
     context.options.setSelection("Bracket mapping optimization", 2)

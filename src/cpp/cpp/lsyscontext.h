@@ -13,6 +13,9 @@ using core::DerivationHook;
 class LsysContext : public core::LsysContextWithProduction {
     using Base = core::LsysContextWithProduction;
 public:
+    LsysContext() { addMatchingOptions<MatchingEngine>(); }
+    LsysContext(const LsysContext& other) : Base(other), hooks_(other.hooks_) { addMatchingOptions<MatchingEngine>(); }
+    LsysContext& operator=(const LsysContext&) = default;
     ~LsysContext() override { detachContext(); }
 
     static LsysContext* current() { return dynamic_cast<LsysContext*>(activeContext()); }

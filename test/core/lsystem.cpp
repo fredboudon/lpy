@@ -324,6 +324,13 @@ void apply_shared_module_declarations()
     assert(!context.isDeclared("BatchModule") && !context.isDeclared("BatchAlias"));
 }
 
+void preserve_context_options_after_copy()
+{
+    lpy::cpp::LsysContext context;
+    auto copy = context;
+    assert(copy.options.find("String matching"));
+}
+
 void parallel_cpp_production_preserves_order_and_pending_modules()
 {
     Lsystem system;
@@ -450,6 +457,7 @@ int main()
     derive_with_polymorphic_core();
     run_with_a_minimal_backend();
     apply_shared_module_declarations();
+    preserve_context_options_after_copy();
     static_assert(std::is_same_v<decltype(std::declval<Lsystem&>().derive()), LPY(core::AxialTree)>);
     {
         Lsystem system;

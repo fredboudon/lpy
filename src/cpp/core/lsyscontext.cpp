@@ -75,11 +75,20 @@ LsysContext::~LsysContext() { detachContext(); }
 
 void LsysContext::addStandardOptions()
 {
+    addModuleDeclarationOption();
     addExecutionOption(ExecutionOption::Optimization);
     addExecutionOption(ExecutionOption::NoMatch);
     addExecutionOption(ExecutionOption::AxiomDecomposition);
     addExecutionOption(ExecutionOption::BracketMapping);
     addExecutionOption(ExecutionOption::Selection);
+}
+
+void LsysContext::addModuleDeclarationOption()
+{
+    auto* option = options.add("Module declaration", "Specify whether modules must be declared before use.", "Compilation");
+    option->addValue("On the fly", &ModuleClassTable::setMandatoryDeclaration, false, "Declare modules on first use.");
+    option->addValue("Mandatory", &ModuleClassTable::setMandatoryDeclaration, true, "Require a declaration before use.");
+    option->setGlobal(true);
 }
 
 void LsysContext::addExecutionOption(ExecutionOption entry)
