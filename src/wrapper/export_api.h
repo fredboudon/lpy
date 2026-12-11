@@ -29,6 +29,10 @@ struct SystemBindings : boost::python::def_visitor<SystemBindings<System>> {
             .def("nbProductionRules", &System::nbProductionRules, boost::python::arg("group") = 0)
             .def("nbDecompositionRules", &System::nbDecompositionRules, boost::python::arg("group") = 0)
             .def("nbInterpretationRules", &System::nbInterpretationRules, boost::python::arg("group") = 0)
+            .def("addRulesFrom", +[](System& system, const System& source) { system.addRulesFrom(source); },
+                 arg("source"), "Copy rule groups into this L-system.")
+            .def("addSubLsystem", +[](System& system, const System& source) { system.addSubLsystem(source); },
+                 arg("source"), "Copy rule groups into this L-system.")
             .def("applyInterpretationRules", &System::applyInterpretationRules, boost::python::arg("source"),
                  "Apply interpretation rules to an AxialTree without executing turtle commands or interpretation hooks.")
             .def("applyTurtleQueries", &System::applyTurtleQueries, boost::python::arg("commands"),

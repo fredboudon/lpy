@@ -196,6 +196,8 @@ public:
 
    void addSubLsystem(const std::string& lfile);
    void addSubLsystem(const Lsystem& sublsystem);
+   void importSubLsystem(const std::string& lfile);
+   void importSubLsystem(const Lsystem& sublsystem);
 
    class LPY_PYTHON_API Debugger : public PGL_NAMESPACE_NAME::RefCountObject, public core::Debugger<LsysRule> {
        using DebugBase = core::Debugger<LsysRule>;

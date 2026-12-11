@@ -26,7 +26,7 @@ public:
     void addProductionRule(const LsysRule& rule, std::size_t group = 0) { addRule(rule, eProduction, group); }
     void addDecompositionRule(const LsysRule& rule, std::size_t group = 0) { addRule(rule, eDecomposition, group); }
     void addInterpretationRule(const LsysRule& rule, std::size_t group = 0) { addRule(rule, eInterpretation, group); }
-    void addSubLsystem(const Lsystem& system) { appendRules(system); }
+    void addSubLsystem(const Lsystem& system) { addRulesFrom(system); }
 
     LsysContext& context() { return context_; }
     const LsysContext& context() const { return context_; }

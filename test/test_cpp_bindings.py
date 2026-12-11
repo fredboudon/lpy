@@ -3048,3 +3048,26 @@ def test_integrated_interpretation_separates_render_and_query_updates(system_typ
     commands = system.interpret(tree)
     assert query.args == pytest.approx([0, 0, 2])
     assert commands[1].args == pytest.approx([0, 0, 2])
+
+
+@pytest.mark.parametrize("system_type", [lpy.Lsystem, LsystemCpp])
+@pytest.mark.parametrize("method", ["addRulesFrom", "addSubLsystem"])
+def test_subsystem_composition_copies_rules_only(system_type, method):
+    source, target = system_type(), system_type()
+    source.setCode("Axiom: B\nderivation length: 4\nproduction:\nA --> F\n")
+    target.setCode("Axiom: A\nderivation length: 2\n")
+    getattr(target, method)(source)
+    assert str(target.axiom) == "A"
+    assert target.derivationLength == 2
+    assert str(target.derive()) == "F"
+
+
+def test_python_subsystem_context_import_is_explicit():
+    source, target = lpy.Lsystem(), lpy.Lsystem()
+    source.setCode("subsystem_value = 3\nAxiom: B\nproduction:\nA --> F(subsystem_value)\n")
+    target.setCode("Axiom: A\n")
+    target.addRulesFrom(source)
+    assert str(target.derive()) == "F(3)"
+    assert target.context().get("subsystem_value", None) is None
+    target.importSubLsystem(source)
+    assert target.context().get("subsystem_value", None) == 3

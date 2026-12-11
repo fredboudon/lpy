@@ -440,9 +440,18 @@ void Lsystem::addSubLsystem(const std::string& lfile)
 
 void Lsystem::addSubLsystem(const Lsystem& subsystem)
 {
-    printf("Add info from sublsystem '%s'\n", subsystem.getFilename().c_str());
+    addRulesFrom(subsystem);
+}
+
+void Lsystem::importSubLsystem(const std::string& lfile)
+{
+    importSubLsystem(Lsystem(lfile));
+}
+
+void Lsystem::importSubLsystem(const Lsystem& subsystem)
+{
     if (this != &subsystem) context()->importContext(*subsystem.context());
-    appendRules(subsystem);
+    addRulesFrom(subsystem);
 }
 
 void Lsystem::setAxiom(const core::AxialTree& axiom)

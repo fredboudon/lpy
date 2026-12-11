@@ -53,6 +53,11 @@ public:
     const LsysRule& rule(eRuleType type, std::size_t index, std::size_t group) const {
         return *rules_.at(group).getGroup(type).at(index);
     }
+    void addRulesFrom(const Lsystem& system) {
+        RuleGroup::appendCopies(rules_, system.rules_);
+        ++ruleRevision_;
+    }
+
     std::size_t nbTotalRules() const {
         std::size_t count = 0;
         for (const auto& group : rules_)
@@ -208,11 +213,6 @@ protected:
     RuleGroup& ensureGroup(std::size_t group) {
         if (group >= rules_.size()) rules_.resize(group + 1);
         return rules_[group];
-    }
-
-    void appendRules(const Lsystem& system) {
-        RuleGroup::appendCopies(rules_, system.rules_);
-        ++ruleRevision_;
     }
 
     LsysRule& storeRule(std::unique_ptr<LsysRule> rule, eRuleType type, std::size_t group) {

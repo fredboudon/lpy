@@ -649,7 +649,7 @@ public:
         case syntax::Directive::LpyImport: {
             const auto path = syntax::trim(argument);
             if (path.empty()) LsysParserSyntaxError("invalid module to import");
-            system.addSubLsystem(std::string(path) + ".lpy");
+            system.importSubLsystem(std::string(path) + ".lpy");
             generator.appendComment(directive.source);
             break;
         }
