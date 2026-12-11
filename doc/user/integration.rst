@@ -86,7 +86,24 @@ To resume from an existing tree in either Python class, call
 ``system.derive(tree, starting_iter, nb_iter)``. The same overload is
 available on ``lpy::cpp::Lsystem`` in C++. For example,
 ``system.derive(tree, 2, 1)`` takes the tree after two steps and runs step
-three. ``Start`` runs only when starting at step zero.
+three.
+
+Both backends use the same derivation lifecycle:
+
+* ``Start`` runs when the starting iteration is zero. It sees iteration 1
+  and can stop the run before the first step.
+* ``StartEach`` and ``EndEach`` see the one-based number of the step
+  being executed. Group and direction changes made in ``StartEach`` apply
+  to that step. A stop requested during the step takes effect after
+  ``EndEach``.
+* ``End`` runs when the derivation reaches the configured derivation length,
+  including a stop requested during that final step. For a partial run,
+  resume with the returned tree and the last completed iteration.
+* A nonempty axiom with no rules can still run the step hooks.
+  ``returnIfNoMatching`` is off by default. When enabled on the context,
+  the loop stops after the first step without a match. If there are no
+  rules or the input is empty, the step loop is skipped. A request ending
+  at the configured derivation length still runs ``End`` on that fast path.
 
 When embedding LPy in a C++ application, ``lpy::python::Lsystem`` and
 ``lpy::cpp::Lsystem`` share the entry points ``read(filename)``,
@@ -95,14 +112,25 @@ Use ``executionContext()`` to access the common context for operations such
 as selecting a rule group or changing direction. The typed ``context()``
 accessors are also available.
 
-Note that the function ``interpret`` of the Lsystem makes it possible to apply interpretation rules on an Lstring and return the resulting interpretation string.
+Axiom and rule groups
+--------------------
 
-.. code-block:: python
+Assign ``system.axiom`` in Python or call ``system.setAxiom(tree)`` in C++.
+Both backends honor the context's axiom decomposition option. When enabled,
+assignment applies decomposition with the current group, its group-zero
+fallback and the system's decomposition depth.
 
-    lsystem = Lsystem("myfile.lpy")
-    for lstring in lsystem:
-        ilstring = lsystem.interpret(lstring)
+Use ``target.addRulesFrom(source)`` to copy production, decomposition and
+interpretation rules by group. The receiver keeps its axiom, depths, context
+and derivation length. ``addSubLsystem(source)`` is an alias for this
+operation in both backends. In the C++ API, ``addRulesFrom`` accepts the
+common ``lpy::core::Lsystem`` type.
 
+In the Python backend, use ``target.importSubLsystem(source)`` to copy rules
+and import the source context, including its namespace and module
+declarations. This is the replacement for C++ callers that previously used
+``lpy::python::Lsystem::addSubLsystem`` to import the context. The
+``lpyimport`` directive in Python models keeps its context-import behavior.
 
 
 Explicit interpretation steps
@@ -127,9 +155,22 @@ The same methods are available on both backends in Python and C++.
     scene = system.renderScene(commands)
 
 The query pass is optional when you only need the scene. The explicit command
-passes skip interpretation rules and hooks. Models that use a live turtle
-while evaluating interpretation rules can continue using
-``sceneInterpretation(tree)`` for the integrated traversal.
+passes skip interpretation rules and hooks.
+
+Use ``sceneInterpretation(tree)`` for the integrated traversal with a live
+turtle and interpretation hooks. It renders a working copy on both
+backends. ``plot(tree)`` uses the same rendering behavior and then runs
+``PostDraw``. Use ``interpret(tree)`` to run the integrated traversal and
+return the resulting commands. It writes query results into any source
+modules traversed directly when given a mutable tree, including an
+``AxialTree`` in Python. Its C++ overload for a const tree works on a copy.
+
+For Python callers who previously relied on ``sceneInterpretation`` or
+``plot`` to fill queries in the source, use ``interpret(tree)`` for the
+integrated traversal or ``applyTurtleQueries(commands)`` for a tree that
+already consists of commands. Native callers who previously used
+``interpret`` for rule application alone can call
+``applyInterpretationRules``.
 
 Graphical output
 ----------------
@@ -292,7 +333,9 @@ Use ``event.tree`` to inspect the live chain. Reading a module returns a copy.
 Write it back with ``replace(index, module)`` after modifying its fields.
 ``insert(index, module)``, ``erase(index)`` and ``append(module)`` edit the chain
 directly. Derivation callbacks edit the working chain. Interpretation
-callbacks edit the interpretation copy. ``PostDraw`` sees a read-only chain.
+callbacks edit the working chain of the interpretation. When used with
+``sceneInterpretation`` or ``plot``, that chain is a copy. ``PostDraw``
+sees a read-only chain.
 
 .. code-block:: cpp
 
@@ -301,8 +344,9 @@ callbacks edit the interpretation copy. ``PostDraw`` sees a read-only chain.
     }
 
 ``EndEach`` and ``End`` can take a ``HookScene`` as a second argument or request
-it through ``event.scene()``. The scene represents the chain at callback
-entry and is available for a displayed frame. A missing scene converts to
+it through ``event.scene()``. The scene is available for a displayed frame and represents the chain at
+callback entry. When ``EndEach`` has already published a scene, ``End``
+receives that scene. A missing scene converts to
 ``false``. The view exposes ``size()``, ``shapeId(index)`` and a borrowed PlantGL
 scene pointer through ``nativeHandle()``. Scene and tree views are valid only
 during the callback.
@@ -321,13 +365,36 @@ edited chain.
         return result;
     }
 
-Pass ``checkLastComputedScene=True`` to ``system.plot(tree)`` to display the
-scene produced by the most recent derivation, as with the Python backend.
-An empty replacement scene is displayed as an empty scene.
-Both backends expose ``getLastComputedScene()`` in Python and C++. It returns
-the retained hook scene, including an empty scene supplied explicitly, or
-``None`` in Python and a null scene pointer in C++ when no scene is cached.
-Rendering and plotting with a fresh scene leave this cache intact.
+Scene returned by derivation hooks
+----------------------------------
+
+Both backends publish a scene as soon as a derivation hook supplies one.
+``End`` without a return value keeps the scene from ``EndEach``, including
+an explicitly empty scene. A hook that receives a scene can edit it in
+place. The cache is reset at the start of a derivation call and before each
+step.
+
+.. list-table::
+   :header-rows: 1
+
+   * - Effect
+     - Python model
+     - C++ model
+   * - Keep the current scene
+     - Omit the return value or return ``None``.
+     - Return from a ``void`` hook without replacing or clearing the scene.
+   * - Publish a replacement
+     - Return ``scene`` or ``(tree, scene)``.
+     - Return a non-null ``HookScene`` or call ``event.replaceScene(scene)``.
+   * - Recompute at the next plot
+     - Return ``tree`` or ``(tree, None)``.
+     - Call ``event.clearScene()``. Edit ``event.tree`` as needed.
+
+``getLastComputedScene()`` returns the retained scene, ``None`` in Python
+or a null pointer in C++ when no scene is cached. Use ``system.plot(tree,
+True)`` to reuse it when available. An empty scene is drawn as empty, while
+a cache miss renders the supplied tree. Rendering or plotting a fresh scene
+leaves this cache intact.
 
 Graphical Parameters Manipulation
 =====================================
