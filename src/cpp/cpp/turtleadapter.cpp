@@ -144,9 +144,4 @@ std::string formatField(const core::ParamModule& module, std::size_t index, cons
 const core::render::TurtleAdapter nativeTurtleAdapter =
     core::render::TurtleAdapter::fromArguments<NativeTurtleArguments>();
 
-Lsystem::Lsystem()
-{
-    core::render::initializeModuleClasses();
-}
-
 } // namespace lpy::cpp

@@ -227,6 +227,8 @@ and ``setCode()`` entry points. The front end parses the source and implements
 the evaluation and rule-body compilation needed by its host language.
 ``lpy::core::LsystemBuilder<Rule>`` assembles the parsed model and retains
 its filters through the core's owning ``ConsiderFilterPtr``.
+Both backends implement their ``Lsystem::SourceBuilder`` in
+``source_builder.cpp`` and generate host code in ``codegen/source_generator.cpp``.
 
 Choose the builder path according to when the language binds modules.
 
@@ -349,7 +351,9 @@ captures from each match. The core groups the values for each variable in
 tree order and wraps each group with ``pack_positional(..., false)``.
 Existing adapters can use the earlier pack hooks and ``fusion_args()``.
 
-The Python adapter is in ``src/cpp/python/matching_backend.h``.
+The C++ and Python adapters are in ``matching_backend.h`` in their
+respective backend directories. In C++, ``matching.h`` exposes the
+``MatchingEngine`` alias.
 ``matching.cpp`` implements the exported ``MatchingEngine`` facade.
 ``matching_compat.cpp`` implements the historical ``MatchingImplementation``
 entry points.
