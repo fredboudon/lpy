@@ -2954,6 +2954,42 @@ def test_turtle_keeps_backend_numeric_conversions():
         native.applyTurtleQueries(AxialTree([native.makeModule("SetColor", 0, 256, 1)]))
 
 
+@pytest.mark.parametrize("host_type", [lpy.Lsystem, LsystemCpp], ids=["python", "cpp"])
+@pytest.mark.parametrize("form", ["mixed", "scalar"])
+def test_texture_transformation_applies_all_components(host_type, form):
+    from math import pi
+
+    from openalea.plantgl.all import ImageTexture, PglTurtle, Texture2D
+    from testresources import get_filename
+
+    system = host_type()
+    if form == "scalar":
+        system.setCode("Axiom: TextureTransformation(2, 3, 0.25, 0.75, 45, 0.125, 0.625) F(1)")
+    elif host_type is lpy.Lsystem:
+        system.setCode("""\
+from openalea.plantgl.all import Vector2
+Axiom: TextureTransformation(Vector2(2, 3), Vector2(0.25, 0.75), 45, Vector2(0.125, 0.625)) F(1)
+""")
+    else:
+        system.setCode("""\
+using UV = std::array<double, 2>;
+module TextureTransformation(UV scaling, UV translation, double angle, UV center)
+Axiom: TextureTransformation(UV{2, 3}, UV{0.25, 0.75}, 45, UV{0.125, 0.625}) F(1)
+""")
+    turtle = PglTurtle()
+    turtle.setMaterial(turtle.getColor(), Texture2D(ImageTexture(get_filename("image/bjunipc.png"))))
+    lpy.turtle_interpretation(system.axiom, turtle)
+
+    scene = turtle.getScene()
+    assert len(scene) == 1
+    transformation = scene[0].appearance.transformation
+    assert transformation is not None
+    assert tuple(transformation.scale) == pytest.approx((2, 3))
+    assert tuple(transformation.translation) == pytest.approx((0.25, 0.75))
+    assert transformation.rotationAngle == pytest.approx(pi / 4)
+    assert tuple(transformation.rotationCenter) == pytest.approx((0.125, 0.625))
+
+
 @pytest.mark.parametrize("host_type", [lpy.Lsystem, LsystemCpp])
 def test_getframe_fills_missing_fields_and_preserves_trailing_arguments(host_type):
     from openalea.plantgl.all import Vector3

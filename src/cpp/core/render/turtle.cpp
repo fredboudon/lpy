@@ -1120,26 +1120,25 @@ DeclareModuleEnd
 DeclareModuleBegin(TextureTransformation,"Set the transformation for texture application. Params : 'uscale, vscale, utranslation, vtranslation, angle, urotcenter, vrotcenter' (default = 1,1,0,0,0,0.5,0.5) or 'scale, translation, angle, rotcenter'.",eTexture)
 {
 #if PGL_VERSION >= 0x020C00
-	size_t nbargs = m.size();
-	if (nbargs < 4)m.warning("missing argument to TextureCoeff");
-	if (nbargs == 4)
-    {
-        const auto ex = m.extract<Vector2>(0);
-        if (ex.check()){
-            Vector2 s = ex();
-            if (fabs(s.x()) < GEOM_EPSILON || fabs(s.y()) < GEOM_EPSILON) m.warning("invalid argument to TextureTransformation. Should be non null.");
-            t.setTextureTransformation(s,m.get<Vector2>(1),m.real(2),m.get<Vector2>(3));
-        }
-        else {
-             if (nbargs < 7)m.warning("missing argument to TextureCoeff");
-			 real_t valueU = m.real(0);
-			 real_t valueV = m.real(1);
-			 if (fabs(valueU) < GEOM_EPSILON || fabs(valueV) < GEOM_EPSILON) m.warning("invalid argument to TextureTransformation. Should be non null.");
-			 else t.setTextureTransformation(valueU,valueV,m.real(2),m.real(3),m.real(4),m.real(5),m.real(6));
-        }
-	}
-}
+    const auto count = m.size();
+    const bool mixed = count == 4;
+    if (!mixed && count != 7) {
+        m.warning("TextureTransformation expects four arguments (scale, translation, angle, center) or seven scalars.");
+        return;
+    }
+
+    const auto scale = mixed ? m.get<Vector2>(0) : Vector2{m.real(0), m.real(1)};
+    if (fabs(scale.x()) < GEOM_EPSILON || fabs(scale.y()) < GEOM_EPSILON) {
+        m.warning("TextureTransformation scale components must be nonzero.");
+        return;
+    }
+
+    const auto translation = mixed ? m.get<Vector2>(1) : Vector2{m.real(2), m.real(3)};
+    const auto angle = m.real(mixed ? 2 : 4);
+    const auto center = mixed ? m.get<Vector2>(3) : Vector2{m.real(5), m.real(6)};
+    t.setTextureTransformation(scale, translation, angle, center);
 #endif
+}
 DeclareModuleEnd
 
 DeclareSimpleModule(leftReflection,"The turtle change the left vector to have a symmetric behavior.",eRotation)
