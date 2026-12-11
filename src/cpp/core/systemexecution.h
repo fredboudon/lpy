@@ -143,6 +143,58 @@ protected:
         system.reloadModel(source, this->getFilename(), std::forward<Options>(options)...);
     }
 
+    // A loader can prepare a model without touching the live derivation. Its
+    // publication callback installs the matching context and backend resources.
+    template<class Prepare, class Publish>
+    void reloadPreparedModel(const std::string& filename, Prepare prepare, Publish publish) {
+        Lsystem loaded;
+        loaded.setFilename(filename);
+        prepare(loaded);
+        this->validateRuleBackends(loaded);
+        publish();
+        const auto revision = this->ruleRevision_ + 1;
+        this->swapDerivation(loaded);
+        this->ruleRevision_ = revision;
+        finishModelLoad();
+    }
+
+    // A loader that runs code against the live system can roll back its shared
+    // state while keeping the context and language namespace objects in place.
+    template<class Load, class RestoreNamespace, class RestoreResources>
+    void reloadWorkingModel(const std::string& filename, Load load,
+                            RestoreNamespace restoreNamespace, RestoreResources restoreResources) {
+        LsysContext::LoadCheckpoint context(executionContext());
+        const auto scene = this->lastComputedScene_.get();
+        const auto revision = this->ruleRevision_;
+        Lsystem previous;
+        const auto restore = [&] {
+            this->swapDerivation(previous);
+            context.restoreBindings();
+            restoreNamespace();
+            context.restoreExecution();
+            this->lastComputedScene_.set(scene);
+            restoreResources();
+        };
+
+        context.detachDeclarations();
+        this->swapDerivation(previous);
+        this->ruleRevision_ = revision;
+        try {
+            clearModel();
+            if (!filename.empty()) this->setFilename(filename);
+            if (load()) {
+                finishModelLoad();
+                return;
+            }
+        } catch (...) {
+            backend().restoreModelAfterLoadError(restore);
+            throw;
+        }
+        restore();
+    }
+
+    void restoreModelAfterLoadError(const std::function<void()>& restore) { restore(); }
+
     void reportModelReadError(const std::string& filename, const std::runtime_error& error) const {
         throw std::runtime_error(filename + ": " + error.what());
     }
@@ -242,6 +294,8 @@ protected:
     }
 
 private:
+    void finishModelLoad() { this->lastComputedScene_.clear(); }
+
     template<class Tree, class Interpret>
     void plotTree(Tree& tree, bool reuseScene, Interpret interpret) const {
         render::plotWorkingTree(tree, this->lastComputedScene_, reuseScene, interpret,

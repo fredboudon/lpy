@@ -683,16 +683,14 @@ void Lsystem::loadDocument(const core::syntax::SourceDocument& document, const s
                            const std::string& label)
 {
     SourceBuilder backend(document, context_, label);
-    Lsystem loaded;
-    loaded.setFilename(filename);
-    SourceBuilder::Builder(loaded).build(document.tree, backend);
-    loaded.ruleRevision_ = ruleRevision_ + 1;
-    auto factory = backend.moduleFactory();
-    backend.publish();
-    swapDerivation(loaded);
-    clearDebugger();
-    moduleFactory_ = std::move(factory);
-    lastComputedScene_.clear();
+    reloadPreparedModel(filename, [&](core::Lsystem& loaded) {
+        SourceBuilder::Builder(loaded).build(document.tree, backend);
+    }, [&] {
+        auto factory = backend.moduleFactory();
+        backend.publish();
+        clearDebugger();
+        moduleFactory_ = std::move(factory);
+    });
 }
 
 } // namespace lpy::cpp

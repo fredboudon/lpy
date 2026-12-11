@@ -18,6 +18,7 @@ namespace lpy::core {
 
 class LsysContextWithProduction;
 class Lsystem;
+template<class Backend, class Rule, class ModuleArguments> class SystemExecution;
 namespace syntax { struct ModuleDeclaration; }
 
 enum class DerivationHook { Start, End, StartEach, EndEach, PostDraw, StartInterpretation, EndInterpretation };
@@ -40,6 +41,7 @@ struct HookResult {
 
 class LPY_API LsysContext {
     friend class Lsystem;
+    template<class, class, class> friend class SystemExecution;
     struct Alias {
         ModuleClassPtr type;
         bool installed;
@@ -213,6 +215,25 @@ protected:
     void swapDeclarations(Declarations& other);
 
 private:
+    // Snapshot the shared context state of an in-place load. The loader can
+    // restore its language namespace between bindings and execution settings.
+    class LPY_API LoadCheckpoint {
+    public:
+        explicit LoadCheckpoint(LsysContext& context);
+        void detachDeclarations();
+        void restoreBindings();
+        void restoreExecution();
+
+    private:
+        LsysContext& context_;
+        ExecutionState execution_;
+        LsysContextWithProduction* productionContext_;
+        AxialTree production_;
+        Declarations declarations_;
+        std::vector<std::pair<ModuleClassPtr, ParameterNameDict>> parameterNames_;
+        std::vector<std::pair<LsysOption*, std::size_t>> selections_;
+    };
+
     void addStandardOptions();
     ModuleClassPtr findScopedModule(const std::string& name) const;
     static void removeAlias(const std::string& name, const Alias& alias);
@@ -259,6 +280,7 @@ public:
     void reset() { if (!pending_.empty()) pending_.clear(); }
     const AxialTree& get() const { return pending_; }
     void set(const AxialTree& production) { pending_ = production; }
+    void swap(AxialTree& production) noexcept { pending_.swap(production); }
 
     std::optional<AxialTree> finish(std::optional<AxialTree> production) {
         if (pending_.empty()) return production;
@@ -275,6 +297,7 @@ private:
 
 // Shared production operations with storage selected by the backend.
 class LsysContextWithProduction : public LsysContext {
+    friend class LsysContext;
 public:
     class LPY_API ProductionScope {
     public:

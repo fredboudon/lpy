@@ -54,10 +54,7 @@ public:
         return *rules_.at(group).getGroup(type).at(index);
     }
     void addRulesFrom(const Lsystem& system) {
-        for (const auto& group : system.rules_)
-            for (auto type : {eProduction, eDecomposition, eInterpretation})
-                for (const auto& rule : group.getGroup(type))
-                    validateRuleBackend(*rule, type);
+        validateRuleBackends(system);
         RuleGroup::appendCopies(rules_, system.rules_);
         ++ruleRevision_;
     }
@@ -229,6 +226,13 @@ protected:
         ensureGroup(group).add(type, std::move(rule));
         ++ruleRevision_;
         return *stored;
+    }
+
+    void validateRuleBackends(const Lsystem& source) const {
+        for (const auto& group : source.rules_)
+            for (auto type : {eProduction, eDecomposition, eInterpretation})
+                for (const auto& rule : group.getGroup(type))
+                    validateRuleBackend(*rule, type);
     }
 
     virtual bool acceptsRuleBackend(const LsysRule&, eRuleType) const { return true; }

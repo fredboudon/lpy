@@ -253,19 +253,10 @@ void Lsystem::reloadModel(const std::string& source, const std::string& filename
     LsysContext& context = __context;
     const auto locals = context.__locals.copy();
     handle<> globals(PyDict_Copy(context.globals()));
-    const auto production = context.get_nproduction();
-    std::vector<std::pair<core::ModuleClassPtr, core::ParameterNameDict>> parameterNames;
-    for (const auto& type : core::ModuleClassTable::get().getClasses(true))
-        parameterNames.emplace_back(type, type->declaredParameterNames());
-
-    std::vector<std::pair<core::LsysOption*, std::size_t>> selections;
-    for (auto* option : context.options)
-        selections.emplace_back(option, option->getCurrentValueId());
-    const auto executionState = context.executionState();
     auto settings = std::tie(context.__warn_with_sharp_module,
         context.__nbargs_of_starteach, context.__nbargs_of_start,
         context.__nbargs_of_endeach, context.__nbargs_of_end, context.__paramproductions,
-        context.__multicore, context.turtle_in_interpretation, lastComputedScene_);
+        context.__multicore, context.turtle_in_interpretation);
     auto previousSettings = std::apply([](const auto&... values) { return std::make_tuple(values...); }, settings);
 
     auto& turtle = context.turtle;
@@ -280,27 +271,14 @@ void Lsystem::reloadModel(const std::string& source, const std::string& filename
     const auto widthIncrement = turtle.getWidthIncrement();
     const auto colorIncrement = turtle.getColorIncrement();
 
-    core::Lsystem previousDerivation;
-    const auto revision = ruleRevision_;
-    LsysContext::Declarations declarations;
-    const auto restore = [&] {
-        swapDerivation(previousDerivation);
-        context.swapDeclarations(declarations);
-        for (auto& [type, names] : parameterNames) type->swapParameterNames(names);
-
+    const auto restoreNamespace = [&] {
         context.__locals.clear();
         context.__locals.update(locals);
         PyDict_Clear(context.globals());
         if (PyDict_Update(context.globals(), globals.get()) < 0) throw_error_already_set();
-
-        for (const auto& [option, selection] : selections) {
-            if (option->getCurrentValueId() != selection) option->setCurrentValueId(selection);
-            if (context.isCurrent()) option->activateSelection();
-        }
+    };
+    const auto restoreResources = [&] {
         settings = std::move(previousSettings);
-        context.restoreExecutionState(executionState);
-        context.set_nproduction(production);
-
         turtleAttributes.clear();
         turtleAttributes.update(savedTurtleAttributes);
         turtle.setColorList(materials);
@@ -312,30 +290,24 @@ void Lsystem::reloadModel(const std::string& source, const std::string& filename
         turtle.setColorIncrement(colorIncrement);
     };
 
-    swapDerivation(previousDerivation);
-    ruleRevision_ = revision;
-    context.swapDeclarations(declarations);
-    try {
-        clearModel();
-        if (!filename.empty()) setFilename(filename);
+    reloadWorkingModel(filename, [&] {
         std::string generated;
-        if (loadSource(source, pycode ? &generated : nullptr, parameters)) {
-            if (pycode) pycode->swap(generated);
-            lastComputedScene_.clear();
-            return;
-        }
-    } catch (...) {
-        // Boost.Python leaves the exception in the interpreter while C++ unwinds.
-        PyObject *type, *value, *traceback;
-        PyErr_Fetch(&type, &value, &traceback);
-        handle<> savedType(allow_null(type));
-        handle<> savedValue(allow_null(value));
-        handle<> savedTraceback(allow_null(traceback));
-        restore();
-        PyErr_Restore(savedType.release(), savedValue.release(), savedTraceback.release());
-        throw;
-    }
+        if (!loadSource(source, pycode ? &generated : nullptr, parameters)) return false;
+        if (pycode) pycode->swap(generated);
+        return true;
+    }, restoreNamespace, restoreResources);
+}
+
+void Lsystem::restoreModelAfterLoadError(const std::function<void()>& restore)
+{
+    // Boost.Python leaves the exception in the interpreter while C++ unwinds.
+    PyObject *type, *value, *traceback;
+    PyErr_Fetch(&type, &value, &traceback);
+    handle<> savedType(allow_null(type));
+    handle<> savedValue(allow_null(value));
+    handle<> savedTraceback(allow_null(traceback));
     restore();
+    PyErr_Restore(savedType.release(), savedValue.release(), savedTraceback.release());
 }
 
 void Lsystem::setFilename(const std::string& filename)

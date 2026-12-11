@@ -145,14 +145,20 @@ recording interfaces.
   uses the same traversal through ``runInterpretation()`` and handles frame
   display and interruption through its interpreter callbacks.
 * For a source loader, supply ``reloadModel(source, filename)``. The shared
-  ``read`` and ``setCode`` entry points call it. Resolve language-specific
-  declarations and compile the model before publishing it. Use
-  ``applyModuleDeclarations()`` to install parsed declarations in a live
-  context and ``replaceLoadedDeclarations()`` to publish staged declarations,
-  aliases and attributes together. If loading executes code in a live
-  namespace, use ``executionState()`` and ``restoreExecutionState()`` for
-  the core settings, alongside the host's own rollback. Supply
-  ``makeBackendModule(name, values)`` when exposing ``makeModule()``.
+  ``read`` and ``setCode`` entry points call it. If the language can build a
+  separate model, use ``reloadPreparedModel(filename, prepare, publish)``.
+  The core checks rule compatibility before invoking ``publish`` to install
+  the backend's context and resources. Use ``replaceLoadedDeclarations()``
+  to publish staged declarations, aliases and attributes together. Finish
+  fallible preparation before installing the backend state.
+* If loading evaluates code in the live system, use
+  ``reloadWorkingModel(filename, load, restoreNamespace, restoreResources)``.
+  On failure, the core restores the derivation and declarations, invokes
+  ``restoreNamespace``, restores the execution settings, production buffer
+  and cached scene, then invokes ``restoreResources``. Loaders such as Python
+  can override ``restoreModelAfterLoadError()`` to preserve the language's
+  exception state during rollback. Supply ``makeBackendModule(name, values)``
+  when exposing ``makeModule()``.
 * Implement ``invokeHook(const HookEvent&)`` on the context if the language
   provides model hooks. ``HookEvent`` identifies the phase and provides the
   input tree, an editable tree when available, the turtle for interpretation,

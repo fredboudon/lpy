@@ -214,6 +214,37 @@ void LsysContext::restoreExecutionState(const ExecutionState& saved)
     selection_ = saved.selection;
 }
 
+LsysContext::LoadCheckpoint::LoadCheckpoint(LsysContext& context)
+    : context_(context), execution_(context.executionState()), productionContext_(context.productionContext()),
+      production_(productionContext_ ? productionContext_->get_nproduction() : AxialTree{})
+{
+    for (const auto& type : ModuleClassTable::get().getClasses(true))
+        parameterNames_.emplace_back(type, type->declaredParameterNames());
+    for (auto* option : context.options)
+        selections_.emplace_back(option, option->getCurrentValueId());
+}
+
+void LsysContext::LoadCheckpoint::detachDeclarations()
+{
+    context_.swapDeclarations(declarations_);
+}
+
+void LsysContext::LoadCheckpoint::restoreBindings()
+{
+    context_.swapDeclarations(declarations_);
+    for (auto& [type, names] : parameterNames_) type->swapParameterNames(names);
+}
+
+void LsysContext::LoadCheckpoint::restoreExecution()
+{
+    for (const auto& [option, selection] : selections_) {
+        if (option->getCurrentValueId() != selection) option->setCurrentValueId(selection);
+        if (context_.isCurrent()) option->activateSelection();
+    }
+    context_.restoreExecutionState(execution_);
+    if (productionContext_) productionContext_->set_nproduction(production_);
+}
+
 void LsysContext::resetDerivationState()
 {
     forward();
@@ -497,6 +528,13 @@ void LsysContext::replaceLoadedDeclarations(const ModuleClassList& modules, cons
     loaded.declareModules(modules);
     for (auto& [type, metadata] : attributes) loaded.setModuleAttributes(type, std::move(metadata));
     for (const auto& [name, type] : aliases) loaded.declareAlias(name, type);
+    // Clearing a nonempty AxialTree allocates. Prepare its replacement before
+    // publishing the declarations so the final buffer swap cannot fail.
+    auto* production = productionContext();
+    auto* buffer = production ? production->activeProductionBuffer(false) : nullptr;
+    std::optional<AxialTree> emptyProduction;
+    if (buffer && !buffer->get().empty()) emptyProduction.emplace();
+
     Declarations declarations;
     loaded.swapDeclarations(declarations);
     try {
@@ -506,7 +544,7 @@ void LsysContext::replaceLoadedDeclarations(const ModuleClassList& modules, cons
         throw;
     }
     resetDerivationState();
-    if (auto* production = productionContext()) production->reset_nproduction();
+    if (emptyProduction) buffer->swap(*emptyProduction);
 }
 
 void LsysContext::attachModuleAttributes()

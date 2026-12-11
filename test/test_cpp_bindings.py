@@ -201,6 +201,34 @@ ReloadInput(value) --> ReloadOutput({expression})
     assert system.derive()[0].args == [8]
 
 
+@pytest.mark.parametrize(("system_type", "hook"), [
+    (lpy.Lsystem, "def EndEach(tree, scene):\n    return scene\n"),
+    (LsystemCpp, "void EndEach(DerivationEvent& event) { event.replaceScene(event.renderScene()); }\n"),
+])
+def test_late_reload_failure_preserves_cached_scene(system_type, hook):
+    system = system_type()
+    system.setCode(hook + "Axiom: F(2)\nproduction:\nF(x) --> F(x+1) F(x+2)\n")
+    expected = str(system.derive())
+    assert len(system.getLastComputedScene()) == 2
+    context = system.context()
+    pending = AxialTree([system.makeModule("F", 77)])
+    context.nproduce(pending)
+
+    with pytest.raises((ValueError, RuntimeError), match="[Dd]erivation [Ll]ength"):
+        system.setCode("Axiom: F(99)\nderivation length: -1\n")
+
+    assert str(system.axiom) == "F(2)"
+    assert len(system.getLastComputedScene()) == 2
+    assert context.get_nproduction()[0].args == [77]
+    assert str(system.derive()) == expected
+    assert len(system.getLastComputedScene()) == 2
+
+    context.nproduce(pending)
+    system.setCode("Axiom: F(3)\n")
+    assert system.getLastComputedScene() is None
+    assert not context.get_nproduction()
+
+
 def test_python_failed_initialisation_restores_the_live_context():
     system = lpy.Lsystem()
     system.setCode("Axiom: A(1)\n")
