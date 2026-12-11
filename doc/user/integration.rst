@@ -168,6 +168,8 @@ execution are optional capabilities.
   the declarations and production have been cleared. The core supplies the
   execution and matching options. A context that defers registration can
   call ``addMatchingOptions()`` when it builds its option table.
+* For rule captures, supply a
+  :ref:`backend matching adapter <backend-matching-adapter>`.
 * To use the standard turtle commands, supply a
   :ref:`backend turtle adapter <backend-turtle-adapter>`.
 * For a source loader, supply ``reloadModel(source, filename)``. The shared
@@ -203,6 +205,8 @@ execution are optional capabilities.
   from ``nproduce`` before the body's returned modules. The active match is
   available through ``currentQuery()``. A host whose context-query functions
   take no explicit query can bind it with ``ContextQueryScope``.
+  See :ref:`the matching adapter <backend-matching-adapter>` for pattern
+  and capture storage.
 
 The built-in selection handling is available through
 ``context.requestSelection(message)`` and
@@ -211,6 +215,48 @@ request selection with ``event.requestSelection(message)``. The selected
 indices become ``X`` modules before the next production step. The optional
 viewer adapter can be installed with the selection functions in
 ``core/render/plot.h``.
+
+.. _backend-matching-adapter:
+
+Adapting pattern matching
+~~~~~~~~~~~~~~~~~~~~~~~~~
+
+For fixed-arity matching, derive the adapter from
+``lpy::core::MatchingBackendDefaults<Pattern, Captures>`` and instantiate
+``lpy::core::MatchingEngine`` with the adapter. The defaults supply the type
+aliases and the sequence operations for adding captures. The backend
+supplies its pattern variables, value conversions and capture storage.
+Its adapter identifies variable forms through methods such as ``is_args()``
+and ``is_kwargs()``, and supplies its condition checks and ``name_value()``
+for a captured module name.
+Use ``ModuleArgumentReader<ParameterList>`` to read arguments from modules
+that use the backend's layout. A backend that reads foreign layouts can
+provide its own ``argument_at()``.
+
+The default advanced capture operations report a ``std::logic_error`` naming
+the feature when a match needs it. A backend can support fixed-arity patterns
+with named captures without implementing packs, subpatterns, repetitions or
+module and iterator captures.
+
+To support variadic captures, provide ``pack_positional(Arguments&&, bool)``,
+``make_keyword_pack()`` and ``set_keyword(pack, name, value)``. The core
+determines which arguments belong in each pack and keeps their order.
+It handles named fields at the start of a C++ module's arguments, for example
+when ``GetFrame`` appends vectors after a partial typed declaration. The backend
+chooses the representation of each pack. With the default Python collector,
+the boolean argument preserves the historical ``ArgList`` for a sole
+positional pack in the constrained or wildcard forms.
+
+For repetitions, supply ``capture_count(const Arguments&)`` and
+``capture_at(const Arguments&, index)`` to give the core access to the
+captures from each match. The core groups the values for each variable in
+tree order and wraps each group with ``pack_positional(..., false)``.
+Existing adapters can use the earlier pack hooks and ``fusion_args()``.
+
+The Python adapter is in ``src/cpp/python/matching_backend.h``.
+``matching.cpp`` implements the exported ``MatchingEngine`` facade.
+``matching_compat.cpp`` implements the historical ``MatchingImplementation``
+entry points.
 
 .. _backend-turtle-adapter:
 
@@ -554,9 +600,11 @@ to locate PlantGL, Qt and Boost.
     cmake --build build-minimal-backend --config Release
     ctest --test-dir build-minimal-backend -C Release --output-on-failure
 
-The example defines its own rule type with ``MatchingRule``, a match adapter
-for fixed-arity named captures, a context based on
-``LsysContextWithProduction``, and a typed argument view for the core turtle.
+The example defines its own rule type with ``MatchingRule``, a
+``MatchingBackendDefaults`` adapter for fixed-arity named captures, a context
+based on ``LsysContextWithProduction``, and a typed argument view for the core
+turtle. The matching test checks the default diagnostic when a pattern
+requires a positional pack.
 The view implements conversion and field writes, and the system supplies
 ``turtleFallbackAdapter()`` to the common interpreter.
 It constructs the axiom and rules in memory. Its test checks that ``nproduce``
@@ -572,10 +620,7 @@ returns.
 The example stores integers, strings and PlantGL vectors using
 ``ParamModuleWithArguments`` and a ``std::variant``. The core owns
 the storage and provides typed access. The backend supplies the value type,
-fills the argument list, and chooses which captures it can represent. This
-is enough for the example's typed parameters. The larger implementation
-cost is the matching adapter, which declares its supported capture
-operations and supplies explicit errors for features outside the example.
+fills the argument list, and chooses which captures it can represent.
 
 Checking backend parity
 -----------------------
@@ -590,6 +635,10 @@ can replace the model with an axiom alone and that execution restores the
 caller's context.
 
 Run the parity test against a build with the Python bindings available.
+The matching regressions in ``test/test_cpp_bindings.py`` cover variadic
+captures with a partial C++ frame, Python pack container compatibility, and
+nested repetitions and alternatives. ``test/test_tree_matching.py`` checks
+the axial matching modes.
 The turtle regressions in ``test/test_cpp_bindings.py`` also exercise mixed
 parameter layouts, a Python list updated in place by ``GetPos``, and C++
 typed fields preserved when ``GetFrame`` fills a partial declaration.
