@@ -16,10 +16,10 @@ struct RuleBackend {
     using Filter = Matching::Filter;
 
     static void append_captures(Arguments& destination, const Arguments& captures) {
-        NativeMatching::append_args(destination, captures);
+        MatchingBackend::append_args(destination, captures);
     }
     static void append_captures(Arguments& destination, Arguments&& captures) {
-        NativeMatching::append_args(destination, std::move(captures));
+        MatchingBackend::append_args(destination, std::move(captures));
     }
 };
 

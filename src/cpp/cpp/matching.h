@@ -5,6 +5,6 @@
 
 namespace lpy::cpp {
 
-using MatchingEngine = core::MatchingEngine<detail::NativeMatching>;
+using MatchingEngine = core::MatchingEngine<detail::MatchingBackend>;
 
 } // namespace lpy::cpp

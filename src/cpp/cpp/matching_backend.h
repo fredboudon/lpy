@@ -27,7 +27,7 @@ using core::ModuleFilter;
 
 namespace detail {
 
-struct NativeMatching : core::ModuleArgumentReader<ParamModule::ParameterList> {
+struct MatchingBackend : core::ModuleArgumentReader<ParamModule::ParameterList> {
     using PatternModule = cpp::PatternModule;
     using PatternString = cpp::PatternString;
     using Iterator = core::AxialTree::const_iterator;
@@ -131,6 +131,8 @@ struct NativeMatching : core::ModuleArgumentReader<ParamModule::ParameterList> {
     static std::size_t capture_count(const Arguments& captures) { return captures.size(); }
     static const MatchValue& capture_at(const Arguments& captures, std::size_t index) { return captures.at(index); }
 };
+
+using NativeMatching = MatchingBackend;
 
 } // namespace detail
 

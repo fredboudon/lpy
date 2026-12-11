@@ -139,7 +139,7 @@ CaptureView moduleCaptureView(const core::ParamModule& module)
     view.copyPayload = copyCapturePayload<core::ParamModule>;
     view.deletePayload = deleteCapturePayload<core::ParamModule>;
     view.argumentAt = [](const void* payload, std::size_t index, void* output, void (*receive)(void*, ScalarView)) {
-        const auto field = detail::NativeMatching::argument_at(*static_cast<const core::ParamModule*>(payload), index);
+        const auto field = detail::MatchingBackend::argument_at(*static_cast<const core::ParamModule*>(payload), index);
         receive(output, viewScalar(field));
     };
     return view;

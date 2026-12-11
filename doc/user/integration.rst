@@ -351,8 +351,8 @@ captures from each match. The core groups the values for each variable in
 tree order and wraps each group with ``pack_positional(..., false)``.
 Existing adapters can use the earlier pack hooks and ``fusion_args()``.
 
-The C++ and Python adapters are in ``matching_backend.h`` in their
-respective backend directories. In C++, ``matching.h`` exposes the
+Both backends define their ``detail::MatchingBackend`` in
+``matching_backend.h``. In C++, ``matching.h`` exposes the
 ``MatchingEngine`` alias.
 ``matching.cpp`` implements the exported ``MatchingEngine`` facade.
 ``matching_compat.cpp`` implements the historical ``MatchingImplementation``

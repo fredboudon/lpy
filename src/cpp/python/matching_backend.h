@@ -9,7 +9,7 @@
 
 namespace lpy::python::detail {
 
-struct PythonMatching : ArgsCollector, core::ModuleArgumentReader<ParamModule::ParameterList> {
+struct MatchingBackend : ArgsCollector, core::ModuleArgumentReader<ParamModule::ParameterList> {
     using PatternModule = lpy::python::PatternModule;
     using PatternString = lpy::python::PatternString;
     using Iterator = core::AxialTree::const_iterator;
@@ -73,6 +73,7 @@ struct PythonMatching : ArgsCollector, core::ModuleArgumentReader<ParamModule::P
     }
 };
 
-using PythonMatchingEngine = core::MatchingEngine<PythonMatching>;
+using PythonMatching = MatchingBackend;
+using PythonMatchingEngine = core::MatchingEngine<MatchingBackend>;
 
 } // namespace lpy::python::detail

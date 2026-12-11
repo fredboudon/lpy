@@ -35,9 +35,9 @@
 namespace lpy::python {
 namespace {
 
-class PythonTurtleArguments : public core::render::TurtleArguments {
+class TurtleArgumentAdapter : public core::render::TurtleArguments {
 public:
-    explicit PythonTurtleArguments(ParamModule& module) : TurtleArguments(*module.getClass()), module_(module) {}
+    explicit TurtleArgumentAdapter(ParamModule& module) : TurtleArguments(*module.getClass()), module_(module) {}
 
     std::size_t size() const override { return module_.size(); }
     bool isNone(std::size_t index) const override { return module_.getAt(index) == boost::python::object(); }
@@ -101,7 +101,7 @@ private:
 } // namespace
 
 const core::render::TurtleAdapter pythonTurtleAdapter =
-    core::render::TurtleAdapter::fromArguments<PythonTurtleArguments, ParamModule>();
+    core::render::TurtleAdapter::fromArguments<TurtleArgumentAdapter, ParamModule>();
 
 void interpretTreeModule(core::ParamModule& module, PGL::Turtle& turtle)
 {
@@ -118,20 +118,20 @@ void clearModuleClasses() { core::render::clearModuleClasses(); }
 
 void interpretModule(const core::ModuleClass&, ParamModule& module, PGL::Turtle& turtle)
 {
-    PythonTurtleArguments arguments(module);
+    TurtleArgumentAdapter arguments(module);
     core::render::interpretModule(arguments, turtle);
 }
 
 void ParamModule::_setValues(real_t x, real_t y, real_t z)
 {
-    PythonTurtleArguments arguments(*this);
+    TurtleArgumentAdapter arguments(*this);
     arguments.TurtleArguments::setVector(TOOLS(Vector3)(x, y, z));
 }
 
 void ParamModule::_setFrameValues(const TOOLS(Vector3)& position, const TOOLS(Vector3)& heading,
                                   const TOOLS(Vector3)& up, const TOOLS(Vector3)& left)
 {
-    PythonTurtleArguments arguments(*this);
+    TurtleArgumentAdapter arguments(*this);
     arguments.TurtleArguments::setFrame(position, heading, up, left);
 }
 

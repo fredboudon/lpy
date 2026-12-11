@@ -10,9 +10,9 @@
 namespace lpy::cpp {
 namespace {
 
-class NativeTurtleArguments : public core::render::TurtleArguments {
+class TurtleArgumentAdapter : public core::render::TurtleArguments {
 public:
-    explicit NativeTurtleArguments(core::ParamModule& module) : TurtleArguments(*module.getClass()), module_(module) {}
+    explicit TurtleArgumentAdapter(core::ParamModule& module) : TurtleArguments(*module.getClass()), module_(module) {}
 
     std::size_t size() const override { return module_.size(); }
 
@@ -142,6 +142,6 @@ std::string formatField(const core::ParamModule& module, std::size_t index, cons
 }
 
 const core::render::TurtleAdapter nativeTurtleAdapter =
-    core::render::TurtleAdapter::fromArguments<NativeTurtleArguments>();
+    core::render::TurtleAdapter::fromArguments<TurtleArgumentAdapter>();
 
 } // namespace lpy::cpp
