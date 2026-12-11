@@ -722,15 +722,12 @@ Lsystem::__apply_post_process(core::AxialTree& workstring, bool endeach)
 		case 2:
 				// if a frame should be displayed, representation is computed
 				rep = core::render::callbackScene(__context.isFrameDisplayed(),
-                    [&] {
-                        return lastComputedScene_.reuseOrCompute(!endeach, [&] { return __sceneInterpretation(workstring); });
-                    });
+                    [&] { return __sceneInterpretation(workstring); });
 				result = endeach ? __context.endEach(workstring,rep) : __context.end(workstring,rep);
 				break;
 	}
-    // No implicit replacement when End was called without a scene.
-    // A hook receiving a scene may have edited it in place.
-    if (!endeach && result == object() && !rep) return lastComputedScene_.get();
+    if (!endeach && result == object() && lastComputedScene_.get())
+        return lastComputedScene_.get();
 
 	// Check result of endeach function
 	if(PyTuple_Check(result.ptr()) && len(result) >= 2){

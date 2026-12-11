@@ -345,8 +345,7 @@ sees a read-only chain.
 
 ``EndEach`` and ``End`` can take a ``HookScene`` as a second argument or request
 it through ``event.scene()``. The scene is available for a displayed frame and represents the chain at
-callback entry. When ``EndEach`` has already published a scene, ``End``
-receives that scene. A missing scene converts to
+callback entry. A missing scene converts to
 ``false``. The view exposes ``size()``, ``shapeId(index)`` and a borrowed PlantGL
 scene pointer through ``nativeHandle()``. Scene and tree views are valid only
 during the callback.
@@ -370,9 +369,10 @@ Scene returned by derivation hooks
 
 Both backends publish a scene as soon as a derivation hook supplies one.
 ``End`` without a return value keeps the scene from ``EndEach``, including
-an explicitly empty scene. A hook that receives a scene can edit it in
-place. The cache is reset at the start of a derivation call and before each
-step.
+an explicitly empty scene. A hook can edit its scene argument in place.
+To publish the edited scene from ``End`` when ``EndEach`` already published
+a scene, return it explicitly. The cache is reset at the start of a
+derivation call and before each step.
 
 .. list-table::
    :header-rows: 1

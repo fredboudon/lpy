@@ -3079,18 +3079,18 @@ from openalea.plantgl.all import Scene
 def EndEach():
     return Scene()
 def End(tree, scene):
-    assert scene is not None and len(scene) == 0
+    assert scene is not None and len(scene) == 1
 """),
     (LsystemCpp, """\
 void EndEach(DerivationEvent& event) {
     event.replaceScene(event.makeScene());
 }
 void End(DerivationEvent&, const HookScene& scene) {
-    if (!scene || !scene.empty()) throw 1;
+    if (!scene || scene.size() != 1) throw 1;
 }
 """),
 ])
-def test_end_can_receive_the_preserved_endeach_scene(system_type, hooks):
+def test_end_receives_an_entry_snapshot_without_replacing_the_endeach_scene(system_type, hooks):
     system = system_type()
     system.setCode(hooks + "Axiom: F\nproduction:\nF --> F\n")
     system.derive()

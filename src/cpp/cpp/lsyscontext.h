@@ -47,7 +47,7 @@ public:
     }
 
     void runHook(DerivationHook hook, const core::AxialTree& source) {
-        if (const auto& callback = hooks_[static_cast<std::size_t>(hook)]) callback(*this, source, nullptr, {});
+        if (const auto& callback = hooks_[static_cast<std::size_t>(hook)]) callback(*this, source, nullptr, {}, true);
     }
 
     void clear() {
@@ -60,11 +60,14 @@ public:
 private:
     friend class Lsystem;
     using SceneUpdate = std::optional<PGL::ScenePtr>;
-    using Hook = std::function<SceneUpdate(LsysContext&, const core::AxialTree&, core::AxialTree*, const SceneProvider&)>;
+    using Hook = std::function<SceneUpdate(LsysContext&, const core::AxialTree&, core::AxialTree*,
+                                           const SceneProvider&, bool publishSnapshot)>;
     std::array<Hook, 7> hooks_;
 
-    SceneUpdate runSceneHook(DerivationHook hook, core::AxialTree& source, const SceneProvider& scene) {
-        if (const auto& callback = hooks_[static_cast<std::size_t>(hook)]) return callback(*this, source, &source, scene);
+    SceneUpdate runSceneHook(DerivationHook hook, core::AxialTree& source, const SceneProvider& scene,
+                             bool publishSnapshot = true) {
+        if (const auto& callback = hooks_[static_cast<std::size_t>(hook)])
+            return callback(*this, source, &source, scene, publishSnapshot);
         return std::nullopt;
     }
     bool frameDisplayed_ = true;
