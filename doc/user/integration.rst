@@ -412,37 +412,38 @@ if it is not already on CMake's search path. The
 :download:`minimal example <../../share/examples/lcpp/embed/main.cpp>` uses
 ``<lpy/cpp/lsystem.h>` to load and derive a C++ model.
 
-Adding a backend
-----------------
+Minimal backend using the core SDK
+----------------------------------
 
-A programmatic backend can derive from
-``lpy::core::SystemExecution<Backend, Rule>`` and provide a
-``backendContext()`` accessor. It inherits derivation and resumption,
-decomposition, partial derivation, axiom assignment, and the common
-context accessors. Use the base context's ``onDerivationHook`` for tree-only
-hooks or provide ``dispatchDerivationHook`` if hooks also publish scenes.
+The :download:`minimal backend <../../test/core/minimal_backend/main.cpp>`
+and its :download:`CMake project <../../test/core/minimal_backend/CMakeLists.txt>`
+use only ``LPy::core`` from an installed LPy package. From the repository root,
+build and run the example after installing LPy with ``LPY_BUILD_PYTHON=OFF``.
+Set ``CMAKE_PREFIX_PATH`` to the LPy prefix and any dependency prefixes needed
+to locate PlantGL, Qt and Boost.
 
-To support interpretation and animation, supply ``interpretationTurtle()``
-and ``interpretWorkingTree()`` so the backend can evaluate its rules and
-invoke its interpretation hooks. The common API handles tree copies, scene
-creation, refresh and recording. Supply ``commandInterpreter()`` to support
-``applyTurtleQueries()`` and ``renderScene()``. A backend that supplies
-extra arguments to interpretation rules can provide
-``prepareInterpretationRuleArguments()``. A source loader is optional for
-backends that create rules in memory. The native tests include an in-memory
-backend that reuses the C++ rule type and the base execution context.
+.. code-block:: sh
 
-To expose ``read()`` and ``setCode()``, supply ``reloadModel(source, filename)``.
-The core reads files and holds the execution lock while the backend loads
-the source. The backend parses and compiles the model and keeps the
-previously loaded model available if loading fails.
+    cmake -S test/core/minimal_backend -B build-minimal-backend \
+      -DCMAKE_PREFIX_PATH="/path/to/lpy;/path/to/dependencies"
+    cmake --build build-minimal-backend
+    ctest --test-dir build-minimal-backend --output-on-failure
 
-To support ``makeModule()``, specify the argument container as the third
-template parameter of ``SystemExecution`` and provide
-``makeBackendModule(name, values)``. The core activates the owning
-context for class and alias lookup. The backend chooses the parameter
-storage. A backend can provide ``clearBackendState()`` to release its own
-resources when the core clears the model and context.
+The example defines its own rule type with ``MatchingRule``, a match adapter
+for fixed-arity named captures, a context based on
+``LsysContextWithProduction``, and a turtle adapter for the ``F`` command.
+It constructs the axiom and rules in memory. Its test checks that ``nproduce``
+emits a parameterized marker before the explicit production, that the
+interpretation rule preserves an integer argument, and that the turtle
+creates a PlantGL scene.
+
+The example stores integers and strings with
+``ParamModuleWithArguments<std::variant<int, std::string>>``. The core owns
+the storage and provides typed access. The backend supplies the value type,
+fills the argument list, and chooses which captures it can represent. This
+is enough for the example's typed parameters. The larger implementation
+cost is the matching adapter, which declares its supported capture
+operations and supplies explicit errors for features outside the example.
 
 C++ model headers
 -----------------

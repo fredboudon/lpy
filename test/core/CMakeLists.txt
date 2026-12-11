@@ -12,3 +12,5 @@ if (WIN32)
 else()
     add_test(NAME lpy_native_lsystem COMMAND lpy_native_lsystem)
 endif()
+
+add_subdirectory(minimal_backend)
