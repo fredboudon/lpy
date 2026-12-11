@@ -116,6 +116,64 @@ Use ``executionContext()`` to access the common context for operations such
 as selecting a rule group or changing direction. The typed ``context()``
 accessors are also available.
 
+Implementing a backend
+----------------------
+
+A typed backend derives from
+``lpy::core::SystemExecution<Backend, Rule, ModuleArguments>``. Use
+``lpy::core::MatchingRule`` for a rule with language-specific parameters.
+The system provides the public execution, interpretation, animation and
+recording interfaces.
+
+* Supply ``backendContext() const`` returning a reference to the system's
+  context. ``LsysContextWithProduction`` provides the usual ``nproduce``
+  buffer. Derive a context from it when the language needs callbacks or
+  additional state. Override ``resetBackendState`` for state reset before
+  declarations are cleared, and ``clearBackendResources`` for cleanup after
+  the declarations and production have been cleared. The core supplies the
+  execution options. The context can add its matching options by calling
+  ``addMatchingOptions<Matching>()``. Call ``activateOptions()`` to apply
+  selections made in the option table. Python also applies them when its
+  context becomes current.
+* Supply ``commandInterpreter(PGL::Turtle&) const`` to adapt module
+  arguments to turtle commands. The default interpreter traverses the tree,
+  runs interpretation rules and hooks, and updates turtle queries. Override
+  ``interpretationTurtle()`` or ``productionQueryTurtle()`` to supply a
+  persistent turtle. Override ``interpretWorkingTree()`` when the host needs
+  a different calling convention for interpretation rules, as Python does
+  when it passes the turtle as a rule argument.
+* For a source loader, supply ``reloadModel(source, filename)``. The shared
+  ``read`` and ``setCode`` entry points call it. Resolve language-specific
+  declarations and compile the model before publishing it. Use
+  ``applyModuleDeclarations()`` to install parsed declarations in a live
+  context and ``replaceLoadedDeclarations()`` to publish staged declarations,
+  aliases and attributes together. If loading executes code in a live
+  namespace, use ``executionState()`` and ``restoreExecutionState()`` for
+  the core settings, alongside the host's own rollback. Supply
+  ``makeBackendModule(name, values)`` when exposing ``makeModule()``.
+* Implement ``invokeHook(const HookEvent&)`` on the context if the language
+  provides model hooks. ``HookEvent`` identifies the phase and provides the
+  input tree, an editable tree when available, the turtle for interpretation,
+  and a lazy scene provider for ``EndEach`` and ``End``. A scene replacement
+  can contain a scene or explicitly request invalidation with a null scene.
+  An absent replacement preserves the existing scene, with an input snapshot
+  available as a fallback. Interpretation hooks can return turtle commands
+  in ``HookResult::commands``.
+* In ``MatchingRule::execute()``, call ``executeProduction()`` around the
+  language body. Return an empty optional to decline the rule or an empty
+  tree to apply an empty production. The shared executor places emissions
+  from ``nproduce`` before the body's returned modules. The active match is
+  available through ``currentQuery()``. A host whose context-query functions
+  take no explicit query can bind it with ``ContextQueryScope``.
+
+The built-in selection handling is available through
+``context.requestSelection(message)`` and
+``context.setSelectionAlwaysRequired(enabled)``. A compiled C++ hook can
+request selection with ``event.requestSelection(message)``. The selected
+indices become ``X`` modules before the next production step. The optional
+viewer adapter can be installed with the selection functions in
+``core/render/plot.h``.
+
 Parallel C++ production
 -----------------------
 
