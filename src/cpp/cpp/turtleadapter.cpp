@@ -16,39 +16,33 @@ public:
 
     std::size_t size() const override { return module_.size(); }
 
-    void setVector(const TOOLS(Vector3)& vector) override {
-        core::render::writeTurtleVector(size(), vector,
-            [&](const TOOLS(Vector3)& value) { appendVector(value); },
-            [&](const TOOLS(Vector3)& value) {
-                const auto target = field(0);
-                if (target.coordinates) {
-                    writeVector(0, value, true);
-                    return true;
-                }
-                if (target.scalar.kind == detail::ScalarKind::Text || target.scalar.kind == detail::ScalarKind::Object)
-                    invalidArgument(0, "a number or a writable vector");
-                return false;
-            },
-            [&](std::size_t index, real_t value) { args().set(index, static_cast<double>(value)); });
-    }
-
-    void setFrame(const TOOLS(Vector3)& position, const TOOLS(Vector3)& heading,
-                  const TOOLS(Vector3)& up, const TOOLS(Vector3)& left) override {
-        core::render::writeTurtleFrame(size(), position, heading, up, left,
-            [&](std::size_t index, const TOOLS(Vector3)& value) {
-                const auto target = field(index);
-                if (index < module_.readArguments<NativeArguments>().typedFieldCount() ||
-                    (target.scalar.kind == detail::ScalarKind::Object && target.scalar.object &&
-                     !target.scalar.object->isTurtleVector())) {
-                    writeVector(index, value);
-                } else {
-                    args().set(index, turtleVector(value));
-                }
-            },
-            [&](const TOOLS(Vector3)& value) { appendVector(value); });
-    }
-
 protected:
+    void appendQueryVector(const TOOLS(Vector3)& vector) override { args().appendUntyped(turtleVector(vector)); }
+
+    bool tryWriteQueryVector(std::size_t index, const TOOLS(Vector3)& vector) override {
+        const auto target = field(index);
+        if (target.coordinates) {
+            writeVector(index, vector, true);
+            return true;
+        }
+        if (target.scalar.kind == detail::ScalarKind::Text || target.scalar.kind == detail::ScalarKind::Object)
+            invalidArgument(index, "a number or a writable vector");
+        return false;
+    }
+
+    void writeQueryScalar(std::size_t index, real_t value) override { args().set(index, static_cast<double>(value)); }
+
+    void replaceQueryVector(std::size_t index, const TOOLS(Vector3)& vector) override {
+        const auto target = field(index);
+        if (index < module_.readArguments<NativeArguments>().typedFieldCount() ||
+            (target.scalar.kind == detail::ScalarKind::Object && target.scalar.object &&
+             !target.scalar.object->isTurtleVector())) {
+            writeVector(index, vector);
+        } else {
+            args().set(index, turtleVector(vector));
+        }
+    }
+
     bool readObject(std::size_t index, Object& value, bool checkOnly) const override {
         const auto source = field(index);
         return std::visit([&](auto& result) {
@@ -75,8 +69,6 @@ private:
     static detail::ObjectValue turtleVector(const TOOLS(Vector3)& value) {
         return detail::makeTurtleVector({value.x(), value.y(), value.z()});
     }
-
-    void appendVector(const TOOLS(Vector3)& value) { args().appendUntyped(turtleVector(value)); }
 
     detail::FieldView field(std::size_t index) const {
         return module_.readArguments<NativeArguments>().field(index);

@@ -30,7 +30,6 @@
 
 
 #include "../core/keywordarguments.h"
-#include "../core/render/turtle.h"
 #include "module.h"
 #include "patternmodule.h"
 #include "matching.h"
@@ -297,31 +296,6 @@ ParamModule::_getString(int i) const
 	if (!c_str) 
 		return std::string("");
     else return std::string(c_str);
-}
-
-void 
-ParamModule::_setValues(real_t x,real_t y,real_t z)
-{ 
-    auto& args = __args();
-    core::render::writeTurtleVector(args.size(), TOOLS(Vector3)(x, y, z),
-        [&](const TOOLS(Vector3)& value) { appendParam(args, object(value)); },
-        [&](const TOOLS(Vector3)& value) {
-            if (extract<float>(args[0]).check()) return false;
-            const auto count = len(args[0]);
-            for (std::size_t i = 0; i < 3 && i < count; ++i)
-                args[0].attr("__setitem__")(i, value[i]);
-            return true;
-        },
-        [&](std::size_t index, real_t value) { args[index] = object(value); });
-}
-
-void ParamModule::_setFrameValues(const TOOLS(Vector3)& position, const TOOLS(Vector3)& heading,
-                                  const TOOLS(Vector3)& up, const TOOLS(Vector3)& left)
-{
-    auto& args = __args();
-    core::render::writeTurtleFrame(args.size(), position, heading, up, left,
-        [&](std::size_t index, const TOOLS(Vector3)& value) { args[index] = object(value); },
-        [&](const TOOLS(Vector3)& value) { args.push_back(object(value)); });
 }
 
 /*---------------------------------------------------------------------------*/

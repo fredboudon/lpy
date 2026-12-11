@@ -41,6 +41,7 @@ public:
 
     std::size_t size() const override { return module_.size(); }
     bool isNone(std::size_t index) const override { return module_.getAt(index) == boost::python::object(); }
+    // Retain the Python module's virtual write hooks for existing extensions.
     void setVector(const TOOLS(Vector3)& vector) override { module_._setValues(vector); }
     void setFrame(const TOOLS(Vector3)& position, const TOOLS(Vector3)& heading,
                   const TOOLS(Vector3)& up, const TOOLS(Vector3)& left) override {
@@ -50,6 +51,25 @@ public:
     void error(const std::string& message) const override { LsysError(message); }
 
 protected:
+    void appendQueryVector(const TOOLS(Vector3)& vector) override { module_.append(boost::python::object(vector)); }
+
+    bool tryWriteQueryVector(std::size_t index, const TOOLS(Vector3)& vector) override {
+        auto& argument = module_.getAt(index);
+        if (boost::python::extract<float>(argument).check()) return false;
+        const auto count = boost::python::len(argument);
+        for (std::size_t i = 0; i < 3 && i < count; ++i)
+            argument.attr("__setitem__")(i, vector[i]);
+        return true;
+    }
+
+    void writeQueryScalar(std::size_t index, real_t value) override {
+        module_.setAt(index, boost::python::object(value));
+    }
+
+    void replaceQueryVector(std::size_t index, const TOOLS(Vector3)& vector) override {
+        module_.setAt(index, boost::python::object(vector));
+    }
+
     bool readObject(std::size_t index, Object& value, bool checkOnly) const override {
         const auto& argument = std::as_const(module_).getAt(index);
         return std::visit([&](auto& result) {
@@ -100,6 +120,19 @@ void interpretModule(const core::ModuleClass&, ParamModule& module, PGL::Turtle&
 {
     PythonTurtleArguments arguments(module);
     core::render::interpretModule(arguments, turtle);
+}
+
+void ParamModule::_setValues(real_t x, real_t y, real_t z)
+{
+    PythonTurtleArguments arguments(*this);
+    arguments.TurtleArguments::setVector(TOOLS(Vector3)(x, y, z));
+}
+
+void ParamModule::_setFrameValues(const TOOLS(Vector3)& position, const TOOLS(Vector3)& heading,
+                                  const TOOLS(Vector3)& up, const TOOLS(Vector3)& left)
+{
+    PythonTurtleArguments arguments(*this);
+    arguments.TurtleArguments::setFrame(position, heading, up, left);
 }
 
 } // namespace lpy::python
