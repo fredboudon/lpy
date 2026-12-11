@@ -2822,7 +2822,7 @@ endlsystem
 
 
 @pytest.mark.parametrize(
-    ("system_type", "hooks", "retains_scene_after_end"),
+    ("system_type", "hooks"),
     [
         (lpy.Lsystem, """\
 from openalea.plantgl.all import Scene
@@ -2830,16 +2830,16 @@ def EndEach():
     return Scene()
 def End():
     pass
-""", False),
+"""),
         (LsystemCpp, """\
 void EndEach(DerivationEvent& event) {
     event.replaceScene(event.makeScene());
 }
 void End() {}
-""", True),
+"""),
     ],
 )
-def test_last_computed_scene_preserves_hook_and_plot_behavior(system_type, hooks, retains_scene_after_end):
+def test_last_computed_scene_preserves_hook_and_plot_behavior(system_type, hooks):
     system = system_type()
     system.setCode(hooks + "Axiom: F\nderivation length: 2\nproduction:\nF --> F\n")
     assert system.getLastComputedScene() is None
@@ -2860,21 +2860,35 @@ def test_last_computed_scene_preserves_hook_and_plot_behavior(system_type, hooks
         assert displayed == [0, 1]
         assert len(system.getLastComputedScene()) == 0
 
-        # A Python End hook returning None clears the EndEach scene. A native
-        # End hook that supplies no scene leaves the EndEach result available.
         final = system.derive(first, 1, 1)
         cached = system.getLastComputedScene()
-        if retains_scene_after_end:
-            assert cached is not None and len(cached) == 0
-        else:
-            assert cached is None
+        assert cached is not None and len(cached) == 0
         system.plot(final, True)
-        assert displayed[-1] == (0 if retains_scene_after_end else 1)
+        assert displayed[-1] == 0
 
         system.setCode("Axiom: F\n")
         assert system.getLastComputedScene() is None
     finally:
         lpy.cleanPlotter()
+
+
+@pytest.mark.parametrize("returned", ["tree", "(tree, None)"])
+def test_python_end_returning_tree_invalidates_endeach_scene(returned):
+    system = lpy.Lsystem()
+    system.setCode(f"""\
+from openalea.plantgl.all import Scene
+def EndEach():
+    return Scene()
+def End(tree):
+    tree += 'F'
+    return {returned}
+Axiom: F
+production:
+F --> F
+""")
+    final = system.derive()
+    assert str(final) == "FF"
+    assert system.getLastComputedScene() is None
 
 
 def test_native_end_hooks_can_edit_or_replace_the_displayed_scene():

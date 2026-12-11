@@ -715,6 +715,10 @@ Lsystem::__apply_post_process(core::AxialTree& workstring, bool endeach)
 				result = endeach ? __context.endEach(workstring,rep) : __context.end(workstring,rep);
 				break;
 	}
+    // No implicit replacement when End was called without a scene.
+    // A hook receiving a scene may have edited it in place.
+    if (!endeach && result == object() && !rep) return lastComputedScene_.get();
+
 	// Check result of endeach function
 	if(PyTuple_Check(result.ptr()) && len(result) >= 2){
 		if (result[0] != object()) {
