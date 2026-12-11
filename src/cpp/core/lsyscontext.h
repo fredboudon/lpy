@@ -3,9 +3,15 @@
 
 #include "axialtree.h"
 #include "global.h"
+#include "render/scene_cache.h"
+#include <functional>
 #include <atomic>
 #include <optional>
 #include <stdexcept>
+
+PGL_BEGIN_NAMESPACE
+class Turtle;
+PGL_END_NAMESPACE
 
 namespace lpy::core {
 
@@ -13,6 +19,22 @@ class LsysContextWithProduction;
 class Lsystem;
 
 enum class DerivationHook { Start, End, StartEach, EndEach, PostDraw, StartInterpretation, EndInterpretation };
+
+// A working-tree scene retains turtle-query writes. Original and current
+// scenes render copies of the input before and during the hook, respectively.
+enum class HookSceneInput { Original, Current, Working };
+struct HookEvent {
+    DerivationHook hook;
+    const AxialTree& input;
+    AxialTree* editable = nullptr;
+    PGL::Turtle* turtle = nullptr;
+    std::function<PGL::ScenePtr(HookSceneInput)> scene;
+};
+
+struct HookResult {
+    render::HookSceneResult scene;
+    AxialTree commands;
+};
 
 class LPY_API LsysContext {
     friend class Lsystem;
@@ -22,6 +44,7 @@ class LPY_API LsysContext {
     };
 public:
     virtual ~LsysContext() = 0;
+    virtual HookResult invokeHook(const HookEvent& event);
     virtual void onDerivationHook(DerivationHook, AxialTree&) {}
 
     static constexpr int DEFAULT_OPTIMIZATION_LEVEL = 1;

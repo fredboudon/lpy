@@ -494,12 +494,7 @@ struct TurtleInterpreter : core::render::TreeInterpreter {
         : TreeInterpreter(turtle, pythonTurtleAdapter, LsysError), pyturtle(pyturtle), context(context) {}
 
     core::AxialTree lifecycle(core::DerivationHook hook, const core::AxialTree& source) {
-        if (hook == core::DerivationHook::StartInterpretation) {
-            begin();
-            return context.startInterpretation(pyturtle, source);
-        }
-        turtle.setNoId();
-        return context.endInterpretation(pyturtle, source);
+        return TreeInterpreter::lifecycle(hook, source, context);
     }
     void parameters(ArgList& args) {
         if (context.turtle_in_interpretation) args.push_front(pyturtle);
@@ -574,76 +569,6 @@ void Lsystem::validateRuleGroup(std::size_t group) const
 {
     if (group > nbGroups()) LsysWarning("Group not valid.");
 }
-
-core::render::HookSceneResult Lsystem::dispatchDerivationHook(core::DerivationHook hook, core::AxialTree& source)
-{
-    switch (hook) {
-    case core::DerivationHook::Start: __apply_pre_process(source, false); break;
-    case core::DerivationHook::StartEach: __apply_pre_process(source, true); break;
-    case core::DerivationHook::EndEach:
-        if (__context.hasEndEachFunction()) return __apply_post_process(source, true);
-        break;
-    case core::DerivationHook::End:
-        if (__context.hasEndFunction()) return __apply_post_process(source, false);
-        break;
-    default: break;
-    }
-    return {};
-}
-
-void
-Lsystem::__apply_pre_process(core::AxialTree& workstring, bool starteach)
-{
-	// Call endeach function
-	object result;
-	switch (starteach?__context.getStartEachNbArgs():__context.getStartNbArgs()){
-		default:
-		case 0:
-			result = starteach ? __context.startEach() : __context.start();
-			break;
-		case 1:
-			result = starteach ? __context.startEach(workstring) : __context.start(workstring);
-			break;
-	}
-	// Check result of starteach function
-    if (result != object())
-	    workstring = extract<core::AxialTree>(result)();
-}
-
-core::render::HookSceneResult
-Lsystem::__apply_post_process(core::AxialTree& workstring, bool endeach)
-{
-	// Call endeach function
-	object result;
-	ScenePtr rep;
-	switch (endeach?__context.getEndEachNbArgs():__context.getEndNbArgs()){
-		default:
-		case 0:
-			result = endeach ? __context.endEach() : __context.end();
-				break;
-		case 1:
-			result = endeach ? __context.endEach(workstring) : __context.end(workstring);
-				break;
-		case 2:
-				// if a frame should be displayed, representation is computed
-				rep = core::render::callbackScene(__context.isFrameDisplayed(),
-                    [&] { return sceneForWorkingTree(workstring); });
-				result = endeach ? __context.endEach(workstring,rep) : __context.end(workstring,rep);
-				break;
-	}
-    if (result == object()) return {std::nullopt, std::move(rep)};
-
-    if (PyTuple_Check(result.ptr()) && len(result) >= 2) {
-        if (result[0] != object()) workstring = extract<core::AxialTree>(result[0])();
-        if (result[1] == object()) return {ScenePtr{}, std::nullopt};
-        return {extract<ScenePtr>(result[1])(), std::nullopt};
-    }
-    extract<ScenePtr> scene(result);
-    if (scene.check()) return {scene(), std::nullopt};
-    workstring = extract<core::AxialTree>(result)();
-    return {ScenePtr{}, std::nullopt};
-}
-
 
 void
 Lsystem::turtle_interpretation( core::AxialTree& workstring, PGL::Turtle& t )

@@ -170,10 +170,7 @@ struct ModelInterpreter : core::render::TreeInterpreter {
         : TreeInterpreter(turtle, nativeTurtleAdapter, nativeTurtleError), context(context) {}
 
     core::AxialTree lifecycle(DerivationHook hook, core::AxialTree& source) {
-        if (hook == DerivationHook::StartInterpretation) begin();
-        else turtle.setNoId();
-        context.runHook(hook, source);
-        return {};
+        return TreeInterpreter::lifecycle(hook, source, context, &source);
     }
 
     LsysContext& context;
@@ -197,10 +194,5 @@ core::AxialTree Lsystem::interpretWorkingTree(core::AxialTree& source, PGL::Turt
     return interpretTree(source, rules.empty() ? nullptr : &rules, interpreter, interpretationMaxDepth(), collect);
 }
 
-void Lsystem::postDraw(const core::AxialTree& source) const
-{
-    core::ContextMaintainer<LsysContext> scope(&context_);
-    context_.runHook(DerivationHook::PostDraw, source);
-}
 
 } // namespace lpy::cpp

@@ -75,6 +75,8 @@ public:
   std::string str() const ;
   inline const char * c_str() const { return str().c_str(); }
 
+  core::HookResult invokeHook(const core::HookEvent& event) override;
+
   /** The Start, End, StartEach, EndEach and PostDraw execution */
   boost::python::object start();
   boost::python::object start(core::AxialTree&);
@@ -281,6 +283,7 @@ public:
 protected:
   boost::python::dict __locals;
 
+  core::render::HookSceneResult invokeDerivationHook(const core::HookEvent& event);
   boost::python::object controlMethod(const std::string&, core::AxialTree&);
   boost::python::object controlMethod(const std::string&, core::AxialTree&, const PGL::ScenePtr&);
 

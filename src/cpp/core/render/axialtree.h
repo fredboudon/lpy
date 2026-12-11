@@ -39,6 +39,12 @@ public:
         return {};
     }
 
+    AxialTree lifecycle(DerivationHook hook, const AxialTree& source, LsysContext& context,
+                        AxialTree* editable = nullptr) {
+        lifecycle(hook, source);
+        return context.invokeHook({hook, source, editable, &turtle}).commands;
+    }
+
     void commands(AxialTree& tree) {
         // Preserve borrowed module views for turtle queries.
         auto modules = tree.borrowModules();

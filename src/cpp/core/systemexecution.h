@@ -157,20 +157,28 @@ protected:
     bool resetStopOnDecompose() const { return false; }
 
     render::HookSceneResult dispatchDerivationHook(DerivationHook hook, AxialTree& tree) {
-        executionContext().onDerivationHook(hook, tree);
-        return {};
+        auto& context = executionContext();
+        if (hook != DerivationHook::EndEach && hook != DerivationHook::End)
+            return context.invokeHook({hook, tree, &tree}).scene;
+
+        const auto original = tree;
+        return context.invokeHook({hook, tree, &tree, nullptr, [&](HookSceneInput input) {
+            if (input == HookSceneInput::Current) return this->sceneInterpretation(tree);
+            return render::callbackScene(context.isFrameDisplayed(), [&] {
+                if (input == HookSceneInput::Working) return this->sceneForWorkingTree(tree);
+                return this->sceneInterpretation(original);
+            });
+        }}).scene;
     }
 
     void plotWorkingTree(AxialTree& source, bool reuseScene) const {
         plotTree(source, reuseScene, [&](AxialTree& tree) { return this->sceneForWorkingTree(tree); });
     }
 
-    void postDraw(AxialTree& tree) const {
-        backend().backendContext().onDerivationHook(DerivationHook::PostDraw, tree);
-    }
     void postDraw(const AxialTree& tree) const {
-        auto working = tree;
-        postDraw(working);
+        auto& context = backend().backendContext();
+        ContextMaintainer scope(&context);
+        context.invokeHook({DerivationHook::PostDraw, tree});
     }
 
     AxialTree decomposeWorkingTree(const AxialTree& source) const {

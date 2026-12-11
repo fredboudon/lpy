@@ -568,6 +568,72 @@ LsysContext::readReal(const std::string& code)  {
 }
 
 
+core::HookResult LsysContext::invokeHook(const core::HookEvent& event)
+{
+    using core::DerivationHook;
+    switch (event.hook) {
+    case DerivationHook::PostDraw:
+        postDraw();
+        return {};
+    case DerivationHook::StartInterpretation:
+    case DerivationHook::EndInterpretation: {
+        const auto wrapper = event.turtle == &turtle ? pyturtle()
+            : event.turtle ? object(boost::cref(*event.turtle)) : object{};
+        if (event.hook == DerivationHook::StartInterpretation)
+            return {{}, startInterpretation(wrapper, event.input)};
+        return {{}, endInterpretation(wrapper, event.input)};
+    }
+    default:
+        return {invokeDerivationHook(event), {}};
+    }
+}
+
+core::render::HookSceneResult LsysContext::invokeDerivationHook(const core::HookEvent& event)
+{
+    using core::DerivationHook;
+    if (!event.editable) return {};
+    auto& tree = *event.editable;
+    const bool starting = event.hook == DerivationHook::Start || event.hook == DerivationHook::StartEach;
+    if (starting) {
+        const bool each = event.hook == DerivationHook::StartEach;
+        const auto arity = each ? getStartEachNbArgs() : getStartNbArgs();
+        const auto result = arity == 1 ? (each ? startEach(tree) : start(tree))
+                                       : (each ? startEach() : start());
+        if (!result.is_none()) tree = extract<core::AxialTree>(result)();
+        return {};
+    }
+
+    const bool each = event.hook == DerivationHook::EndEach;
+    if (!(each ? hasEndEachFunction() : hasEndFunction())) return {};
+    const auto arity = each ? getEndEachNbArgs() : getEndNbArgs();
+    PGL::ScenePtr snapshot;
+    object result;
+    switch (arity) {
+    case 1:
+        result = each ? endEach(tree) : end(tree);
+        break;
+    case 2:
+        if (event.scene) snapshot = event.scene(core::HookSceneInput::Working);
+        result = each ? endEach(tree, snapshot) : end(tree, snapshot);
+        break;
+    default:
+        result = each ? endEach() : end();
+        break;
+    }
+    if (result.is_none()) return {std::nullopt, std::move(snapshot)};
+    if (PyTuple_Check(result.ptr()) && len(result) >= 2) {
+        const object replacementTree = result[0];
+        const object replacementScene = result[1];
+        if (!replacementTree.is_none()) tree = extract<core::AxialTree>(replacementTree)();
+        if (replacementScene.is_none()) return {PGL::ScenePtr{}, std::nullopt};
+        return {extract<PGL::ScenePtr>(replacementScene)(), std::nullopt};
+    }
+    extract<PGL::ScenePtr> scene(result);
+    if (scene.check()) return {scene(), std::nullopt};
+    tree = extract<core::AxialTree>(result)();
+    return {PGL::ScenePtr{}, std::nullopt};
+}
+
 boost::python::object
 LsysContext::start(){
   return func("Start");

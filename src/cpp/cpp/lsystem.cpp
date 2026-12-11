@@ -649,20 +649,6 @@ private:
     std::unordered_map<const core::ModuleClass*, StagedMetadata> metadata;
 };
 
-core::render::HookSceneResult Lsystem::dispatchDerivationHook(DerivationHook hook, core::AxialTree& tree)
-{
-    if (!context_.hasHook(hook)) return {};
-    if (hook == DerivationHook::EndEach || hook == DerivationHook::End) {
-        const auto input = tree;
-        return context_.runSceneHook(hook, tree, [&](bool currentTree) {
-            if (currentTree) return sceneInterpretation(tree);
-            return core::render::callbackScene(context_.isFrameDisplayed(), [&] { return sceneInterpretation(input); });
-        });
-    }
-    context_.runHook(hook, tree);
-    return {};
-}
-
 void Lsystem::reloadModel(std::string source, const std::string& filename)
 {
     const auto label = filename.empty() ? std::string("<string>") : filename;

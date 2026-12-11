@@ -257,7 +257,20 @@ void run_with_a_minimal_backend()
 {
     using Event = lpy::core::DerivationHook;
     struct Context : lpy::core::LsysContext {
-        void onDerivationHook(Event hook, AxialTree&) override { calls.push_back(hook); }
+        lpy::core::HookResult invokeHook(const lpy::core::HookEvent& event) override {
+            assert(isCurrent());
+            calls.push_back(event.hook);
+            if (event.hook == Event::StartInterpretation || event.hook == Event::EndInterpretation) {
+                assert(event.turtle);
+            } else if (event.hook == Event::PostDraw) {
+                assert(!event.editable && !event.scene);
+            } else {
+                assert(event.editable == &event.input);
+                const bool ending = event.hook == Event::EndEach || event.hook == Event::End;
+                assert(bool(event.scene) == ending);
+            }
+            return {};
+        }
         std::vector<Event> calls;
     };
     struct InMemorySystem : lpy::core::SystemExecution<InMemorySystem, LsysRule> {
@@ -268,9 +281,17 @@ void run_with_a_minimal_backend()
         AxialTree interpretWorkingTree(AxialTree& source, PGL(Turtle)& turtle, bool collect) const {
             lpy::core::ContextMaintainer scope(&context);
             const lpy::core::render::TurtleAdapter adapter{+[](lpy::core::ParamModule&, PGL(Turtle)&) {}};
-            lpy::core::render::TreeInterpreter interpreter(turtle, adapter, +[](const std::string& message) {
+            struct Interpreter : lpy::core::render::TreeInterpreter {
+                using TreeInterpreter::TreeInterpreter;
+                Context* context = nullptr;
+                AxialTree lifecycle(Event event, const AxialTree& input) {
+                    return TreeInterpreter::lifecycle(event, input, *context);
+                }
+            };
+            Interpreter interpreter(turtle, adapter, +[](const std::string& message) {
                 throw std::invalid_argument(message);
             });
+            interpreter.context = &context;
             const auto rules = selectInterpretationRules(getGroup());
             return interpretTree(source, rules.empty() ? nullptr : &rules, interpreter, interpretationMaxDepth(), collect);
         }
@@ -291,6 +312,8 @@ void run_with_a_minimal_backend()
     assert((system.context.calls == std::vector<Event>{Event::Start, Event::StartEach, Event::EndEach,
                                                      Event::StartEach, Event::EndEach, Event::End}));
     assert((system.interpret(second) == AxialTree{numbered("MemoryD", 2)}));
+    assert(system.context.calls[system.context.calls.size() - 2] == Event::StartInterpretation);
+    assert(system.context.calls.back() == Event::EndInterpretation);
 
     static int displayed = 0;
     lpy::core::render::registerPglPlotFunction(+[](const PGL(ScenePtr)&) { ++displayed; });

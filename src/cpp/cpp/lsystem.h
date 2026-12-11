@@ -42,9 +42,7 @@ private:
     void clearBackendState() { moduleFactory_ = {}; }
     LPY_CPP_API ParamModule makeBackendModule(const std::string& name, const std::vector<ParameterValue>& values) const;
     LsysContext& backendContext() const { return context_; }
-    LPY_CPP_API core::render::HookSceneResult dispatchDerivationHook(core::DerivationHook hook, core::AxialTree& tree);
     LPY_CPP_API core::render::TreeInterpreter commandInterpreter(PGL::Turtle& turtle) const;
-    LPY_CPP_API void postDraw(const core::AxialTree& source) const;
     PGL::PglTurtle interpretationTurtle() const { return PGL::PglTurtle(); }
     LPY_CPP_API core::AxialTree interpretWorkingTree(core::AxialTree& source, PGL::Turtle& turtle, bool collect) const;
     using ModuleFactory = std::function<ParamModule(const std::string&, const std::vector<ParameterValue>&)>;

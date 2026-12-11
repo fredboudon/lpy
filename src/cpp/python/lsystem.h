@@ -166,9 +166,6 @@ protected:
                                 bool collect) const;
 
 
- void __apply_pre_process(core::AxialTree& workstring, bool starteach = true);
- core::render::HookSceneResult __apply_post_process(core::AxialTree& workstring, bool endeach);
-
   mutable LocalContext __context;
 
 
@@ -186,12 +183,10 @@ private:
     LsysContext& backendContext() const { return __context; }
     core::render::TreeInterpreter commandInterpreter(PGL::Turtle& turtle) const;
     PrepareInterpretationArguments prepareInterpretationRuleArguments() const;
-    void postDraw(const core::AxialTree&) const { __context.postDraw(); }
     void beforeDerivationStep(core::AxialTree& source);
     void afterDerivationStep(core::AxialTree& source);
     void validateRuleGroup(std::size_t group) const;
     bool resetStopOnDecompose() const { return true; }
-    core::render::HookSceneResult dispatchDerivationHook(core::DerivationHook hook, core::AxialTree& source);
     void writeRuleGroups(std::ostream& out, bool code) const;
     class SourceBuilder;
     void reportModelReadError(const std::string& filename, const std::runtime_error& error) const;

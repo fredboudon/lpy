@@ -80,7 +80,7 @@ public:
     String derive(LsysContext& context, const String& source, std::size_t iterations, bool inheritance = false) {
         PolymorphicExecution execution(*this, inheritance);
         const ActiveContext active(context);
-        const auto dispatch = [&](DerivationHook hook, String& tree, bool) { context.onDerivationHook(hook, tree); };
+        const auto dispatch = [&](DerivationHook hook, String& tree, bool) { context.invokeHook({hook, tree, &tree}); };
         return deriveWithCallbacks(execution, context, source, 0, iterations, false, dispatch,
             [](String&, std::size_t) {}, [](String&, std::size_t) { return true; },
             [&] { return IterationControl{context.getDirection(), context.getGroup()}; });

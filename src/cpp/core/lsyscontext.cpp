@@ -68,6 +68,16 @@ LsysContext& LsysContext::operator=(const LsysContext& other)
 
 LsysContext::~LsysContext() { detachContext(); }
 
+HookResult LsysContext::invokeHook(const HookEvent& event)
+{
+    if (event.editable) onDerivationHook(event.hook, *event.editable);
+    else if (event.hook == DerivationHook::PostDraw) {
+        auto working = event.input;
+        onDerivationHook(event.hook, working);
+    }
+    return {};
+}
+
 void LsysContext::clear()
 {
     resetDerivationState();

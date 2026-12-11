@@ -11,6 +11,7 @@ namespace lpy::cpp {
 using core::DerivationHook;
 
 class LsysContext : public core::LsysContextWithProduction {
+    using Base = core::LsysContextWithProduction;
 public:
     ~LsysContext() override { detachContext(); }
 
@@ -28,6 +29,16 @@ public:
     using SceneProvider = std::function<PGL::ScenePtr(bool currentTree)>;
 
     void onDerivationHook(DerivationHook hook, core::AxialTree& source) override { runHook(hook, source); }
+
+    core::HookResult invokeHook(const core::HookEvent& event) override {
+        const auto& callback = hooks_[static_cast<std::size_t>(event.hook)];
+        if (!callback) return Base::invokeHook(event);
+        SceneProvider scene;
+        if (event.scene) scene = [&](bool current) {
+            return event.scene(current ? core::HookSceneInput::Current : core::HookSceneInput::Original);
+        };
+        return {callback(*this, event.input, event.editable, scene), {}};
+    }
 
     bool hasHook(DerivationHook hook) const { return bool(hooks_[static_cast<std::size_t>(hook)]); }
 
