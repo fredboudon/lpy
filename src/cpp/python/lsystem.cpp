@@ -246,27 +246,23 @@ Lsystem::__importPyFunctions(){
 
 void Lsystem::read(const std::string& filename, const boost::python::dict& parameters)
 {
-    std::string source;
-    try {
-        source = core::syntax::readSourceFile(filename);
-    } catch (const std::runtime_error& error) {
-        const auto message = std::string(error.what()) == "cannot open file"
-            ? "No such file or directory." : error.what();
-        LsysError("'" + filename + "': " + message);
-        return;
-    }
-    ACQUIRE_RESSOURCE
-    load(source, filename, nullptr, parameters);
+    readModel(filename, nullptr, parameters);
+}
+
+void Lsystem::reportModelReadError(const std::string& filename, const std::runtime_error& error) const
+{
+    const auto message = std::string(error.what()) == "cannot open file"
+        ? "No such file or directory." : error.what();
+    LsysError("'" + filename + "': " + message);
 }
 
 void Lsystem::set(const std::string& source, std::string* pycode, const boost::python::dict& parameters)
 {
-    ACQUIRE_RESSOURCE
-    load(source, getFilename(), pycode, parameters);
+    setModelCode(source, pycode, parameters);
 }
 
-void Lsystem::load(const std::string& source, const std::string& filename, std::string* pycode,
-                   const boost::python::dict& parameters)
+void Lsystem::reloadModel(const std::string& source, const std::string& filename, std::string* pycode,
+                          const boost::python::dict& parameters)
 {
     // Keep the context and its dictionaries at their existing addresses. Existing
     // rule functions refer to their globals dictionary directly.

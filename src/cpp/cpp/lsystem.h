@@ -18,8 +18,6 @@ class Lsystem : public core::SystemExecution<Lsystem, LsysRule> {
 public:
     LPY_CPP_API Lsystem();
     explicit Lsystem(const std::string& filename) : Lsystem() { read(filename); }
-    LPY_CPP_API void read(const std::string& filename);
-    LPY_CPP_API void setCode(const std::string& code);
 
     LPY_CPP_API ParamModule makeModule(const std::string& name, const std::vector<ParameterValue>& values) const;
 
@@ -52,7 +50,8 @@ private:
     using ModuleFactory = std::function<ParamModule(const std::string&, const std::vector<ParameterValue>&)>;
     ModuleFactory moduleFactory_;
     class SourceBuilder;
-    void loadDocument(const core::syntax::SourceDocument& document, const std::string& filename);
+    LPY_CPP_API void reloadModel(std::string source, const std::string& filename);
+    void loadDocument(const core::syntax::SourceDocument& document, const std::string& filename, const std::string& label);
 
     mutable LsysContext context_;
 };

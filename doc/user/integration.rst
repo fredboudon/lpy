@@ -348,6 +348,11 @@ extra arguments to interpretation rules can provide
 backends that create rules in memory. The native tests include an in-memory
 backend that reuses the C++ rule type and the base execution context.
 
+To expose ``read()`` and ``setCode()``, supply ``reloadModel(source, filename)``.
+The core reads files and holds the execution lock while the backend loads
+the source. The backend parses and compiles the model and keeps the
+previously loaded model available if loading fails.
+
 C++ model headers
 -----------------
 

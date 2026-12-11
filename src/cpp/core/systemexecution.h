@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #pragma once
 
+#include "parsing/syntax_tree.h"
 #include "ruleexecution.h"
 #include "render/animation.h"
 #include "render/interpretation.h"
@@ -19,6 +20,9 @@ class SystemExecution : public RuleExecution<Rule>,
     using Run = typename Base::DerivationRun;
 
 public:
+    void read(const std::string& filename) { readModel(filename); }
+    void setCode(const std::string& source) { setModelCode(source); }
+
     LsysContext& executionContext() { return backend().backendContext(); }
     const LsysContext& executionContext() const { return backend().backendContext(); }
     void setGroup(std::size_t group) { executionContext().useGroup(group); }
@@ -82,6 +86,31 @@ public:
     }
 
 protected:
+    template<class... Options>
+    void readModel(const std::string& filename, Options&&... options) {
+        auto& system = backend();
+        std::string source;
+        try {
+            source = syntax::readSourceFile(filename);
+        } catch (const std::runtime_error& error) {
+            system.reportModelReadError(filename, error);
+            return;
+        }
+        [[maybe_unused]] auto lock = system.acquireExecutionLock();
+        system.reloadModel(std::move(source), filename, std::forward<Options>(options)...);
+    }
+
+    template<class... Options>
+    void setModelCode(const std::string& source, Options&&... options) {
+        auto& system = backend();
+        [[maybe_unused]] auto lock = system.acquireExecutionLock();
+        system.reloadModel(source, this->getFilename(), std::forward<Options>(options)...);
+    }
+
+    void reportModelReadError(const std::string& filename, const std::runtime_error& error) const {
+        throw std::runtime_error(filename + ": " + error.what());
+    }
+
     using PrepareInterpretationArguments = std::function<void(typename Base::Arguments&)>;
     PrepareInterpretationArguments prepareInterpretationRuleArguments() const { return {}; }
 

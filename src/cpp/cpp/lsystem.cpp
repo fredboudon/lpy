@@ -663,23 +663,11 @@ core::render::HookSceneResult Lsystem::dispatchDerivationHook(DerivationHook hoo
     return {};
 }
 
-void Lsystem::read(const std::string& filename)
+void Lsystem::reloadModel(std::string source, const std::string& filename)
 {
-    try {
-        loadDocument(LpyParsing::readDocument(filename), filename);
-    } catch (const core::syntax::ParseError& error) {
-        throw std::runtime_error(filename + ": line " + std::to_string(error.line) + ": " + error.what());
-    } catch (const std::exception& error) {
-        throw std::runtime_error(filename + ": " + error.what());
-    }
-}
-
-void Lsystem::setCode(const std::string& code)
-{
-    const auto filename = getFilename();
     const auto label = filename.empty() ? std::string("<string>") : filename;
     try {
-        loadDocument(LpyParsing::parseDocument(code), filename);
+        loadDocument(LpyParsing::parseDocument(std::move(source)), filename, label);
     } catch (const core::syntax::ParseError& error) {
         throw std::runtime_error(label + ": line " + std::to_string(error.line) + ": " + error.what());
     } catch (const std::exception& error) {
@@ -693,9 +681,9 @@ ParamModule Lsystem::makeModule(const std::string& name, const std::vector<Param
     return dynamicModule(core::ModuleClassTable::get().getClass(name), values);
 }
 
-void Lsystem::loadDocument(const core::syntax::SourceDocument& document, const std::string& filename)
+void Lsystem::loadDocument(const core::syntax::SourceDocument& document, const std::string& filename,
+                           const std::string& label)
 {
-    const auto label = filename.empty() ? std::string("<string>") : filename;
     SourceBuilder backend(document, context_, label);
     Lsystem loaded;
     loaded.setFilename(filename);

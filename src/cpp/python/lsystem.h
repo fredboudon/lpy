@@ -73,9 +73,8 @@ public:
   std::string getFilename() const override;
 
   /** build from file/string */
-  void read(const std::string& filename) { read(filename, boost::python::dict()); }
+  using Base::read;
   void read(const std::string& filename, const boost::python::dict& parameters);
-  void setCode(const std::string& source) { set(source); }
 
   void set( const std::string& rules ,
 		    std::string * pycode = NULL,
@@ -210,8 +209,9 @@ private:
     core::render::HookSceneResult dispatchDerivationHook(core::DerivationHook hook, core::AxialTree& source);
     void writeRuleGroups(std::ostream& out, bool code) const;
     class SourceBuilder;
-    void load(const std::string& source, const std::string& filename, std::string* pycode,
-              const boost::python::dict& parameters);
+    void reportModelReadError(const std::string& filename, const std::runtime_error& error) const;
+    void reloadModel(const std::string& source, const std::string& filename, std::string* pycode = nullptr,
+                     const boost::python::dict& parameters = boost::python::dict());
     bool loadSource(const std::string& source, std::string* pycode, const boost::python::dict& parameters);
     LsysRule prepareRule(const std::string& source, int lineno, std::size_t id, std::size_t group,
                          char prefix, const core::syntax::RuleNode* node);

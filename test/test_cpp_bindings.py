@@ -166,6 +166,15 @@ ReloadInput(value) --> ReloadOutput({expression})
         system.setCode(invalid)
     assert_original_model()
 
+    invalid_syntax = "Axiom: A(99)\nderivation length:\n"
+    broken.write_text(invalid_syntax)
+    with pytest.raises((SyntaxError, ValueError, RuntimeError), match="[Ll]ength"):
+        system.read(str(broken))
+    assert_original_model()
+    with pytest.raises((SyntaxError, ValueError, RuntimeError), match="[Ll]ength"):
+        system.setCode(invalid_syntax)
+    assert_original_model()
+
     system.setCode("Axiom: A(8)\n")
     assert system.nbProductionRules() == 0
     assert system.derive()[0].args == [8]
