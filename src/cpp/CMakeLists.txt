@@ -65,7 +65,7 @@ target_link_libraries(lpy INTERFACE lpy-cpp)
 if (LPY_BUILD_PYTHON)
     install_pgllib(lpy-python)
     # Native matching reads Python values through each argument layout.
-    target_link_libraries(lpy-python lpy-core lpy-cpp Qt${QT_VERSION_MAJOR}::Core Qt${QT_VERSION_MAJOR}::Concurrent)
+    target_link_libraries(lpy-python lpy-core lpy-cpp Qt${QT_VERSION_MAJOR}::Core)
     target_include_directories(lpy-python PUBLIC ${Python3_INCLUDE_DIRS})
     pgllib_link_python(lpy-python)
     pgllib_link_boost(lpy-python)

@@ -43,10 +43,6 @@
 
 namespace lpy::python {
 
-#ifdef MULTICORE_ENABLED
-#define PRODUCTION_PER_THREAD
-#endif
-
 /*---------------------------------------------------------------------------*/
 
 class LPY_PYTHON_API LsysContext : public core::LsysContextWithProduction {
@@ -216,7 +212,7 @@ public:
   inline bool warnWithSharpModule() const { return __warn_with_sharp_module; }
   void setWarnWithSharpModule(bool);
 
-  /// Specify the multicore rewritting option
+  /// Request the core's automatic worker count for eligible production.
   inline bool multicoreProcessing() const { return __multicore; }
   void setMulticoreProcessing(bool enabled) { __multicore = enabled; }
 
@@ -289,11 +285,6 @@ protected:
   void resetBackendState() override;
   void clearBackendResources() override;
   void prepareModuleMetadata(core::ModuleClass& type) override;
-
-#ifdef PRODUCTION_PER_THREAD
-  mutable QThreadStorage<PendingProduction*> threadProduction_;
-  PendingProduction* productionBuffer(bool create) const override;
-#endif
 
   /// Warn if found sharp module
   bool __warn_with_sharp_module;

@@ -35,23 +35,13 @@
 #include "../core/render/plot.h"
 #include "plot/plot.h"
 #include "../core/tracker.h"
-#include <QtCore/QThread>
 #include <QtCore/QDir>
 #include <plantgl/tool/sequencer.h>
 #include "../core/debug_tool.h"
 
-#include <boost/bind/bind.hpp>
+#include <thread>
 #include <tuple>
 #include <utility>
-#include <QtGlobal>
-#if QT_VERSION >= 0x050000
-    #include <QtConcurrent/QtConcurrentRun>
-    #include <QtConcurrent/QtConcurrentMap>
-#else
-    #include <QtCore/QtConcurrentRun>
-    #include <QtCore/QtConcurrentMap>
-#endif
-
 
 #include <plantgl/math/util_math.h>
 namespace lpy::python {
@@ -456,36 +446,12 @@ Lsystem::RuleAttempt Lsystem::recoverProductionError(Base::Debugger& debugger, I
     }
 }
 
-namespace {
-using PythonDerivation = LPY(core::RuleExecution)<LsysRule>;
-
-PythonDerivation::RewriteResult partialStep(size_t begin, size_t length, const core::AxialTree& source,
-                                            const RulePtrMap& rules, eDirection direction)
+std::size_t Lsystem::requestedProductionThreadCount() const
 {
-    return PythonDerivation::rewriteRange(source, rules, begin, length, direction, false, 1);
-}
-
-void assemble(PythonDerivation::RewriteResult& result, const PythonDerivation::RewriteResult& piece)
-{
-    result.output += piece.output;
-    result.matched = result.matched || piece.matched;
-}
-} // namespace
-
-Lsystem::RewriteResult Lsystem::parallelProduction(core::AxialTree& source, const RulePtrMap& rules,
-                                                   eDirection direction)
-{
-    if (source.empty()) return {};
-
-    const auto workers = static_cast<size_t>(std::max(1, QThreadPool::globalInstance()->maxThreadCount() - 1));
-    const auto chunk = 1 + (source.size() - 1) / workers;
-    QList<size_t> positions;
-    for (size_t start = 0; start < source.size(); start += chunk) positions.push_back(start);
-    QFuture<PythonDerivation::RewriteResult> future = QtConcurrent::mappedReduced(positions,
-        boost::bind(partialStep, boost::placeholders::_1, chunk, source, rules, direction),
-        assemble, QtConcurrent::OrderedReduce | QtConcurrent::SequentialReduce);
-    future.waitForFinished();
-    return future.result();
+    const auto configured = productionThreadCount();
+    if (configured > 1 || !__context.multicoreProcessing()) return configured;
+    static const auto available = std::max(1u, std::thread::hardware_concurrency());
+    return available;
 }
 
 struct TurtleInterpreter : core::render::TreeInterpreter {

@@ -43,7 +43,6 @@
 
 /*---------------------------------------------------------------------------*/
 
-class PglMutex;
 
 namespace lpy::core::syntax { struct RuleNode; struct RulePatternSpans; struct CodeBody; enum class RuleBody; }
 
@@ -173,7 +172,6 @@ private:
     void checkArity(const ArgList* arguments) const;
     boost::python::object __call_function( size_t nbargs,  const ArgList& obj ) const;
 
-    std::shared_ptr<PglMutex> mutex;
 
 };
 

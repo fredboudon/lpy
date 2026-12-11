@@ -193,6 +193,13 @@ is ineligible, the input contains a cut or foreign parameters, the context
 already has a pending production, or a debugger is attached. Rules backed
 by a Python callback are always sequential.
 
+On Python ``Lsystem``, the historical ``Multicore parallel rewriting``
+context option now requests the core scheduler. A step that uses the
+Python matcher or Python rule bodies falls back to sequential production
+on the calling thread, with its GIL held. For parallel execution of native
+models from Python, use ``LsystemCpp`` and opt in the compiled rules as
+shown above.
+
 Axiom and rule groups
 --------------------
 

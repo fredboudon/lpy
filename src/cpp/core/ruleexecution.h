@@ -113,10 +113,7 @@ protected:
 
     virtual void prepareProductionQueries(String&) {}
     virtual bool supportsParallelSource(const String&) const { return false; }
-    virtual bool parallelProductionEnabled() const { return false; }
-    virtual RewriteResult parallelProduction(String&, const RuleMap&, eDirection) {
-        throw std::logic_error("Parallel production is unavailable");
-    }
+    virtual std::size_t requestedProductionThreadCount() const { return productionThreadCount(); }
 
     template<class Visitor>
     void forEachBackendRule(Visitor visit) const {
@@ -279,7 +276,6 @@ protected:
         ContextMaintainer<Context> scope(&context);
         // A callback may detach or replace the debugger during this step.
         const auto debugger = getDebugger();
-        const bool parallel = !debugger && parallelProductionEnabled();
         if (query && !source.empty()) prepareProductionQueries(source);
         if (debugger) {
             const auto execute = [&](const Rule& rule, String& output, const Arguments& captures,
@@ -292,13 +288,13 @@ protected:
             };
             return debugRewrite(source, rules, direction, *debugger, execute);
         }
-        if (parallel) return parallelProduction(source, rules, direction);
-        if (productionThreadCount_ > 1 && source.size() > 1 && rules.supportsParallelProduction() &&
+        const auto threads = requestedProductionThreadCount();
+        if (threads > 1 && source.size() > 1 && rules.supportsParallelProduction() &&
             supportsParallelSource(source) &&
             std::none_of(source.cbegin(), source.cend(), [](const auto& module) { return module.isCut(); })) {
             auto* production = context.productionContext();
             if (!production || !production->hasPendingProduction())
-                return rewriteParallel(source, rules, direction, context.brackectMappingOptimLevel(), production);
+                return rewriteParallel(source, rules, direction, threads, context.brackectMappingOptimLevel(), production);
         }
         return rewriteRange(source, rules, 0, source.size(), direction, true, context.brackectMappingOptimLevel());
     }
@@ -307,8 +303,9 @@ protected:
 
 private:
     RewriteResult rewriteParallel(const String& source, const RuleMap& rules, eDirection direction,
-                                  int bracketMapping, LsysContextWithProduction* context) const {
-        const auto count = std::min(productionThreadCount_, source.size());
+                                  std::size_t threads, int bracketMapping,
+                                  LsysContextWithProduction* context) const {
+        const auto count = std::min(threads, source.size());
         const auto quotient = source.size() / count;
         const auto remainder = source.size() % count;
         std::vector<RewriteResult> parts(count);

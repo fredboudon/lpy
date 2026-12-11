@@ -169,8 +169,7 @@ protected:
   mutable LocalContext __context;
 
 
-  bool parallelProductionEnabled() const override { return __context.multicoreProcessing(); }
-  RewriteResult parallelProduction(core::AxialTree& source, const RulePtrMap& rules, eDirection direction) override;
+  std::size_t requestedProductionThreadCount() const override;
   RuleAttempt recoverProductionError(Base::Debugger& debugger, Iterator first, Iterator last, core::AxialTree& output,
                                      const LsysRule& rule, const ArgList& captures, eDirection direction) override;
 

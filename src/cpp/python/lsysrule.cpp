@@ -35,11 +35,7 @@
 #include "../core/tracker.h"
 #include "argcollector_core.h"
 #include <boost/version.hpp>
-#include <mutex>
 #include <sstream>
-#include <plantgl/tool/util_mutex.h>
-
-#include "execution.h"
 
 namespace lpy::python {
 using namespace boost::python;
@@ -59,13 +55,13 @@ void RuleBackend::append_captures(Arguments& destination, Arguments&& captures)
 
 LsysRule::LsysRule(const LsysRule& other)
     : Base(other), lineno(other.lineno), __definition(other.__definition), __function(other.__function),
-      __codelength(other.__codelength), mutex(std::make_shared<PglMutex>())
+      __codelength(other.__codelength)
 {
     IncTracker(LsysRule)
 }
 
 LsysRule::LsysRule(size_t id, size_t group, char prefix, int line)
-    : Base(id, group, prefix), lineno(line), __codelength(0), mutex(std::make_shared<PglMutex>())
+    : Base(id, group, prefix), lineno(line), __codelength(0)
 {
     IncTracker(LsysRule)
 }
@@ -232,9 +228,6 @@ core::AxialTree LsysRule::apply(bool* applied) const
 
 std::optional<LsysRule::Production> LsysRule::execute(const ArgList* arguments) const
 {
-#ifdef MULTICORE_ENABLED
-    PyExecutionLocker pyexec;
-#endif
     if (!isCompiled()) LsysError("Python code of rule not compiled");
     auto* query = currentQuery();
     // Separate match()/apply() calls still use the last standalone match.
@@ -316,9 +309,6 @@ bool LsysRule::match(const core::AxialTree& source, core::AxialTree::const_itera
                      const core::AxialTree& destination, core::AxialTree::const_iterator& end,
                      ArgList& arguments, core::AxialTree::IteratorMap* map, eDirection direction) const
 {
-#ifdef MULTICORE_ENABLED
-    const std::lock_guard lock(*mutex);
-#endif
     return Base::match(source, position, destination, end, arguments, map, direction);
 }
 

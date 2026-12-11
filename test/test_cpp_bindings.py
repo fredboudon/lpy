@@ -891,8 +891,15 @@ endlsystem
 def test_compiled_cpp_rules_can_opt_into_parallel_production():
     system = LsystemCpp()
     system.setCode("""\
+void EndEach(DerivationEvent& event) {
+    if (event.tree.size() != 8) throw 1;
+    event.replaceScene(event.makeScene());
+}
+void End() {}
+
 module ParallelSeed(int x), ParallelOut(int x)
 Axiom: ParallelSeed(1) ParallelSeed(2) ParallelSeed(3) ParallelSeed(4)
+derivation length: 1
 production:
 ParallelSeed(x):
     nproduce ParallelOut(x)
@@ -903,6 +910,8 @@ ParallelSeed(x):
     for count in (1, 2, 4):
         system.productionThreadCount = count
         assert [(module.name, module.args) for module in system.derive()] == expected
+        scene = system.getLastComputedScene()
+        assert scene is not None and len(scene) == 0
 
 
 def test_cpp_rule_with_python_callback_keeps_sequential_execution():
@@ -925,6 +934,62 @@ def test_cpp_rule_with_python_callback_keeps_sequential_execution():
         ("CallbackOut", [index]) for index in range(4)
     ]
     assert calls == [caller] * 4
+
+
+@pytest.mark.parametrize("multicore", [False, True])
+def test_python_multicore_option_preserves_production_on_the_calling_thread(multicore):
+    import threading
+
+    system = lpy.Lsystem()
+    system.setCode('''\
+from threading import get_ident
+from openalea.plantgl.all import Scene
+
+trace = []
+
+def Start():
+    trace.append(("Start", getIterationNb(), get_ident()))
+
+def StartEach():
+    trace.append(("StartEach", getIterationNb(), get_ident()))
+
+def EndEach(tree, scene):
+    trace.append(("EndEach", getIterationNb(), get_ident()))
+    return Scene()
+
+def End():
+    trace.append(("End", getIterationNb(), get_ident()))
+
+module ParallelCarrier(x), ParallelPosition(z), ParallelMarker(z)
+Axiom: ParallelCarrier(2) GetPos(0, 0, 0)
+derivation length: 2
+production:
+ParallelCarrier(x) --> ParallelCarrier(x+1)
+GetPos(x,y,z):
+    trace.append(("GetPos", getIterationNb(), get_ident()))
+    nproduce ParallelPosition(z)
+    nproduce ParallelMarker(z + 10)
+    produce GetPos(x,y,z)
+interpretation:
+ParallelCarrier(x) --> F(x)
+''')
+    context = system.context()
+    assert context.options.setSelection("Multicore parallel rewriting", int(multicore))
+    caller = threading.get_ident()
+    result = system.derive()
+
+    assert result[-1].name == system.axiom[-1].name
+    assert [(module.name, module.args[0]) for module in result[:-1]] == [
+        ("ParallelCarrier", 4), ("ParallelPosition", 2), ("ParallelMarker", 12),
+        ("ParallelPosition", 3), ("ParallelMarker", 13),
+    ]
+    assert context["trace"] == [(phase, step, caller) for phase, step in [
+        ("Start", 1), ("StartEach", 1), ("GetPos", 1), ("EndEach", 1),
+        ("StartEach", 2), ("GetPos", 2), ("EndEach", 2), ("End", 2),
+    ]]
+    assert system.getLastComputedScene() is not None
+    assert len(system.getLastComputedScene()) == 0
+    assert not context.get_nproduction()
 
 
 def test_typed_records_survive_makestring_and_module_reinsertion():
@@ -2921,7 +2986,8 @@ X --> Selected
 
 
 @pytest.mark.parametrize("system_type", [lpy.Lsystem, LsystemCpp])
-def test_derivation_evaluates_turtle_queries_before_production(system_type):
+@pytest.mark.parametrize("parallel_requested", [False, True])
+def test_derivation_evaluates_turtle_queries_before_production(system_type, parallel_requested):
     system = system_type()
     system.setCode("""\
 module QueryCarrier(x), QueryPosition(z)
@@ -2933,6 +2999,12 @@ GetPos(x,y,z) --> QueryPosition(z) GetPos(x,y,z)
 interpretation:
 QueryCarrier(x) --> F(x)
 """)
+    if system_type is LsystemCpp:
+        for index in range(system.nbProductionRules()):
+            system.setProductionRuleParallelizable(index)
+        system.productionThreadCount = 4 if parallel_requested else 1
+    else:
+        assert system.context().options.setSelection("Multicore parallel rewriting", int(parallel_requested))
 
     def positions(tree):
         return [module[0] for module in tree if module.name == "QueryPosition"]

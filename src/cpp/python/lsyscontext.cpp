@@ -251,12 +251,11 @@ void LsysContext::init_options()
     option->setDefault(1);
 
 
-#ifdef MULTICORE_ENABLED
-    option = options.add("Multicore parallel rewriting","Set whether the string rewriting should be made on multiple cores.","Processing");
-    option->addValue("Disabled",this,&LsysContext::setMulticoreProcessing,false,"Disable multicore rewriting.");
-    option->addValue("Enabled",this,&LsysContext::setMulticoreProcessing,true,"Enable multicore rewriting.");
-    option->setDefault(0);
-#endif
+    option = options.add("Multicore parallel rewriting",
+                         "Request parallel production for eligible native rules.", "Processing");
+    option->addValue("Disabled", this, &LsysContext::setMulticoreProcessing, false, "Use sequential production.");
+    option->addValue("Enabled", this, &LsysContext::setMulticoreProcessing, true,
+                     "Use the core's parallel scheduler when the rules and input are eligible.");
 
     addExecutionOption(ExecutionOption::BracketMapping);
     addExecutionOption(ExecutionOption::Selection);
@@ -762,21 +761,6 @@ LsysContext::check_init_functions()
 	}
 	else __nbargs_of_end = 0;
 }
-
-/*---------------------------------------------------------------------------*/
-
-
-
-#ifdef PRODUCTION_PER_THREAD
-LsysContext::PendingProduction* LsysContext::productionBuffer(bool create) const
-{
-    if (!threadProduction_.hasLocalData()) {
-        if (!create) return nullptr;
-        threadProduction_.setLocalData(new PendingProduction());
-    }
-    return threadProduction_.localData();
-}
-#endif
 
 /*---------------------------------------------------------------------------*/
 

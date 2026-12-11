@@ -34,7 +34,7 @@ requirements:
     - scikit-build-core
     - openalea.plantgl
     # libboost-devel and libboost-python-devel add libboost and libboost-python to run
-    # (run_exports), qt-main adds itself (CMake links Qt Core and Concurrent).
+    # (run_exports), qt-main adds itself (CMake links Qt Core).
     - libboost-devel
     - libboost-python-devel
     - qt-main

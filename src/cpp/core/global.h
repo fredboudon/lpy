@@ -47,8 +47,6 @@ LPY_API enum eConsiderMethod {
 	eIgnore
 };
 
-// #define MULTICORE_ENABLED
-
 /*---------------------------------------------------------------------------*/
 
 } // namespace lpy::core

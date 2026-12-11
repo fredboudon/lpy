@@ -12,7 +12,7 @@ Les backends Python et C++ utilisent désormais le même cycle de remise à zér
 | Déclarations | Application des listes analysées, suppression, échelle et publication des déclarations et alias préparés. | Chaque chargeur résout ses paramètres, ses valeurs et les expressions de son langage. Python installe sa table d’adaptation avant de modifier les métadonnées. |
 | Sélection | État, message, rafraîchissement et insertion des modules `X` avant l’itération qui consomme la sélection. | Un visualiseur fournit la sélection. Un hook natif peut appeler `event.requestSelection(message)`. |
 | Requêtes de contexte | Le moteur de matching fournit le curseur. Une portée locale au thread restaure le curseur précédent à la sortie d’un appel imbriqué, y compris sur exception. | Python expose le curseur aux fonctions de son espace de noms et remplit un dictionnaire de captures. Le code compilé C++ transmet le curseur explicitement. |
-| Production | `executeProduction()` réinitialise le tampon, appelle le corps de la règle, puis assemble les émissions `nproduce` et le retour. Le tampon séquentiel est fourni par défaut. | Le backend appelle le corps de la règle et convertit son retour. Le stockage Qt reste disponible pour la configuration multicœur historique de Python. |
+| Production | `executeProduction()` réinitialise le tampon, appelle le corps de la règle, puis assemble les émissions `nproduce` et le retour. Le core choisit entre le tampon séquentiel et un tampon par application parallèle. | Le backend appelle le corps de la règle et convertit son retour. L’option multicœur historique de Python passe par le core et les règles Python restent sur le thread appelant. |
 
 ## Points d’entrée pour un backend
 
@@ -26,4 +26,4 @@ La pile des contextes actifs et le registre de modules restent partagés à l’
 
 - La suite Python couvre la restauration après un rechargement en échec, les hooks de scène, `GetPos`, la sélection sur les deux backends, la restauration d’une requête après une exception imbriquée et la parité de `nproduce` en production parallèle.
 - Les tests CMake couvrent l’intégration Python embarquée et la dérivation native. Un projet externe compilé avec `find_package(LPy CONFIG REQUIRED)` et `LPy::cpp` utilise le SDK installé sans Python. Il exécute un backend minimal et compare une production `.lcpp` avec un et quatre threads.
-- Les fichiers Python concernés compilent aussi avec `MULTICORE_ENABLED`. La validation d’exécution multithread porte sur le chemin C++ du core.
+- La validation d’exécution multithread porte sur le chemin C++ du core. Côté Python, les tests activent l’option multicœur et vérifient que le matching et les règles conservent le comportement séquentiel.
