@@ -168,32 +168,8 @@ execution are optional capabilities.
   the declarations and production have been cleared. The core supplies the
   execution and matching options. A context that defers registration can
   call ``addMatchingOptions()`` when it builds its option table.
-* To use the standard turtle commands, call
-  ``lpy::core::render::initializeModuleClasses()`` before creating modules.
-  Implement a ``TurtleArguments`` view over a writable ``ParamModule`` and
-  pass ``TurtleAdapter::fromArguments<View>()`` to the ``TreeInterpreter``
-  returned by ``commandInterpreter(PGL::Turtle&) const``. The view reads
-  requested fields as C++ or PlantGL types through ``readObject()`` and writes
-  query results back in the backend's parameter representation. For an
-  overload probe, return whether the field can be read as the requested type.
-  For a required read, return the converted value through the supplied
-  argument and indicate success. The core checks field positions and reports
-  missing arguments or failed reads through the backend's error handler.
-  Conversion rules and conversion exceptions stay with the backend.
-  A backend with a typed module
-  wrapper can pass it as the second template argument. The adapter copies the
-  wrapped module back to the tree after the command succeeds. Register it in
-  ``ArgumentPresentation<ParameterList>::turtle`` to use it for modules
-  with that layout, including in an interpreter from another backend.
-  Modules without an adapter use the interpreter's fallback.
-  The interpreter traverses the tree,
-  runs interpretation rules and hooks, and updates turtle queries. Override
-  ``interpretationTurtle()`` or ``productionQueryTurtle()`` to supply a
-  persistent turtle. Implement ``prepareInterpretationRuleArguments(PGL::Turtle&)``
-  to adapt the rule arguments to the live turtle. The overload without a
-  turtle is used by ``applyInterpretationRules()``. A stepped interpreter
-  uses the same traversal through ``runInterpretation()`` and handles frame
-  display and interruption through its interpreter callbacks.
+* To use the standard turtle commands, supply a
+  :ref:`backend turtle adapter <backend-turtle-adapter>`.
 * For a source loader, supply ``reloadModel(source, filename)``. The shared
   ``read`` and ``setCode`` entry points call it. If the language can build a
   separate model, use ``reloadPreparedModel(filename, prepare, publish)``.
@@ -235,6 +211,74 @@ request selection with ``event.requestSelection(message)``. The selected
 indices become ``X`` modules before the next production step. The optional
 viewer adapter can be installed with the selection functions in
 ``core/render/plot.h``.
+
+.. _backend-turtle-adapter:
+
+Adapting turtle arguments
+~~~~~~~~~~~~~~~~~~~~~~~~~
+
+Call ``lpy::core::render::initializeModuleClasses()`` before creating modules.
+Implement a ``TurtleArguments`` view over a writable ``ParamModule`` and
+provide an adapter through the backend's ``turtleFallbackAdapter()`` method.
+``SystemExecution`` builds the standard command interpreter from that
+adapter. Reuse the same adapter for the backend's layout and its fallback.
+
+.. code-block:: cpp
+
+    const lpy::core::render::TurtleAdapter& turtleFallbackAdapter() const {
+        return turtleAdapter;
+    }
+
+Construct ``turtleAdapter`` with ``TurtleAdapter::fromArguments<MyTurtleArguments>()``
+and register its address in ``ArgumentPresentation<ParameterList>::turtle``.
+Modules with this layout use their own adapter in any interpreter.
+The fallback supplies the backend's representation for a module without an
+adapter, such as a bare ``GetPos()`` without argument storage. A backend
+with a typed module wrapper can pass the wrapper as the second template
+argument to ``fromArguments()``. The adapter copies the wrapper back into
+the tree after the command succeeds.
+
+Implement ``size()`` to expose the argument count and ``readObject()`` to
+convert fields to the requested C++ or PlantGL types. For an overload probe,
+report whether the field can be read as the requested type. For a required
+read, set the supplied value and indicate success. The core checks field
+positions and reports missing arguments or failed reads through the error
+handler. The backend supplies its language's conversions and any conversion
+exceptions. The default ``isNone()`` returns ``false``. Override it for a
+backend with a null argument.
+
+The default diagnostics write warnings to ``std::clog`` and throw
+``std::invalid_argument`` for errors. A backend can override
+``TurtleArguments::warning()`` and ``TurtleArguments::error()`` to route command
+diagnostics, and provide ``turtleErrorHandler()`` for interpreter errors such
+as unmatched brackets.
+
+For query results, implement only the writes supported by the backend.
+The standard query helpers choose the fields to update and call the
+corresponding operation.
+
+* ``appendQueryVector(const Vector3&)`` appends one vector for a query with
+  no arguments or a missing component of ``GetFrame``.
+* ``tryWriteQueryVector(index, const Vector3&)`` updates a single vector
+  destination. Return ``false`` for a scalar destination so that the common
+  code can write the first coordinate through ``writeQueryScalar()``.
+* ``writeQueryScalar(index, real_t)`` updates an existing coordinate slot.
+* ``replaceQueryVector(index, const Vector3&)`` updates an existing frame
+  field in the backend's parameter representation.
+
+The default writes report an error if the requested operation is unsupported.
+A backend can override ``setVector()`` and ``setFrame()`` when it needs to
+dispatch queries through its own module API.
+
+Recompile external backends that subclass ``TurtleArguments`` against this
+version of the SDK because its virtual interface has changed.
+
+Override ``interpretationTurtle()`` or ``productionQueryTurtle()`` to supply
+a persistent turtle. Implement ``prepareInterpretationRuleArguments(PGL::Turtle&)``
+to adapt the rule arguments to the live turtle. The overload without a
+turtle is used by ``applyInterpretationRules()``. A stepped interpreter
+uses the same traversal through ``runInterpretation()`` and handles frame
+display and interruption through its interpreter callbacks.
 
 Parallel C++ production
 -----------------------
@@ -507,19 +551,23 @@ to locate PlantGL, Qt and Boost.
 
     cmake -S test/core/minimal_backend -B build-minimal-backend \
       -DCMAKE_PREFIX_PATH="/path/to/lpy;/path/to/dependencies"
-    cmake --build build-minimal-backend
-    ctest --test-dir build-minimal-backend --output-on-failure
+    cmake --build build-minimal-backend --config Release
+    ctest --test-dir build-minimal-backend -C Release --output-on-failure
 
 The example defines its own rule type with ``MatchingRule``, a match adapter
 for fixed-arity named captures, a context based on
 ``LsysContextWithProduction``, and a typed argument view for the core turtle.
+The view implements conversion and field writes, and the system supplies
+``turtleFallbackAdapter()`` to the common interpreter.
 It constructs the axiom and rules in memory. Its test checks that ``nproduce``
 emits a parameterized marker before the explicit production, that the
 interpretation rule preserves an integer argument, and that the core uses
 ``F`` to create a PlantGL scene and ``GetPos`` to write either a vector or
-three existing integer fields in the command tree. It also checks that the
-system reports an active derivation inside the rule and restores the caller's
-context when it returns.
+three existing integer fields in the command tree. It checks that ``GetFrame``
+keeps trailing arguments. A read-only view draws with a zero-argument ``F``
+and reports an error for queries that require writes. The system reports an
+active derivation inside the rule and restores the caller's context when it
+returns.
 
 The example stores integers, strings and PlantGL vectors using
 ``ParamModuleWithArguments`` and a ``std::variant``. The core owns
@@ -542,15 +590,24 @@ can replace the model with an axiom alone and that execution restores the
 caller's context.
 
 Run the parity test against a build with the Python bindings available.
+The turtle regressions in ``test/test_cpp_bindings.py`` also exercise mixed
+parameter layouts, a Python list updated in place by ``GetPos``, and C++
+typed fields preserved when ``GetFrame`` fills a partial declaration.
 The standalone CTest project above checks the core contract for an embedding
 that links only to ``LPy::core``. The
 :download:`C++ embedding example <../../share/examples/lcpp/embed/CMakeLists.txt>`
 exercises ``LPy::cpp`` and compiles a model from source. Both consumers can
 build against an LPy installation configured with ``-DLPY_BUILD_PYTHON=OFF``.
 
+From the repository root, run the Python suite with the bindings from the
+build under test. Run CTest for each build, using the configured build
+directories and configuration.
+
 .. code-block:: sh
 
-    python -m pytest test/test_backend_contract.py
+    python -m pytest -q test
+    ctest --test-dir build-python -C Release --output-on-failure
+    ctest --test-dir build-native -C Release --output-on-failure
 
 C++ model headers
 -----------------
