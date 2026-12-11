@@ -164,35 +164,11 @@ Lsystem::Lsystem()
 
 namespace {
 void nativeTurtleError(const std::string& message) { throw std::invalid_argument(message); }
-
-struct ModelInterpreter : core::render::TreeInterpreter {
-    ModelInterpreter(PGL::Turtle& turtle, LsysContext& context)
-        : TreeInterpreter(turtle, nativeTurtleAdapter, nativeTurtleError), context(context) {}
-
-    core::AxialTree lifecycle(DerivationHook hook, core::AxialTree& source) {
-        return TreeInterpreter::lifecycle(hook, source, context, &source);
-    }
-
-    LsysContext& context;
-};
 }
 
 core::render::TreeInterpreter Lsystem::commandInterpreter(PGL::Turtle& turtle) const
 {
     return {turtle, nativeTurtleAdapter, nativeTurtleError};
 }
-
-core::AxialTree Lsystem::interpretWorkingTree(core::AxialTree& source, PGL::Turtle& turtle, bool collect) const
-{
-    core::ContextMaintainer<LsysContext> scope(&context_);
-    ModelInterpreter interpreter(turtle, context_);
-    if (source.empty() && !collect) {
-        interpreter.run(source);
-        return {};
-    }
-    const auto rules = selectInterpretationRules(getGroup());
-    return interpretTree(source, rules.empty() ? nullptr : &rules, interpreter, interpretationMaxDepth(), collect);
-}
-
 
 } // namespace lpy::cpp

@@ -43,8 +43,6 @@ private:
     LPY_CPP_API ParamModule makeBackendModule(const std::string& name, const std::vector<ParameterValue>& values) const;
     LsysContext& backendContext() const { return context_; }
     LPY_CPP_API core::render::TreeInterpreter commandInterpreter(PGL::Turtle& turtle) const;
-    PGL::PglTurtle interpretationTurtle() const { return PGL::PglTurtle(); }
-    LPY_CPP_API core::AxialTree interpretWorkingTree(core::AxialTree& source, PGL::Turtle& turtle, bool collect) const;
     using ModuleFactory = std::function<ParamModule(const std::string&, const std::vector<ParameterValue>&)>;
     ModuleFactory moduleFactory_;
     class SourceBuilder;

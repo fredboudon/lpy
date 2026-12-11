@@ -278,23 +278,9 @@ void run_with_a_minimal_backend()
         mutable Context context;
 
         Context& backendContext() const { return context; }
-        PGL(PglTurtle) interpretationTurtle() const { return PGL(PglTurtle)(); }
-        AxialTree interpretWorkingTree(AxialTree& source, PGL(Turtle)& turtle, bool collect) const {
-            lpy::core::ContextMaintainer scope(&context);
-            const lpy::core::render::TurtleAdapter adapter{+[](lpy::core::ParamModule&, PGL(Turtle)&) {}};
-            struct Interpreter : lpy::core::render::TreeInterpreter {
-                using TreeInterpreter::TreeInterpreter;
-                Context* context = nullptr;
-                AxialTree lifecycle(Event event, const AxialTree& input) {
-                    return TreeInterpreter::lifecycle(event, input, *context);
-                }
-            };
-            Interpreter interpreter(turtle, adapter, +[](const std::string& message) {
-                throw std::invalid_argument(message);
-            });
-            interpreter.context = &context;
-            const auto rules = selectInterpretationRules(getGroup());
-            return interpretTree(source, rules.empty() ? nullptr : &rules, interpreter, interpretationMaxDepth(), collect);
+        lpy::core::render::TreeInterpreter commandInterpreter(PGL(Turtle)& turtle) const {
+            static const lpy::core::render::TurtleAdapter adapter{+[](lpy::core::ParamModule&, PGL(Turtle)&) {}};
+            return {turtle, adapter, +[](const std::string& message) { throw std::invalid_argument(message); }};
         }
     };
 

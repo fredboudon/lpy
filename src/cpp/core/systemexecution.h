@@ -4,6 +4,7 @@
 #include "parsing/syntax_tree.h"
 #include "ruleexecution.h"
 #include "render/animation.h"
+#include "render/axialtree.h"
 #include "render/interpretation.h"
 #include <functional>
 #include <tuple>
@@ -149,7 +150,23 @@ protected:
     using PrepareInterpretationArguments = std::function<void(typename Base::Arguments&)>;
     PrepareInterpretationArguments prepareInterpretationRuleArguments() const { return {}; }
 
+    PGL::PglTurtle interpretationTurtle() const { return PGL::PglTurtle(); }
     PGL::Turtle productionQueryTurtle() const { return PGL::Turtle(); }
+
+    AxialTree interpretWorkingTree(AxialTree& source, PGL::Turtle& turtle, bool collect) const {
+        const auto& system = backend();
+        auto& context = system.backendContext();
+        ContextMaintainer scope(&context);
+        auto interpreter = system.commandInterpreter(turtle);
+        if (source.empty() && !collect) {
+            interpreter.run(source);
+            return {};
+        }
+        interpreter.setHookContext(context);
+        const auto rules = this->selectInterpretationRules(context.getGroup());
+        return this->interpretTree(source, rules.empty() ? nullptr : &rules, interpreter,
+                                   this->interpretationMaxDepth(), collect);
+    }
 
     void beforeDerivationStep(AxialTree& source) {
         auto& context = executionContext();

@@ -33,6 +33,14 @@ public:
     void incId(std::size_t count) { turtle.incId(count); }
     bool earlyReturn() const { return false; }
     template<class Args> void parameters(Args&) const {}
+    void setHookContext(LsysContext& context) { hookContext_ = &context; }
+
+    AxialTree lifecycle(DerivationHook hook, AxialTree& source) {
+        const auto& input = source;
+        if (hookContext_) return lifecycle(hook, input, *hookContext_, &source);
+        return lifecycle(hook, input);
+    }
+
     AxialTree lifecycle(DerivationHook hook, const AxialTree&) {
         if (hook == DerivationHook::StartInterpretation) begin();
         else turtle.setNoId();
@@ -69,6 +77,7 @@ protected:
 private:
     const TurtleAdapter& fallback_;
     Error error_;
+    LsysContext* hookContext_ = nullptr;
 };
 
 } // namespace lpy::core::render
