@@ -11,8 +11,11 @@
 #include <lpy/core/systemexecution.h>
 #endif
 
+#include <cmath>
 #include <functional>
 #include <initializer_list>
+#include <iostream>
+#include <limits>
 #include <memory>
 #include <optional>
 #include <stdexcept>
@@ -28,6 +31,17 @@ using core::AxialTree;
 using core::PatternVariable;
 using Value = std::variant<int, std::string>;
 using Module = core::ParamModuleWithArguments<Value>;
+extern const core::render::TurtleAdapter turtleAdapter;
+
+} // namespace example
+
+template<>
+struct lpy::core::ArgumentPresentation<example::Module::ParameterList> {
+    static constexpr auto turtle = &example::turtleAdapter;
+    static constexpr lpy::core::FormatField format = nullptr;
+};
+
+namespace example {
 
 struct PatternAccess;
 using PatternModule = core::PatternModule<core::AbstractParamModule<PatternVariable>, PatternAccess>;
@@ -115,8 +129,55 @@ private:
 
 class Context final : public core::LsysContextWithProduction {};
 
+class TurtleValues final : public core::render::TurtleArguments {
+public:
+    explicit TurtleValues(core::ParamModule& module) : TurtleArguments(*module.getClass()), module_(module) {}
+
+    std::size_t size() const override { return module_.size(); }
+    int integer(std::size_t index) const override { return std::get<int>(field(index)); }
+    real_t real(std::size_t index) const override { return integer(index); }
+    std::string string(std::size_t index) const override { return std::get<std::string>(field(index)); }
+    bool boolean(std::size_t index) const override { return integer(index) != 0; }
+    bool isNone(std::size_t) const override { return false; }
+
+    void setVector(const TOOLS(Vector3)& vector) override {
+        if (size() != 0 && size() != 3) error("Expected zero or three coordinate fields");
+        Module::ParameterList coordinates;
+        for (std::size_t i = 0; i < 3; ++i) {
+            const double value = vector[i];
+            if (!std::isfinite(value) || value != std::trunc(value) ||
+                value < std::numeric_limits<int>::min() || value > std::numeric_limits<int>::max())
+                error("This backend can only store integer turtle coordinates");
+            coordinates.emplace_back(static_cast<int>(value));
+        }
+        module_.editArguments<Module::ParameterList>() = std::move(coordinates);
+    }
+
+    void setFrame(const TOOLS(Vector3)&, const TOOLS(Vector3)&,
+                  const TOOLS(Vector3)&, const TOOLS(Vector3)&) override {
+        error("This backend does not store turtle frames");
+    }
+
+    void warning(const std::string& message) const override { std::clog << message << '\n'; }
+    [[noreturn]] void error(const std::string& message) const override { throw std::invalid_argument(message); }
+
+protected:
+    bool readObject(std::size_t, Object&, bool checkOnly) const override {
+        if (checkOnly) return false;
+        error("This backend does not store PlantGL objects");
+    }
+
+private:
+    const Value& field(std::size_t index) const { return module_.readArguments<Module::ParameterList>().at(index); }
+    core::ParamModule& module_;
+};
+
+const core::render::TurtleAdapter turtleAdapter = core::render::TurtleAdapter::fromArguments<TurtleValues>();
+
 class System final : public core::SystemExecution<System, Rule, std::vector<Value>> {
 public:
+    System() { core::render::initializeModuleClasses(); }
+
     Context& backendContext() const { return context_; }
 
     Module makeBackendModule(const std::string& name, const std::vector<Value>& values) const {
@@ -126,10 +187,8 @@ public:
     }
 
     core::render::TreeInterpreter commandInterpreter(PGL::Turtle& turtle) const {
-        static const core::render::TurtleAdapter adapter{[](core::ParamModule& module, PGL::Turtle& turtle) {
-            if (module.name() == "F") turtle.F(std::get<int>(module.readArguments<Module::ParameterList>().at(0)));
-        }};
-        return {turtle, adapter, [](const std::string& error) { throw std::runtime_error(error); }};
+        return {turtle, core::render::TurtleAdapter::fromArguments<TurtleValues>(),
+                [](const std::string& error) { throw std::runtime_error(error); }};
     }
 
 private:
@@ -157,7 +216,7 @@ int main()
         return AxialTree{system.makeModule("Advance", {std::get<int>(captures.at(0)) + 1})};
     }));
     system.addRule(Rule(pattern("Advance", {"length"}), [&](const auto& captures) {
-        return AxialTree{system.makeModule("F", {captures.at(0)})};
+        return AxialTree{system.makeModule("F", {captures.at(0)}), system.makeModule("GetPos", {0, 0, 0})};
     }), System::eInterpretation);
 
     Context outer;
@@ -168,8 +227,22 @@ int main()
     const AxialTree expected{system.makeModule("Mark", {std::string("green")}), system.makeModule("Advance", {3})};
     if (derived != expected) throw std::runtime_error("Unexpected ordered production");
 
-    const auto commands = system.applyInterpretationRules(derived);
-    const AxialTree expectedCommands{system.makeModule("Mark", {std::string("green")}), system.makeModule("F", {3})};
+    auto commands = system.applyInterpretationRules(derived);
+    const AxialTree expectedCommands{system.makeModule("Mark", {std::string("green")}),
+                                     system.makeModule("F", {3}), system.makeModule("GetPos", {0, 0, 0})};
     if (commands != expectedCommands || system.sceneInterpretation(derived)->size() != 1)
         throw std::runtime_error("Unexpected interpretation");
+    if (system.renderScene(commands)->size() != 1 || commands != expectedCommands)
+        throw std::runtime_error("Expected rendering to draw without changing the source commands");
+
+    commands.append(system.makeModule("GetPos", {}));
+    const auto position = commands.borrowModule(2);
+    const auto emptyQuery = commands.borrowModule(3);
+    if (position->turtleAdapter() != &turtleAdapter)
+        throw std::runtime_error("Expected the argument layout to supply the turtle adapter");
+    system.applyTurtleQueries(commands);
+    const Module::ParameterList expectedPosition{0, 0, 3};
+    if (position->readArguments<Module::ParameterList>() != expectedPosition ||
+        emptyQuery->readArguments<Module::ParameterList>() != expectedPosition)
+        throw std::runtime_error("Expected GetPos to write the turtle position in the command tree");
 }

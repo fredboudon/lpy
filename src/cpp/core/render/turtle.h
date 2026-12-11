@@ -63,9 +63,9 @@ private:
 
 LPY_API std::string helpTurtle();
 LPY_API std::string helpTurtle(const std::string& command);
-void initializeModuleClasses();
+LPY_API void initializeModuleClasses();
 void clearModuleClasses();
-void interpretModule(TurtleArguments& arguments, PGL::Turtle& turtle);
+LPY_API void interpretModule(TurtleArguments& arguments, PGL::Turtle& turtle);
 
 template<class String, class Interpret, class Advance>
 void visitCommands(String& source, Interpret interpret, Advance advance) {

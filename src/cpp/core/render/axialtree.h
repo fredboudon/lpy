@@ -14,6 +14,16 @@ namespace lpy::core::render {
 // that owns the turtle. Modules without a block use the caller's default.
 struct TurtleAdapter {
     void (*apply)(ParamModule&, PGL::Turtle&);
+
+    // The view converts only the requested fields and writes query results
+    // back to the supplied module. The core dispatches the turtle command.
+    template<class Arguments>
+    static constexpr TurtleAdapter fromArguments() {
+        return {[](ParamModule& module, PGL::Turtle& turtle) {
+            Arguments arguments(module);
+            lpy::core::render::interpretModule(arguments, turtle);
+        }};
+    }
 };
 
 class TreeInterpreter {
@@ -77,7 +87,7 @@ public:
 protected:
     PGL::Turtle& turtle;
 private:
-    const TurtleAdapter& fallback_;
+    TurtleAdapter fallback_;
     Error error_;
     LsysContext* hookContext_ = nullptr;
 };

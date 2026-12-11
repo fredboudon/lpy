@@ -168,8 +168,17 @@ execution are optional capabilities.
   the declarations and production have been cleared. The core supplies the
   execution and matching options. A context that defers registration can
   call ``addMatchingOptions()`` when it builds its option table.
-* Supply ``commandInterpreter(PGL::Turtle&) const`` to adapt module
-  arguments to turtle commands. The default interpreter traverses the tree,
+* To use the standard turtle commands, call
+  ``lpy::core::render::initializeModuleClasses()`` before creating modules.
+  Implement a ``TurtleArguments`` view over a writable ``ParamModule`` and
+  pass ``TurtleAdapter::fromArguments<View>()`` to the ``TreeInterpreter``
+  returned by ``commandInterpreter(PGL::Turtle&) const``. The view reads
+  requested fields as C++ or PlantGL types and writes query results back in
+  the backend's parameter representation. Register the adapter in
+  ``ArgumentPresentation<ParameterList>::turtle`` to use it for modules
+  with that layout, including in an interpreter from another backend.
+  Modules without an adapter use the interpreter's fallback.
+  The interpreter traverses the tree,
   runs interpretation rules and hooks, and updates turtle queries. Override
   ``interpretationTurtle()`` or ``productionQueryTurtle()`` to supply a
   persistent turtle. Implement ``prepareInterpretationRuleArguments(PGL::Turtle&)``
@@ -476,11 +485,12 @@ to locate PlantGL, Qt and Boost.
 
 The example defines its own rule type with ``MatchingRule``, a match adapter
 for fixed-arity named captures, a context based on
-``LsysContextWithProduction``, and a turtle adapter for the ``F`` command.
+``LsysContextWithProduction``, and a typed argument view for the core turtle.
 It constructs the axiom and rules in memory. Its test checks that ``nproduce``
 emits a parameterized marker before the explicit production, that the
-interpretation rule preserves an integer argument, and that the turtle
-creates a PlantGL scene. It also checks that the system reports an active
+interpretation rule preserves an integer argument, and that the core uses
+``F`` to create a PlantGL scene and ``GetPos`` to write three integer coordinates
+to the command tree. It also checks that the system reports an active
 derivation inside the rule and restores the caller's context when it returns.
 
 The example stores integers and strings with
