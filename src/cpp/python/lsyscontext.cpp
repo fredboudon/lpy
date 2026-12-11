@@ -814,11 +814,8 @@ bool LsysContext::queryContext(const PatternString& pattern, boost::python::dict
         LsysError(std::string("Cannot call ") + name);
         return false;
     }
-    const auto values = left ? query->left(pattern) : query->right(pattern);
-    if (!values) return false;
-    LstringMatcher::Query::forEachCapture(pattern, *values,
+    return query->capture(left, pattern,
         [&](const std::string& capture, const boost::python::object& value) { result[capture] = value; });
-    return true;
 }
 
 bool LsysContext::pInLeftContext(size_t pid, boost::python::dict& result)

@@ -198,6 +198,24 @@ int main()
 {
     using namespace example;
     System system;
+    using QueryScope = core::ContextQueryScope<Rule::Query>;
+    const auto empty = AxialTree{};
+    Rule::Query query(empty.begin(), empty.end(), empty.begin(), empty.end(), empty.end(), {}, nullptr);
+    {
+        const QueryScope outer(*system.context(), &query);
+        try {
+            const QueryScope nested(*system.context(), nullptr);
+            if (QueryScope::active(*system.context())->query())
+                throw std::logic_error("Expected a query-free nested rule to mask the outer query");
+            throw std::runtime_error("nested rule failed");
+        } catch (const std::runtime_error&) {
+            if (QueryScope::active(*system.context())->query() != &query)
+                throw std::logic_error("Expected the outer query after unwinding the nested rule");
+        }
+    }
+    if (QueryScope::active(*system.context()))
+        throw std::logic_error("Expected the query scope to end with the outer rule");
+
     Rule::Arguments captures;
     try {
         RuleBackend::Matching::module_match(system.makeModule("F", {3}), pattern("F", {"*values"}), captures);

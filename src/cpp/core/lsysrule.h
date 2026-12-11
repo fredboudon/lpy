@@ -354,6 +354,15 @@ protected:
         return Production(context->finishProduction(std::move(explicitModules)).value());
     }
 
+    // Hosts that expose implicit context-query functions bind the query for
+    // this call, including a null query when an inner call masks an outer one.
+    template<class Body>
+    std::optional<Production> executeProductionWithQuery(Body body, LsysContextWithProduction& context,
+                                                         Query* query) const {
+        ContextQueryScope<Query> matching(context, query);
+        return executeProduction(std::move(body), &context);
+    }
+
 private:
     struct MatchScope;
     inline static thread_local MatchScope* activeMatch_ = nullptr;

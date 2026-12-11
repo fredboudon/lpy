@@ -1554,6 +1554,33 @@ def test_context_query_reads_nested_patterns(tmp_path, loader, suffix, body):
 
 
 @pytest.mark.parametrize(
+    "loader, suffix, body",
+    [
+        (lpy.Lsystem, ".lpy", """\
+    captures = {}
+    if not InLeftContext(G(nearest), captures) and not InRightContext(G(next), captures):
+        if InLeftContext(A(first)B(second), captures) and InRightContext(D(third)E(fourth), captures):
+            produce F(captures["first"], captures["second"], captures["third"], captures["fourth"])
+"""),
+        (LsystemCpp, ".lcpp", """\
+    LpyCaptures captures;
+    if (!InLeftContext(G(nearest), captures) && !InRightContext(G(next), captures)) {
+        if (InLeftContext(A(first)B(second), captures) && InRightContext(D(third)E(fourth), captures)) {
+            produce F(captures.at("first"), captures.at("second"), captures.at("third"), captures.at("fourth"));
+        }
+    }
+"""),
+    ],
+)
+def test_context_query_captures_follow_pattern_order_after_failed_probes(tmp_path, loader, suffix, body):
+    model = tmp_path / ("ordered-context-captures" + suffix)
+    model.write_text("Axiom: A(1)B(2)CD(3)E(4)\nproduction:\nC:\n" + body + "endlsystem\n")
+    result = loader(str(model)).derive()
+    assert result[2].name == "F"
+    assert result[2].args == [1, 2, 3, 4]
+
+
+@pytest.mark.parametrize(
     "loader, suffix, host",
     [
         (lpy.Lsystem, ".lpy", "def accepts(n):\n    return 3 < n < 7\n"),

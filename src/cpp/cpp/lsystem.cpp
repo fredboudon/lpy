@@ -341,17 +341,13 @@ int queryContext(void* output, bool left, std::size_t index, void* target, Captu
     try {
         if (!production.context) throw std::logic_error("Context query requires an active rule match");
         const auto& pattern = production.modulesByName.queries.at(index);
-        const auto values = left ? production.context->left(pattern) : production.context->right(pattern);
-        if (!values) return 0;
-        if (target) {
-            LsysRule::Query::forEachCapture(pattern, *values, [&](const std::string& name, const MatchValue& value) {
-                CaptureStorage storage;
-                const auto view = captureView(value, storage);
-                if (!capture(target, name.data(), name.size(), &view))
-                    throw std::runtime_error("Cannot store C++ context capture '" + name + "'");
-            });
-        }
-        return 1;
+        if (!target) return production.context->match(left, pattern).has_value();
+        return production.context->capture(left, pattern, [&](const std::string& name, const MatchValue& value) {
+            CaptureStorage storage;
+            const auto view = captureView(value, storage);
+            if (!capture(target, name.data(), name.size(), &view))
+                throw std::runtime_error("Cannot store C++ context capture '" + name + "'");
+        });
     } catch (...) {
         production.error = std::current_exception();
         return -1;

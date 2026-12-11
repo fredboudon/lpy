@@ -70,11 +70,8 @@ bool LstringMatcher::pInLeftContext(size_t patternid, boost::python::dict& args)
 
 bool LstringMatcher::inLeftContext(const PatternString& pattern, boost::python::dict& args)
 {
-    const auto values = query_.left(pattern);
-    if (!values) return false;
-    core::ContextQuery<MatchingEngine>::forEachCapture(pattern, *values,
+    return query_.capture(true, pattern,
         [&](const std::string& name, const boost::python::object& value) { args[name] = value; });
-    return true;
 }
 
 /*---------------------------------------------------------------------------*/
@@ -88,11 +85,8 @@ bool LstringMatcher::pInRightContext(size_t patternid, boost::python::dict& args
 
 bool LstringMatcher::inRightContext(const PatternString& pattern, boost::python::dict& args)
 {
-    const auto values = query_.right(pattern);
-    if (!values) return false;
-    core::ContextQuery<MatchingEngine>::forEachCapture(pattern, *values,
+    return query_.capture(false, pattern,
         [&](const std::string& name, const boost::python::object& value) { args[name] = value; });
-    return true;
 }
 
 /*---------------------------------------------------------------------------*/

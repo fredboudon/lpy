@@ -234,13 +234,12 @@ std::optional<LsysRule::Production> LsysRule::execute(const ArgList* arguments) 
     const auto storedMatcher = query ? LstringMatcherPtr{} : __lstringmatcher;
     const auto derivedContext = query ? nullptr : derivedContext_;
     auto* context = LsysContext::current();
-    core::ContextQueryScope<Query> matching(*context, storedMatcher ? &storedMatcher->query() : query);
-    return executeProduction([&]() -> std::optional<Production> {
+    return executeProductionWithQuery([&]() -> std::optional<Production> {
         checkArity(arguments);
         const auto result = arguments ? __call_function(len(*arguments), *arguments) : __function();
         if (result.is_none()) return std::nullopt;
         return Production(axialTreeFromList(extract<boost::python::list>(result)()));
-    }, context);
+    }, *context, storedMatcher ? &storedMatcher->query() : query);
 }
 
 void LsysRule::parseParameters()

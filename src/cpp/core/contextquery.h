@@ -72,8 +72,20 @@ public:
         return captures;
     }
 
+    std::optional<Arguments> match(bool fromLeft, const Pattern& pattern) {
+        return fromLeft ? left(pattern) : right(pattern);
+    }
+
     template<class Receive>
-    static void forEachCapture(const Pattern& pattern, const Arguments& captures, Receive receive) {
+    bool capture(bool fromLeft, const Pattern& pattern, Receive&& receive) {
+        const auto values = match(fromLeft, pattern);
+        if (!values) return false;
+        forEachCapture(pattern, *values, std::forward<Receive>(receive));
+        return true;
+    }
+
+    template<class Receive>
+    static void forEachCapture(const Pattern& pattern, const Arguments& captures, Receive&& receive) {
         const auto names = pattern.getVarNames();
         auto value = captures.begin();
         for (auto name = names.begin(); name != names.end() && value != captures.end(); ++name, ++value)
