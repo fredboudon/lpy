@@ -4,14 +4,18 @@
 #include "lsysrule.h"
 #include "../core/ruleexecution.h"
 #include "../core/render/animation.h"
+#include "../core/render/interpretation.h"
 
 namespace lpy {
 namespace core::syntax { struct SourceDocument; }
 
 namespace cpp {
 
-class Lsystem : public core::RuleExecution<LsysRule>, public core::render::FrameExecution<Lsystem> {
+class Lsystem : public core::RuleExecution<LsysRule>,
+                public core::render::FrameExecution<Lsystem>,
+                public core::render::InterpretationExecution<Lsystem> {
     friend class core::render::FrameExecution<Lsystem>;
+    friend class core::render::InterpretationExecution<Lsystem>;
     using Base = core::RuleExecution<LsysRule>;
 
 public:
@@ -69,13 +73,7 @@ public:
     LPY_CPP_API void applyTurtleQueries(core::AxialTree& commands) const;
     LPY_CPP_API PGL::ScenePtr renderScene(const core::AxialTree& commands) const;
 
-    LPY_CPP_API core::AxialTree interpret(core::AxialTree& source) const;
-    core::AxialTree interpret(const core::AxialTree& source) const {
-        auto working = source;
-        return interpret(working);
-    }
     LPY_CPP_API void plot(const core::AxialTree& source, bool checkLastComputedScene = false) const;
-    LPY_CPP_API PGL::ScenePtr sceneInterpretation(const core::AxialTree& source) const;
     PGL::ScenePtr getLastComputedScene() const { return lastComputedScene_.get(); }
 
     using Base::getDebugger;
@@ -87,7 +85,8 @@ private:
     LPY_CPP_API void plotWorkingTree(core::AxialTree& source, bool reuseScene) const;
     core::AxialTree deriveWithNativeHooks(const core::AxialTree& source, std::size_t start,
                                          std::size_t iterations, DerivationRun run, bool previouslyInterpreted = false);
-    PGL::ScenePtr sceneForWorkingTree(core::AxialTree& source) const;
+    PGL::PglTurtle interpretationTurtle() const { return PGL::PglTurtle(); }
+    LPY_CPP_API core::AxialTree interpretWorkingTree(core::AxialTree& source, PGL::Turtle& turtle, bool collect) const;
     using ModuleFactory = std::function<ParamModule(const std::string&, const std::vector<ParameterValue>&)>;
     ModuleFactory moduleFactory_;
     class SourceBuilder;

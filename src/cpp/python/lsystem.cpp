@@ -722,7 +722,7 @@ Lsystem::__apply_post_process(core::AxialTree& workstring, bool endeach)
 		case 2:
 				// if a frame should be displayed, representation is computed
 				rep = core::render::callbackScene(__context.isFrameDisplayed(),
-                    [&] { return __sceneInterpretation(workstring); });
+                    [&] { return sceneForWorkingTree(workstring); });
 				result = endeach ? __context.endEach(workstring,rep) : __context.end(workstring,rep);
 				break;
 	}
@@ -759,25 +759,6 @@ Lsystem::turtle_interpretation( core::AxialTree& workstring, PGL::Turtle& t )
   ACQUIRE_RESSOURCE
   __turtle_interpretation(workstring,t);
   RELEASE_RESSOURCE
-}
-
-ScenePtr Lsystem::sceneInterpretation(core::AxialTree& workstring)
-{
-    return sceneInterpretation(std::as_const(workstring));
-}
-
-ScenePtr Lsystem::sceneInterpretation(const core::AxialTree& workstring)
-{
-  ACQUIRE_RESSOURCE
-  auto working = workstring;
-  return __sceneInterpretation(working);
-}
-
-ScenePtr Lsystem::__sceneInterpretation(core::AxialTree& source)
-{
-    return core::render::makeScene(__context.turtle, [&](PglTurtle& turtle) {
-        __turtle_interpretation(source, turtle, __context.pyturtle());
-    });
 }
 
 void Lsystem::stepInterpretation(core::AxialTree& wstring)
@@ -820,21 +801,16 @@ ScenePtr Lsystem::renderScene(const core::AxialTree& commands) const
     return core::render::sceneFromCommands(commands, __context.turtle, pythonTurtleAdapter, LsysError);
 }
 
-core::AxialTree
-Lsystem::interpret(core::AxialTree& wstring){
-  ACQUIRE_RESSOURCE
-  return __homomorphism(wstring);
-  RELEASE_RESSOURCE
+core::AxialTree Lsystem::interpretWorkingTree(core::AxialTree& source, PGL::Turtle& turtle, bool collect) const
+{
+    return __interpretWithTurtle(source, turtle, __context.pyturtle(), collect);
 }
-
-core::AxialTree Lsystem::__homomorphism(core::AxialTree& source)
-{ return __interpretWithTurtle(source, __context.turtle, __context.pyturtle(), true); }
 
 void Lsystem::__turtle_interpretation(core::AxialTree& source, PGL::Turtle& turtle, boost::python::object pyturtle)
 { __interpretWithTurtle(source, turtle, std::move(pyturtle), false); }
 
 core::AxialTree Lsystem::__interpretWithTurtle(core::AxialTree& source, PGL::Turtle& turtle, boost::python::object pyturtle,
-                                       bool collect)
+                                       bool collect) const
 {
     if (source.empty()) {
         if (!collect) lpy::python::turtle_interpretation(source, turtle);
@@ -852,7 +828,7 @@ void
 Lsystem::plotWorkingTree(core::AxialTree& workstring, bool checkLastComputedScene)
 {
     core::render::plotWorkingTree(workstring, lastComputedScene_, checkLastComputedScene,
-        [this](core::AxialTree& tree) { return __sceneInterpretation(tree); },
+        [this](core::AxialTree& tree) { return sceneForWorkingTree(tree); },
         [this](core::DerivationHook) { __context.postDraw(); });
 }
 

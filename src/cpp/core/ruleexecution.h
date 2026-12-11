@@ -50,6 +50,9 @@ public:
     }
 
 protected:
+    struct ExecutionLock {};
+    ExecutionLock acquireExecutionLock() const { return {}; }
+
     render::SceneCache lastComputedScene_;
     static const Rule& backendRule(const LsysRule& rule) { return dynamic_cast<const Rule&>(rule); }
     static Rule& backendRule(LsysRule& rule) { return dynamic_cast<Rule&>(rule); }

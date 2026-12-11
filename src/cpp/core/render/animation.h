@@ -102,17 +102,13 @@ public:
         });
     }
 
-protected:
-    struct FrameLock {};
-    FrameLock acquireFrameLock() const { return {}; }
-
 private:
     Backend& backend() { return static_cast<Backend&>(*this); }
 
     template<class Operation>
     decltype(auto) withFrames(Operation operation) {
         auto& system = backend();
-        [[maybe_unused]] auto lock = system.acquireFrameLock();
+        [[maybe_unused]] auto lock = system.acquireExecutionLock();
         return operation(system.frameContext(),
             [&](const AxialTree& tree, std::size_t step) {
                 // Skipping interpretation for a hidden or cached frame retains

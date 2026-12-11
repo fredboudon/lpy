@@ -3083,9 +3083,27 @@ F --> F
         lpy.cleanPlotter()
 
 
-@pytest.mark.parametrize("system_type", [lpy.Lsystem, LsystemCpp])
-def test_integrated_interpretation_separates_render_and_query_updates(system_type):
+@pytest.mark.parametrize(("system_type", "hooks"), [
+    (lpy.Lsystem, """\
+def StartInterpretation(turtle, tree):
+    assert tree[-1][2] == 0
+
+def EndInterpretation(turtle, tree):
+    assert tree[-1][2] == 2
+"""),
+    (LsystemCpp, """\
+void StartInterpretation(DerivationEvent& event) {
+    if (double(event.tree[1].args[2]) != 0) throw 1;
+}
+
+void EndInterpretation(DerivationEvent& event) {
+    if (double(event.tree[1].args[2]) != 2) throw 2;
+}
+"""),
+])
+def test_integrated_interpretation_separates_render_and_query_updates(system_type, hooks):
     system = system_type()
+    system.setCode(hooks + "Axiom: F\n")
     tree = AxialTree([system.makeModule("F", 2), system.makeModule("GetPos", 0, 0, 0)])
     query = tree[1]
 

@@ -34,6 +34,7 @@
 #include "lsysrule.h"
 #include "../core/ruleexecution.h"
 #include "../core/render/animation.h"
+#include "../core/render/interpretation.h"
 #include "lsyscontext.h"
 #include <QtCore/QMutex>
 
@@ -45,8 +46,11 @@ namespace lpy::python {
 
 /*---------------------------------------------------------------------------*/
 
-class LPY_PYTHON_API Lsystem : public core::RuleExecution<LsysRule>, public core::render::FrameExecution<Lsystem> {
+class LPY_PYTHON_API Lsystem : public core::RuleExecution<LsysRule>,
+                               public core::render::FrameExecution<Lsystem>,
+                               public core::render::InterpretationExecution<Lsystem> {
   friend class core::render::FrameExecution<Lsystem>;
+  friend class core::render::InterpretationExecution<Lsystem>;
   using Base = core::RuleExecution<LsysRule>;
 public:
   /** Constructor and Destructor */
@@ -113,13 +117,6 @@ public:
   inline void turtle_interpretation( core::AxialTree& workstring)
   { turtle_interpretation(workstring,__context.envturtle); }
   void turtle_interpretation( core::AxialTree& workstring, PGL::Turtle& t );
-  PGL(ScenePtr) sceneInterpretation(core::AxialTree& workstring);
-  PGL(ScenePtr) sceneInterpretation(const core::AxialTree& workstring);
-
-  core::AxialTree interpret(core::AxialTree& workstring);
-  core::AxialTree interpret(const core::AxialTree& workstring)
-  { auto working = workstring; return interpret(working); }
-
   // interpret the string and plot it module by module
   void stepInterpretation(core::AxialTree& workstring);
 
@@ -225,9 +222,6 @@ protected:
  Lsystem(const Lsystem& lsys);
  Lsystem& operator=(const Lsystem& lsys);
 
- core::AxialTree __homomorphism(core::AxialTree& workstring);
- PGL(ScenePtr) __sceneInterpretation(core::AxialTree& source);
-
  void __turtle_interpretation(core::AxialTree& workstring, PGL::Turtle& t, boost::python::object pyturtle = boost::python::object());
  core::AxialTree __derive( size_t starting_iter ,
                       size_t nb_iter ,
@@ -244,7 +238,7 @@ protected:
                                 size_t maxdepth);
 
  core::AxialTree __interpretWithTurtle(core::AxialTree& source, PGL::Turtle& turtle, boost::python::object pyturtle,
-                                bool collect);
+                                bool collect) const;
 
 
  void __apply_pre_process(core::AxialTree& workstring, bool starteach = true);
@@ -260,6 +254,8 @@ protected:
                                      const LsysRule& rule, const ArgList& captures, eDirection direction) override;
 
 private:
+    PGL::PglTurtle& interpretationTurtle() const { return __context.turtle; }
+    core::AxialTree interpretWorkingTree(core::AxialTree& source, PGL::Turtle& turtle, bool collect) const;
     LsysContext& frameContext() { return __context; }
     core::AxialTree deriveFrame(const core::AxialTree& tree, std::size_t step, bool previouslyInterpreted);
     void plotWorkingTree(core::AxialTree& tree, bool reuseScene);
@@ -282,7 +278,7 @@ private:
       ~LsysAcquirer() ;
   };
   friend class LsysAcquirer;
-  LsysAcquirer acquireFrameLock() const { return LsysAcquirer(this); }
+  LsysAcquirer acquireExecutionLock() const { return LsysAcquirer(this); }
 
   struct LsysRessource {
       LsysRessource();
