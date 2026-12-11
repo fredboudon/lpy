@@ -116,6 +116,37 @@ Use ``executionContext()`` to access the common context for operations such
 as selecting a rule group or changing direction. The typed ``context()``
 accessors are also available.
 
+Execution state and matching
+----------------------------
+
+``SystemExecution`` exposes ``isRunning()`` on both hosts. The shared execution
+guard covers derivation, decomposition, rendering, animation, recording and
+model replacement. It rejects a second guarded operation on the same
+system while the first is running, including a call from one of its hooks.
+The guard is released on return or on exception. Hooks that receive a scene
+provider can use it during the current operation.
+
+Use ``executionContext()`` in C++ to access the common context API regardless
+of the backend. In Python, use ``context()``. A call to ``stop()`` on this
+context requests termination at the next stop check. In Python, the legacy
+``forceRelease()`` method now makes that same request during execution. It
+keeps the guard held until the operation exits.
+
+``Module matching``, ``Module inheritance`` and ``String matching`` belong to
+the context. ``options.setSelection(...)`` stores a choice for the next
+activation. ``options.activate(...)``, ``options.activateSelection(...)``
+and ``activateOptions()`` apply the relevant selections immediately when
+that context is current. Leaving a nested context restores the outer
+context's applied settings, including when a callback raises. An explicit
+choice takes precedence over the matching engine's static fallback, even
+when it equals the option's original default. The fallback setters remain
+available to callers of the matching engine.
+
+The active context and module registry are shared across the process.
+Schedule overlapping operations on different systems from different
+threads externally. Native parallel production inside a single operation
+uses the active settings for both the rule index and its workers.
+
 Implementing a backend
 ----------------------
 
@@ -123,7 +154,11 @@ A typed backend derives from
 ``lpy::core::SystemExecution<Backend, Rule, ModuleArguments>``. Use
 ``lpy::core::MatchingRule`` for a rule with language-specific parameters.
 The system provides the public execution, interpretation, animation and
-recording interfaces.
+recording interfaces. For an in-memory backend, construct the axiom and
+rules directly. Add a source loader when the language needs ``read()`` and
+``setCode()``. Match captures and construct typed parameters in the language
+adapter. Hook dispatch, viewer callbacks, source loading and parallel rule
+execution are optional capabilities.
 
 * Supply ``backendContext() const`` returning a reference to the system's
   context. ``LsysContextWithProduction`` provides the usual ``nproduce``
@@ -131,10 +166,8 @@ recording interfaces.
   additional state. Override ``resetBackendState`` for state reset before
   declarations are cleared, and ``clearBackendResources`` for cleanup after
   the declarations and production have been cleared. The core supplies the
-  execution options. The context can add its matching options by calling
-  ``addMatchingOptions<Matching>()``. Call ``activateOptions()`` to apply
-  selections made in the option table. Python also applies them when its
-  context becomes current.
+  execution and matching options. A context that defers registration can
+  call ``addMatchingOptions()`` when it builds its option table.
 * Supply ``commandInterpreter(PGL::Turtle&) const`` to adapt module
   arguments to turtle commands. The default interpreter traverses the tree,
   runs interpretation rules and hooks, and updates turtle queries. Override
@@ -447,7 +480,8 @@ for fixed-arity named captures, a context based on
 It constructs the axiom and rules in memory. Its test checks that ``nproduce``
 emits a parameterized marker before the explicit production, that the
 interpretation rule preserves an integer argument, and that the turtle
-creates a PlantGL scene.
+creates a PlantGL scene. It also checks that the system reports an active
+derivation inside the rule and restores the caller's context when it returns.
 
 The example stores integers and strings with
 ``ParamModuleWithArguments<std::variant<int, std::string>>``. The core owns
@@ -456,6 +490,29 @@ fills the argument list, and chooses which captures it can represent. This
 is enough for the example's typed parameters. The larger implementation
 cost is the matching adapter, which declares its supported capture
 operations and supplies explicit errors for features outside the example.
+
+Checking backend parity
+-----------------------
+
+The :download:`common lifecycle test <../../test/test_backend_contract.py>`
+runs the same model through ``Lsystem`` and ``LsystemCpp``. The host-specific
+hooks stop the first derivation and publish an empty scene. The test resumes
+the derivation after a failed reload, checks that the loader kept the scene
+and iteration, and verifies that rendering leaves turtle queries untouched
+until they are explicitly applied. It also checks that a successful reload
+can replace the model with an axiom alone and that execution restores the
+caller's context.
+
+Run the parity test against a build with the Python bindings available.
+The standalone CTest project above checks the core contract for an embedding
+that links only to ``LPy::core``. The
+:download:`C++ embedding example <../../share/examples/lcpp/embed/CMakeLists.txt>`
+exercises ``LPy::cpp`` and compiles a model from source. Both consumers can
+build against an LPy installation configured with ``-DLPY_BUILD_PYTHON=OFF``.
+
+.. code-block:: sh
+
+    python -m pytest test/test_backend_contract.py
 
 C++ model headers
 -----------------

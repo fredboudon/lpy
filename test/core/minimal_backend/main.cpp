@@ -152,6 +152,7 @@ int main()
     system.addRule(Rule(pattern("Shoot", {"length", "label"}), [&](const auto& captures) {
         auto* context = core::LsysContextWithProduction::currentProductionContext();
         if (context != system.context()) throw std::runtime_error("Expected the system's production context");
+        if (!system.isRunning()) throw std::runtime_error("Expected an active derivation");
         context->nproduce(AxialTree{system.makeModule("Mark", {captures.at(1)})});
         return AxialTree{system.makeModule("Advance", {std::get<int>(captures.at(0)) + 1})};
     }));
@@ -159,7 +160,11 @@ int main()
         return AxialTree{system.makeModule("F", {captures.at(0)})};
     }), System::eInterpretation);
 
+    Context outer;
+    core::ContextMaintainer scope(&outer);
     const auto derived = system.derive(1);
+    if (system.isRunning() || !outer.isCurrent())
+        throw std::runtime_error("Expected the derivation to release execution and restore the outer context");
     const AxialTree expected{system.makeModule("Mark", {std::string("green")}), system.makeModule("Advance", {3})};
     if (derived != expected) throw std::runtime_error("Unexpected ordered production");
 
