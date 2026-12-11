@@ -93,13 +93,15 @@ public:
         inline_.init(ops, source, std::move(library));
     }
     bool typed() const { return inline_.ops || record_; }
-    std::size_t size() const {
+    std::size_t typedFieldCount() const {
         if (inline_.ops) return inline_.ops->count;
-        return record_ ? record_.descriptor().count : dynamic_.size();
+        return record_ ? record_.descriptor().count : 0;
     }
+    std::size_t size() const { return typedFieldCount() + dynamic_.size(); }
     core::ParameterNamesView names() const {
         auto ops = inline_.ops ? inline_.ops : record_ ? &record_.descriptor() : detachedLayout_;
-        return ops ? core::ParameterNamesView{ops->names, ops->count} : core::ParameterNamesView{};
+        if (!ops) return {};
+        return {ops->names, ops->count, typed() ? 0 : core::ModuleClass::NOPOS};
     }
     Iterator begin() const { return {this, 0}; }
     Iterator end() const { return {this, static_cast<std::ptrdiff_t>(size())}; }
@@ -107,10 +109,12 @@ public:
     ParameterValue operator[](std::size_t index) const { return at(index); }
     // The returned pointers borrow the module until its next modification.
     detail::FieldView field(std::size_t index) const {
-        if (index >= size()) throw std::out_of_range("module argument index");
-        if (inline_.ops) return inline_.ops->field(inline_.bytes, index);
-        if (record_) return record_.descriptor().field(record_.data(), index);
-        detail::FieldView field{dynamic_[index].view()};
+        const auto typedCount = typedFieldCount();
+        if (index < typedCount) {
+            if (inline_.ops) return inline_.ops->field(inline_.bytes, index);
+            return record_.descriptor().field(record_.data(), index);
+        }
+        detail::FieldView field{dynamic_.at(index - typedCount).view()};
         if (field.scalar.kind == detail::ScalarKind::Object && field.scalar.object) {
             field.address = field.scalar.object->value;
             field.coordinates = field.scalar.object->coordinates;
@@ -121,13 +125,15 @@ public:
         const auto initial = field(index);
         if (!initial.coordinates || !initial.coordinates->write)
             throw std::invalid_argument("C++ module field has no writable coordinates");
-        if (!record_) {
-            auto owner = dynamic_.at(index).get<detail::ObjectValue>();
+        const auto typedCount = typedFieldCount();
+        if (index >= typedCount) {
+            auto& field = dynamic_.at(index - typedCount);
+            auto owner = field.get<detail::ObjectValue>();
             const auto* original = owner.view();
             std::shared_ptr<void> copy(initial.coordinates->copy(initial.address), initial.coordinates->destroy);
             initial.coordinates->write(copy.get(), coords);
             auto* address = copy.get();
-            dynamic_[index] = detail::DynamicScalar(detail::ObjectValue::make(address, original->type,
+            field = detail::DynamicScalar(detail::ObjectValue::make(address, original->type,
                 std::make_pair(std::move(owner), std::move(copy)), true, initial.coordinates));
             return;
         }
@@ -141,16 +147,18 @@ public:
         return detail::readScalar(value.scalar);
     }
     void set(std::size_t index, const ParameterValue& value) {
-        if (inline_.ops) {
-            if (index >= size()) throw std::out_of_range("module argument index");
+        const auto typedCount = typedFieldCount();
+        if (index >= typedCount) {
+            dynamic_.at(index - typedCount) = own(value);
+        } else if (inline_.ops) {
             inline_.ops->write(inline_.bytes, index, detail::viewScalar(value));
-        } else if (!record_) dynamic_.at(index) = own(value);
-        else {
-            if (index >= size()) throw std::out_of_range("module argument index");
+        } else {
             record_.descriptor().write(record_.writable(), index, detail::viewScalar(value));
         }
     }
-    void push_back(const ParameterValue& value) { materialize(); dynamic_.push_back(own(value)); }
+    // A query can append a field after the generated record without detaching it.
+    void appendUntyped(const ParameterValue& value) { dynamic_.push_back(own(value)); }
+    void push_back(const ParameterValue& value) { materialize(); appendUntyped(value); }
     void insert(Iterator it, const ParameterValue& value) {
         const auto index = it - begin();
         materialize();

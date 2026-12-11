@@ -55,9 +55,7 @@ public:
 
     void setVector(const TOOLS(Vector3)& vector) override {
         core::render::writeTurtleVector(size(), vector,
-            [&](const TOOLS(Vector3)& value) {
-                args().push_back(detail::makeTurtleVector({value.x(), value.y(), value.z()}));
-            },
+            [&](const TOOLS(Vector3)& value) { appendVector(value); },
             [&](const TOOLS(Vector3)& value) {
                 const auto target = field(0);
                 if (target.coordinates) {
@@ -73,11 +71,18 @@ public:
 
     void setFrame(const TOOLS(Vector3)& position, const TOOLS(Vector3)& heading,
                   const TOOLS(Vector3)& up, const TOOLS(Vector3)& left) override {
-        if (size() != 4) error("The turtle frame requires four vector fields in module '" + name() + "'.");
-        writeVector(0, position);
-        writeVector(1, heading);
-        writeVector(2, up);
-        writeVector(3, left);
+        core::render::writeTurtleFrame(size(), position, heading, up, left,
+            [&](std::size_t index, const TOOLS(Vector3)& value) {
+                const auto target = field(index);
+                if (index < module_.readArguments<NativeArguments>().typedFieldCount() ||
+                    (target.scalar.kind == detail::ScalarKind::Object && target.scalar.object &&
+                     !target.scalar.object->isTurtleVector())) {
+                    writeVector(index, value);
+                } else {
+                    args().set(index, turtleVector(value));
+                }
+            },
+            [&](const TOOLS(Vector3)& value) { appendVector(value); });
     }
 
     void warning(const std::string& message) const override { std::clog << message << '\n'; }
@@ -107,6 +112,12 @@ protected:
 
 private:
     NativeArguments& args() { return module_.editArguments<NativeArguments>(); }
+
+    static detail::ObjectValue turtleVector(const TOOLS(Vector3)& value) {
+        return detail::makeTurtleVector({value.x(), value.y(), value.z()});
+    }
+
+    void appendVector(const TOOLS(Vector3)& value) { args().appendUntyped(turtleVector(value)); }
 
     detail::FieldView field(std::size_t index) const {
         return module_.readArguments<NativeArguments>().field(index);

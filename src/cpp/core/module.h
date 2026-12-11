@@ -79,6 +79,8 @@ private:
 struct ParameterNamesView {
     const char* const* names = nullptr;
     std::size_t count = 0;
+    // By default named arguments are at the end of the argument list.
+    std::size_t firstPosition = ModuleClass::NOPOS;
 };
 
 template<class List>
@@ -205,7 +207,7 @@ public:
             const auto* stop = fields.names + fields.count;
             const auto* found = std::find(fields.names, stop, name);
             if (found == stop) return ModuleClass::NOPOS;
-            return (size() > fields.count ? size() - fields.count : 0) + (found - fields.names);
+            return firstNamedParameter() + (found - fields.names);
         }
         const auto position = getClass()->getParameterPosition(name);
         return position == ModuleClass::NOPOS ? position : firstNamedParameter() + position;
@@ -234,7 +236,9 @@ protected:
     }
 
     std::size_t firstNamedParameter() const {
-        const auto count = getNamedParameterNb();
+        const auto fields = fieldNames();
+        if (fields.names && fields.firstPosition != ModuleClass::NOPOS) return fields.firstPosition;
+        const auto count = fields.names ? fields.count : getClass()->getNamedParameterNb();
         const auto total = size();
         return total > count ? total - count : 0;
     }

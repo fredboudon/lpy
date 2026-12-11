@@ -2926,6 +2926,62 @@ GetPos(p):
     assert commands[-1].args == [Vector3(0, 0, 2)]
 
 
+@pytest.mark.parametrize("host_type", [lpy.Lsystem, LsystemCpp])
+def test_getframe_fills_missing_fields_and_preserves_trailing_arguments(host_type):
+    from openalea.plantgl.all import Vector3
+
+    system = host_type()
+    tree = AxialTree([system.makeModule("MoveTo", Vector3(1, 2, 3)),
+                      system.makeModule("GetFrame"),
+                      system.makeModule("GetFrame", "placeholder", 17),
+                      system.makeModule("GetFrame", 0, 0, 0, 0, "kept")])
+    system.applyTurtleQueries(tree)
+
+    frame = [Vector3(1, 2, 3), Vector3(0, 0, 1), Vector3(1, 0, 0), Vector3(0, -1, 0)]
+    assert [query.args for query in tree[1:]] == [frame, frame, frame + ["kept"]]
+
+
+@pytest.mark.parametrize("typed_count", [1, 4])
+def test_native_getframe_preserves_typed_fields(typed_count):
+    names = ["position", "heading", "up", "left"][:typed_count]
+    fields = [f"FramePoint {name}" for name in names]
+    values = [f"FramePoint{{{{0, 0, 0}}, {tag}}}" for tag in range(10, 10 + typed_count)]
+    if typed_count == 4:
+        fields.append("int marker")
+        values.append("91")
+    pattern = "p,h,u,l" + (",marker" if typed_count == 4 else "")
+    heading_component = "h.as<FramePoint>().coords[2]" if typed_count == 4 else "h.as<FrameVector>()[2]"
+    marker = "marker.as<std::int64_t>()" if typed_count == 4 else "0"
+    system = LsystemCpp()
+    system.setCode(f"""\
+using FrameVector = std::array<double, 3>;
+struct FramePoint {{ FrameVector coords; int tag; }};
+FrameVector lpy_turtle_coordinates(const FramePoint& point) {{ return point.coords; }}
+void lpy_set_turtle_coordinates(FramePoint& point, const FrameVector& coords) {{
+    point.coords = coords;
+}}
+module GetFrame({", ".join(fields)})
+module CapturedFrame(double z, int tag, double headingZ, int marker)
+Axiom: MoveTo(1, 2, 3) GetFrame({", ".join(values)})
+production:
+GetFrame({pattern}):
+    const auto& position = p.as<FramePoint>();
+    const auto direction = {heading_component};
+    const auto trailing = {marker};
+    produce CapturedFrame(position.coords[2], position.tag, direction, trailing)
+""")
+    commands = system.axiom
+    query = commands[1]
+    system.applyTurtleQueries(commands)
+    assert len(query) == (5 if typed_count == 4 else 4)
+    with pytest.raises(TypeError, match="model-defined C\\+\\+ object"):
+        query.getParameter("position")
+    if typed_count == 4:
+        assert query.getParameter("marker") == 91
+    result = system.derive(commands, 0, 1, previouslyinterpreted=True)
+    assert result[-1].args == [3, 10, 1, 91 if typed_count == 4 else 0]
+
+
 def test_interpretation_rules_read_mixed_fields_on_demand():
     from openalea.plantgl.all import BoundingBox, Vector3
 

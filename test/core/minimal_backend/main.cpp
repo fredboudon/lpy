@@ -156,9 +156,11 @@ public:
             });
     }
 
-    void setFrame(const TOOLS(Vector3)&, const TOOLS(Vector3)&,
-                  const TOOLS(Vector3)&, const TOOLS(Vector3)&) override {
-        error("This backend does not store turtle frames");
+    void setFrame(const TOOLS(Vector3)& position, const TOOLS(Vector3)& heading,
+                  const TOOLS(Vector3)& up, const TOOLS(Vector3)& left) override {
+        core::render::writeTurtleFrame(size(), position, heading, up, left,
+            [&](std::size_t index, const TOOLS(Vector3)& value) { args().at(index) = value; },
+            [&](const TOOLS(Vector3)& value) { args().emplace_back(value); });
     }
 
     void warning(const std::string& message) const override { std::clog << message << '\n'; }
@@ -246,8 +248,10 @@ int main()
         throw std::runtime_error("Expected rendering to draw without changing the source commands");
 
     commands.append(system.makeModule("GetPos", {}));
+    commands.append(system.makeModule("GetFrame", {std::string("placeholder")}));
     const auto position = commands.borrowModule(2);
     const auto emptyQuery = commands.borrowModule(3);
+    const auto frameQuery = commands.borrowModule(4);
     if (position->turtleAdapter() != &turtleAdapter)
         throw std::runtime_error("Expected the argument layout to supply the turtle adapter");
     system.applyTurtleQueries(commands);
@@ -255,4 +259,7 @@ int main()
     if (position->readArguments<Module::ParameterList>() != expectedPosition ||
         emptyQuery->readArguments<Module::ParameterList>() != Module::ParameterList{TOOLS(Vector3)(0, 0, 3)})
         throw std::runtime_error("Expected GetPos to write the turtle position in the command tree");
+    if (frameQuery->size() != 4 ||
+        frameQuery->readArguments<Module::ParameterList>().at(0) != Value(TOOLS(Vector3)(0, 0, 3)))
+        throw std::runtime_error("Expected GetFrame to fill four frame vectors");
 }

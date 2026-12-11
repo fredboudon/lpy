@@ -84,6 +84,17 @@ void writeTurtleVector(std::size_t count, const TOOLS(Vector3)& vector,
     }
 }
 
+// Fill the frame in position, heading, up, left order and keep trailing fields.
+template<class Replace, class Append>
+void writeTurtleFrame(std::size_t count, const TOOLS(Vector3)& position, const TOOLS(Vector3)& heading,
+                      const TOOLS(Vector3)& up, const TOOLS(Vector3)& left, Replace replace, Append append) {
+    const TOOLS(Vector3)* frame[] = {&position, &heading, &up, &left};
+    for (std::size_t index = 0; index < 4; ++index) {
+        if (index < count) replace(index, *frame[index]);
+        else append(*frame[index]);
+    }
+}
+
 template<class String, class Interpret, class Advance>
 void visitCommands(String& source, Interpret interpret, Advance advance) {
     for (auto& module : source) {

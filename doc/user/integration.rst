@@ -311,6 +311,14 @@ to the third, and an existing writable vector is updated as one field.
 Python mutable sequences supplied as the sole argument are updated in place.
 The same layout applies to ``GetHead``, ``GetUp``, ``GetLeft`` and ``GetRight``.
 
+``GetFrame()`` fills four vectors in position, heading, up and left order.
+The query replaces existing dynamic arguments, appends the missing vectors
+and leaves any arguments after the fourth intact. In a C++ model, existing
+typed vector fields keep their type and are updated through their coordinate
+setter. If a typed declaration provides fewer than four fields, the new
+vectors are appended alongside those fields and the declared names continue
+to refer to the original fields.
+
 In both backends, ``derive()`` interprets the working tree before a production
 step whose selected rules match a turtle query such as ``GetPos``. The
 interpretation rules and hooks run before the production captures read the
@@ -443,7 +451,8 @@ type explicitly when mixing captures with numeric literals, for example
 To use a model-defined position with turtle commands such as ``MoveTo``,
 define a coordinate conversion in the same C++ namespace as the type.
 The getter returns a two- or three-element ``std::array<double, N>``.
-Provide a setter when a turtle query such as ``GetPos`` should write the field.
+Provide a setter when a turtle query such as ``GetPos`` or ``GetFrame`` should
+write the field.
 
 .. code-block:: cpp
 

@@ -315,19 +315,13 @@ ParamModule::_setValues(real_t x,real_t y,real_t z)
         [&](std::size_t index, real_t value) { args[index] = object(value); });
 }
 
-void ParamModule::_setFrameValues(const TOOLS(Vector3)& p, const TOOLS(Vector3)& h, 
-								  const TOOLS(Vector3)& u, const TOOLS(Vector3)& l)
+void ParamModule::_setFrameValues(const TOOLS(Vector3)& position, const TOOLS(Vector3)& heading,
+                                  const TOOLS(Vector3)& up, const TOOLS(Vector3)& left)
 {
-  ParameterList& args = __args();
-  size_t nbArg = args.size();
-  if(nbArg >= 1 )args[0] = object(p);
-  else args.push_back(object(p));
-  if(nbArg >= 2 )args[1] = object(h);
-  else args.push_back(object(h));
-  if(nbArg >= 3 )args[2] = object(u);
-  else args.push_back(object(u));
-  if(nbArg >= 4 )args[3] = object(l);
-  else args.push_back(object(l));
+    auto& args = __args();
+    core::render::writeTurtleFrame(args.size(), position, heading, up, left,
+        [&](std::size_t index, const TOOLS(Vector3)& value) { args[index] = object(value); },
+        [&](const TOOLS(Vector3)& value) { args.push_back(object(value)); });
 }
 
 /*---------------------------------------------------------------------------*/
