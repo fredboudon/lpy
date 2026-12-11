@@ -19,8 +19,9 @@ public:
     LPY_CPP_API Lsystem();
     explicit Lsystem(const std::string& filename) : Lsystem() { read(filename); }
 
+    using Base::addRule;
     void addRule(const LsysRule& rule, eRuleType type = eProduction, std::size_t group = 0) {
-        registerRule(rule, type, group).setGroupId(group);
+        registerRule(rule, type, group);
     }
     void addProductionRule(const LsysRule& rule, std::size_t group = 0) { addRule(rule, eProduction, group); }
     void addDecompositionRule(const LsysRule& rule, std::size_t group = 0) { addRule(rule, eDecomposition, group); }

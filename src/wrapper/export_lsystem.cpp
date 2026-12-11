@@ -32,7 +32,7 @@
 #include "module_factory.h"
 #include "tree_arguments.h"
 #include "python/lsystem.h"
-#include "cpp/lsysrule.h"
+#include "cpp/lsystem.h"
 #include <plantgl/python/export_list.h>
 using namespace boost::python;
 #define bp boost::python
@@ -139,7 +139,7 @@ void export_Lsystem(){
 	.add_property("axiom",&lsys_axiom,+[](Lsystem& system, const core::AxialTree& tree) {
         withTreeArguments<ParamModule>(tree, [&](const auto& input) { system.setAxiom(input); });
     })
-	.def(lpy::python::wrapper::SystemBindings<Lsystem>())
+	.def(lpy::python::wrapper::SystemBindings<Lsystem, cpp::Lsystem>())
 	.def("__str__", &Lsystem::str)
 	//.def("__repr__", &Lsystem::str)
 	.def("context", (LsysContext*(Lsystem::*)())&Lsystem::context,return_internal_reference<>(),"Return execution context of the L-system. See also execContext.")
@@ -191,8 +191,20 @@ void export_Lsystem(){
 						 (bp::arg("code"),bp::arg("ruletype")=Lsystem::eProduction,bp::arg("group")=0))
 	.def("addRule",      (void(Lsystem::*)(const LsysRule&, int, size_t))&Lsystem::addRule,"Add a rule", 
 						 (bp::arg("rule"),bp::arg("ruletype")=Lsystem::eProduction,bp::arg("group")=0))
+    .def("addRule", +[](Lsystem& system, const cpp::LsysRule& rule, Lsystem::eRuleType type, size_t group) {
+        system.addRule(rule, type, group);
+    }, (bp::arg("rule"), bp::arg("ruletype") = Lsystem::eProduction, bp::arg("group") = 0))
     .def("addProductionRule", +[](Lsystem& system, const cpp::LsysRule& rule, size_t group) {
-        system.addPolymorphicProductionRule(rule, group);
+        system.addRule(rule, Lsystem::eProduction, group);
+    }, (bp::arg("rule"), bp::arg("group") = 0))
+    .def("addProductionRule", +[](Lsystem& system, const LsysRule& rule, size_t group) {
+        system.addRule(rule, Lsystem::eProduction, group);
+    }, (bp::arg("rule"), bp::arg("group") = 0))
+    .def("addDecompositionRule", +[](Lsystem& system, const LsysRule& rule, size_t group) {
+        system.addRule(rule, Lsystem::eDecomposition, group);
+    }, (bp::arg("rule"), bp::arg("group") = 0))
+    .def("addInterpretationRule", +[](Lsystem& system, const LsysRule& rule, size_t group) {
+        system.addRule(rule, Lsystem::eInterpretation, group);
     }, (bp::arg("rule"), bp::arg("group") = 0))
 	.def("addProductionRule",  (void(Lsystem::*)(const std::string&, size_t, const core::ConsiderFilterPtr))&Lsystem::addProductionRule, "Add Production rule",
 						 (bp::arg("code"),bp::arg("group")=0,bp::arg("filter")=core::ConsiderFilterPtr()))

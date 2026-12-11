@@ -4,6 +4,7 @@
 #include "export_cpp.h"
 #include "matching_conversions.h"
 #include "cpp/lsystem.h"
+#include "python/lsystem.h"
 
 namespace lpy::cpp::wrapper {
 
@@ -70,9 +71,13 @@ void export_cpp_lsystem()
              bp::arg("filename"))
         .def("setCode", &Lsystem::setCode, bp::arg("code"), "Load and compile an L-system from source code.")
         .add_property("axiom", axiom, set_axiom)
-        .def(lpy::python::wrapper::SystemBindings<Lsystem>())
+        .def(lpy::python::wrapper::SystemBindings<Lsystem, lpy::python::Lsystem>())
         .def("context", static_cast<LsysContext& (Lsystem::*)()>(&Lsystem::context), bp::return_internal_reference<>())
-        .def("addRule", &Lsystem::addRule, (bp::arg("rule"), bp::arg("type") = Lsystem::eProduction, bp::arg("group") = 0))
+        .def("addRule", static_cast<void (Lsystem::*)(const LsysRule&, Lsystem::eRuleType, std::size_t)>(&Lsystem::addRule),
+             (bp::arg("rule"), bp::arg("type") = Lsystem::eProduction, bp::arg("group") = 0))
+        .def("addRule", +[](Lsystem& system, const lpy::python::LsysRule& rule, Lsystem::eRuleType type, std::size_t group) {
+            system.addRule(rule, type, group);
+        }, (bp::arg("rule"), bp::arg("type") = Lsystem::eProduction, bp::arg("group") = 0))
         .def("addProductionRule", &Lsystem::addProductionRule, (bp::arg("rule"), bp::arg("group") = 0))
         .def("addDecompositionRule", &Lsystem::addDecompositionRule, (bp::arg("rule"), bp::arg("group") = 0))
         .def("addInterpretationRule", &Lsystem::addInterpretationRule, (bp::arg("rule"), bp::arg("group") = 0))

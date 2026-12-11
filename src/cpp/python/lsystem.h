@@ -78,7 +78,11 @@ public:
 			const boost::python::dict& parameters = boost::python::dict());
 
   /** set rules */
+  using Base::addRule;
   void addRule( const LsysRule& rule, int type, size_t group );
+  void addRule(const LsysRule& rule, eRuleType type, std::size_t group) {
+      addRule(rule, static_cast<int>(type), group);
+  }
 
   inline void addRule( const std::string& rule, int type, size_t group)
   { addRule(rule, type, group,  core::ConsiderFilterPtr()); }

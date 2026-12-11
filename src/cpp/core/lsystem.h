@@ -224,6 +224,7 @@ protected:
     LsysRule& storeRule(std::unique_ptr<LsysRule> rule, eRuleType type, std::size_t group) {
         if (!rule) throw std::invalid_argument("Cannot register a null rule");
         validateRuleBackend(*rule, type);
+        rule->setGroupId(group);
         auto* stored = rule.get();
         ensureGroup(group).add(type, std::move(rule));
         ++ruleRevision_;

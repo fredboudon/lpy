@@ -2776,6 +2776,98 @@ D(x) --> F(x)
     assert [m.name for m in target.derive(1)] == ["K", "D"]
 
 
+def test_python_can_import_native_production_groups_and_keep_local_priority():
+    host = lpy.Lsystem()
+    host.setCode("""\
+module ImportedInput(x), LocalImportResult(x), NativeImportResult(x)
+Axiom: ImportedInput(2)
+production:
+ImportedInput(x) --> LocalImportResult(x)
+""")
+    source = LsystemCpp()
+    source.setCode("""\
+module ImportedInput(int x), NativeImportResult(int x)
+Axiom: ImportedInput(3)
+production:
+ImportedInput(x) --> NativeImportResult(x + 10)
+group 2:
+ImportedInput(x) --> NativeImportResult(x + 20)
+endgroup
+""")
+    host.addRulesFrom(source)
+    source.clear()
+    del source
+
+    assert host.nbProductionRules(0) == 2
+    assert host.nbProductionRules(2) == 1
+    assert isinstance(host.productionRule(0), lpy.LsysRule)
+    assert isinstance(host.productionRule(1), LsysRuleCpp)
+    assert isinstance(host.productionRule(0, 2), LsysRuleCpp)
+    assert [(module.name, module.args) for module in host.derive(1)] == [("LocalImportResult", [2])]
+
+    host.context().useGroup(2)
+    assert [(module.name, module.args) for module in host.derive(1)] == [("NativeImportResult", [22])]
+
+
+@pytest.mark.parametrize("section", ["decomposition", "interpretation"])
+def test_python_rejects_mixed_native_recursive_rule_import_atomically(section):
+    host = lpy.Lsystem()
+    host.setCode("Axiom: A\nproduction:\nA --> B\n")
+    source = LsystemCpp()
+    source.setCode(f"""\
+Axiom: A
+production:
+A --> C
+group 2:
+A --> D
+{section}:
+D --> E
+endgroup
+""")
+    with pytest.raises((ValueError, RuntimeError), match=section):
+        host.addRulesFrom(source)
+
+    assert host.nbGroups() == 1
+    assert host.nbTotalRules() == 1
+    assert str(host.derive(1)) == "B"
+
+
+def test_native_system_rejects_python_rule_import_without_changing_the_model():
+    host = LsystemCpp()
+    host.setCode("Axiom: A\nproduction:\nA --> B\n")
+    source = lpy.Lsystem()
+    source.setCode("""\
+Axiom: A
+production:
+A --> C
+group 2:
+A --> D
+endgroup
+""")
+    with pytest.raises((ValueError, RuntimeError), match="production"):
+        host.addRulesFrom(source)
+
+    assert host.nbGroups() == 1
+    assert host.nbTotalRules() == 1
+    assert str(host.derive(1)) == "B"
+
+
+def test_native_rule_can_be_copied_back_from_a_python_host():
+    original = LsystemCpp()
+    original.setCode("Axiom: A(1)\nproduction:\nA(x):\n    produce B(x + 2)\n")
+    carrier = lpy.Lsystem()
+    carrier.addProductionRule(original.productionRule())
+
+    destination = LsystemCpp()
+    destination.setCode("Axiom: A(4)\n")
+    destination.addRulesFrom(carrier)
+    carrier.clear()
+    original.clear()
+
+    assert isinstance(destination.productionRule(), LsysRuleCpp)
+    assert [(module.name, module.args) for module in destination.derive(1)] == [("B", [6])]
+
+
 def test_mixed_production_rules_share_matching_and_priority():
     host = lpy.Lsystem()
     host.setCode("""module MixedA(x), MixedB(x), MixedC(x)

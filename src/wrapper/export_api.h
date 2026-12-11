@@ -9,8 +9,8 @@
 
 namespace lpy::python::wrapper {
 
-template<class System>
-struct SystemBindings : boost::python::def_visitor<SystemBindings<System>> {
+template<class System, class AlternateSystem>
+struct SystemBindings : boost::python::def_visitor<SystemBindings<System, AlternateSystem>> {
     template<class Class>
     void visit(Class& cls) const {
         using Tree = typename System::String;
@@ -35,8 +35,12 @@ struct SystemBindings : boost::python::def_visitor<SystemBindings<System>> {
             .def("nbInterpretationRules", &System::nbInterpretationRules, boost::python::arg("group") = 0)
             .def("addRulesFrom", +[](System& system, const System& source) { system.addRulesFrom(source); },
                  arg("source"), "Copy rule groups into this L-system.")
+            .def("addRulesFrom", +[](System& system, const AlternateSystem& source) { system.addRulesFrom(source); },
+                 arg("source"), "Copy rule groups after checking backend compatibility.")
             .def("addSubLsystem", +[](System& system, const System& source) { system.addSubLsystem(source); },
                  arg("source"), "Copy rule groups into this L-system.")
+            .def("addSubLsystem", +[](System& system, const AlternateSystem& source) { system.addSubLsystem(source); },
+                 arg("source"), "Copy rule groups after checking backend compatibility.")
             .def("applyInterpretationRules", &System::applyInterpretationRules, boost::python::arg("source"),
                  "Apply interpretation rules to an AxialTree without executing turtle commands or interpretation hooks.")
             .def("applyTurtleQueries", &System::applyTurtleQueries, boost::python::arg("commands"),
