@@ -38,7 +38,6 @@
 #include "lstringmatcher.h"
 #include <plantgl/algo/modelling/pglturtle.h>
 #include <plantgl/tool/util_hashset.h>
-#include <QtCore/QReadWriteLock>
 #include <QtCore/QMap>
 #include <QtCore/QThreadStorage>
 
@@ -71,9 +70,6 @@ public:
 
   /** Destructor */
   virtual ~LsysContext();
-
-  /** clear context. Set python namespace to default. Keep __builtin__, lpy and __filename__ object */
-  void clear() override;
 
   /** string representation */
   std::string str() const ;
@@ -179,10 +175,6 @@ public:
   static LsysContext * defaultContext() ;
   static void cleanContexts();
 
-  /** control of frame display */
-  inline void frameDisplay(bool enabled) override { __frameDisplay = enabled; }
-  inline bool isFrameDisplayed() const override { return __frameDisplay; }
-
   using Base::nproduce;
 
   inline void nproduce(const boost::python::list& prod)
@@ -214,12 +206,7 @@ public:
   { nproduce(generate(args)); }
 
   /** animation time step property */
-  double get_animation_timestep() const override;
-  void set_animation_timestep(double value) override;
   bool is_animation_timestep_to_default();
-
-  inline bool isAnimationEnabled() const override { return __animation_enabled; }
-  inline void setAnimationEnabled(bool enabled) override { __animation_enabled = enabled; }
 
   /** Specify if the selection check is required */
   bool isSelectionAlwaysRequired() const;
@@ -322,7 +309,8 @@ protected:
   void suspend(core::LsysContext* next) override { pushedEvent(dynamic_cast<LsysContext*>(next)); }
   void resume(core::LsysContext* previous) override { restoreEvent(dynamic_cast<LsysContext*>(previous)); }
 
-  bool __frameDisplay = true;
+  void resetBackendState() override;
+  void clearBackendResources() override;
 
 #ifdef PRODUCTION_PER_THREAD
   mutable QThreadStorage<PendingProduction*> pendingProduction_;
@@ -338,13 +326,6 @@ protected:
 
   /// Warn if found sharp module
   bool __warn_with_sharp_module;
-
-  /// animation step property and its mutex
-  double __animation_step;
-  mutable QReadWriteLock __animation_step_mutex;
-
-  /// animation property
-  bool __animation_enabled;
 
   size_t __nbargs_of_starteach;
   size_t __nbargs_of_start;

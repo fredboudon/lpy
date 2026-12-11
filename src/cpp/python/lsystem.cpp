@@ -271,19 +271,13 @@ void Lsystem::reloadModel(const std::string& source, const std::string& filename
     std::vector<std::pair<core::LsysOption*, std::size_t>> selections;
     for (auto* option : context.options)
         selections.emplace_back(option, option->getCurrentValueId());
-    auto settings = std::tie(context.return_if_no_matching, context.optimizationLevel,
-        context.__frameDisplay, context.__selection_always_required, context.__selection_requested,
-        context.__selection_message, context.__warn_with_sharp_module, context.__animation_step,
-        context.__animation_enabled, context.__nbargs_of_starteach, context.__nbargs_of_start,
+    const auto executionState = context.executionState();
+    auto settings = std::tie(context.__selection_always_required, context.__selection_requested,
+        context.__selection_message, context.__warn_with_sharp_module,
+        context.__nbargs_of_starteach, context.__nbargs_of_start,
         context.__nbargs_of_endeach, context.__nbargs_of_end, context.__paramproductions,
         context.__multicore, context.turtle_in_interpretation, lastComputedScene_);
     auto previousSettings = std::apply([](const auto&... values) { return std::make_tuple(values...); }, settings);
-    const auto direction = context.getDirection();
-    const auto group = context.getGroup();
-    const auto iteration = context.getIterationNb();
-    const auto earlyReturn = context.isEarlyReturnEnabled();
-    const auto bracketMapping = context.brackectMappingOptimLevel();
-    const auto decomposeAxiom = context.axiomDecompositionEnabled();
 
     auto& turtle = context.turtle;
     auto& pyturtle = context.pyturtle();
@@ -315,12 +309,7 @@ void Lsystem::reloadModel(const std::string& source, const std::string& filename
             if (context.isCurrent()) option->activateSelection();
         }
         settings = std::move(previousSettings);
-        context.setDirection(direction);
-        context.useGroup(group);
-        context.setIterationNb(iteration);
-        context.enableEarlyReturn(earlyReturn);
-        context.setBracketMappingOptimLevel(bracketMapping);
-        context.setAxiomDecomposition(decomposeAxiom);
+        context.restoreExecutionState(executionState);
         context.set_nproduction(production);
 
         turtleAttributes.clear();

@@ -46,7 +46,7 @@ LsysContext::LsysContext(const LsysContext& other)
     : return_if_no_matching(other.return_if_no_matching), optimizationLevel(other.optimizationLevel),
       direction_(other.direction_), group_(other.group_), axiomDecomposition_(other.axiomDecomposition_),
       frameDisplayed_(other.frameDisplayed_), animationEnabled_(other.animationEnabled_),
-      animationTimestep_(other.animationTimestep_)
+      animationTimestep_(other.get_animation_timestep())
 {
     (void)stack();
 }
@@ -61,12 +61,43 @@ LsysContext& LsysContext::operator=(const LsysContext& other)
     axiomDecomposition_ = other.axiomDecomposition_;
     frameDisplayed_ = other.frameDisplayed_;
     animationEnabled_ = other.animationEnabled_;
-    animationTimestep_ = other.animationTimestep_;
+    set_animation_timestep(other.get_animation_timestep());
     enableEarlyReturn(false);
     return *this;
 }
 
 LsysContext::~LsysContext() { detachContext(); }
+
+void LsysContext::clear()
+{
+    resetDerivationState();
+    resetBackendState();
+    clearDeclarations();
+    if (auto* production = productionContext()) production->reset_nproduction();
+    clearBackendResources();
+}
+
+LsysContext::ExecutionState LsysContext::executionState() const
+{
+    return {getDirection(), getGroup(), getIterationNb(), brackectMappingOptimLevel(),
+            optimizationLevel, axiomDecompositionEnabled(), isEarlyReturnEnabled(),
+            return_if_no_matching, isFrameDisplayed(), isAnimationEnabled(), get_animation_timestep()};
+}
+
+void LsysContext::restoreExecutionState(const ExecutionState& saved)
+{
+    setDirection(saved.direction);
+    useGroup(saved.group);
+    setIterationNb(saved.iteration);
+    setBracketMappingOptimLevel(saved.bracketMapping);
+    setOptimizationLevel(saved.optimizationLevel);
+    setAxiomDecomposition(saved.axiomDecomposition);
+    enableEarlyReturn(saved.earlyReturn);
+    return_if_no_matching = saved.returnIfNoMatching;
+    frameDisplay(saved.frameDisplayed);
+    setAnimationEnabled(saved.animationEnabled);
+    set_animation_timestep(saved.animationTimestep);
+}
 
 void LsysContext::resetDerivationState()
 {

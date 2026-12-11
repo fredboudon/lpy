@@ -165,7 +165,6 @@ LsysContext::pyturtle() {
 LsysContext::LsysContext(const LsysContext& other)
     : Base(other), turtle_in_interpretation(false), __selection_always_required(other.__selection_always_required),
       __selection_requested(false), __warn_with_sharp_module(other.__warn_with_sharp_module),
-      __animation_step(other.__animation_step), __animation_enabled(other.__animation_enabled),
       __nbargs_of_starteach(0), __nbargs_of_start(0), __nbargs_of_endeach(0), __nbargs_of_end(0),
       __multicore(false)
 {
@@ -175,11 +174,12 @@ LsysContext::LsysContext(const LsysContext& other)
 
 LsysContext::LsysContext(const boost::python::dict& locals)
     : turtle_in_interpretation(false), __locals(locals), __selection_always_required(false),
-      __selection_requested(false), __warn_with_sharp_module(true), __animation_step(DefaultAnimationTimeStep),
-      __animation_enabled(false), __nbargs_of_starteach(0), __nbargs_of_start(0), __nbargs_of_endeach(0),
+      __selection_requested(false), __warn_with_sharp_module(true),
+      __nbargs_of_starteach(0), __nbargs_of_start(0), __nbargs_of_endeach(0),
       __nbargs_of_end(0), __multicore(false)
 {
     IncTracker(LsysContext)
+    set_animation_timestep(DefaultAnimationTimeStep);
     init_options();
 }
 
@@ -190,8 +190,6 @@ LsysContext& LsysContext::operator=(const LsysContext& other)
     __selection_requested = false;
     __warn_with_sharp_module = other.__warn_with_sharp_module;
     turtle_in_interpretation = other.turtle_in_interpretation;
-    __animation_step = other.__animation_step;
-    __animation_enabled = other.__animation_enabled;
     __nbargs_of_endeach = other.__nbargs_of_endeach;
     __nbargs_of_end = other.__nbargs_of_end;
     __nbargs_of_starteach = other.__nbargs_of_starteach;
@@ -325,19 +323,20 @@ void LsysContext::setReturnIfNoMatching(bool enabled)
     if (option && option->getCurrentValueId() != selection) option->setSelection(selection);
 }
 
-void
-LsysContext::clear(){
-  resetDerivationState();
+void LsysContext::resetBackendState()
+{
   __selection_always_required = false;
   __selection_requested = false;
-  __animation_enabled = false;
+  setAnimationEnabled(false);
   __nbargs_of_endeach = 0;
   __nbargs_of_end = 0;
   __nbargs_of_starteach = 0;
   __nbargs_of_start = 0;
-  clearDeclarations();
+}
+
+void LsysContext::clearBackendResources()
+{
   __paramproductions.clear();
-  reset_nproduction();
   clearNamespace();
   pyturtle().attr("clear_parameters")();
 }
@@ -790,25 +789,10 @@ LsysContext::PendingProduction* LsysContext::productionBuffer(bool create) const
 
 /*---------------------------------------------------------------------------*/
 
-double
-LsysContext::get_animation_timestep() const
-{
-    QReadLocker ml(&__animation_step_mutex);
-    return __animation_step;
-}
-
-void
-LsysContext::set_animation_timestep(double value)
-{
-    QWriteLocker ml(&__animation_step_mutex);
-    __animation_step = value;
-}
-
 bool
 LsysContext::is_animation_timestep_to_default()
 {
-    QReadLocker ml(&__animation_step_mutex);
-    return fabs(__animation_step - DefaultAnimationTimeStep) < GEOM_EPSILON;
+    return fabs(get_animation_timestep() - DefaultAnimationTimeStep) < GEOM_EPSILON;
 }
 
 /*---------------------------------------------------------------------------*/

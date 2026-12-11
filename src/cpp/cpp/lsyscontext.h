@@ -41,13 +41,10 @@ public:
         if (const auto& callback = hooks_[static_cast<std::size_t>(hook)]) callback(*this, source, nullptr, {});
     }
 
-    void clear() override {
-        hooks_ = {};
-        core::LsysContext::clear();
-        reset_nproduction();
-    }
-
 private:
+    void resetBackendState() override { hooks_ = {}; }
+
+
     friend class Lsystem;
     using Hook = std::function<core::render::HookSceneResult(LsysContext&, const core::AxialTree&,
                                                             core::AxialTree*, const SceneProvider&)>;

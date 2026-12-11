@@ -206,6 +206,8 @@ def test_python_failed_initialisation_restores_the_live_context():
     system.setCode("Axiom: A(1)\n")
     context = system.context()
     context.turtle.add_parameter("reloaded_value", 7)
+    context.frameDisplay(False)
+    context.animation_timestep = 0.125
     system.makeCurrent()
     try:
         with pytest.raises(RuntimeError, match="initialisation failed"):
@@ -214,14 +216,36 @@ def test_python_failed_initialisation_restores_the_live_context():
 def __initialiseContext__(context):
     context.turtle.add_parameter("reloaded_value", 99)
     context.declare("FailedReloadModule")
+    context.frameDisplay(True)
+    context.animation_timestep = 0.75
     raise RuntimeError("initialisation failed")
 """)
         assert system.isCurrent()
         assert not lpy.isDeclared("FailedReloadModule")
         assert context.turtle.reloaded_value == 7
+        assert not context.isFrameDisplayed()
+        assert context.animation_timestep == 0.125
         assert system.derive()[0].args == [1]
     finally:
         system.done()
+
+
+@pytest.mark.parametrize("context_type", [LsysContext, LsysContextCpp])
+def test_context_clear_resets_derivation_and_production(context_type):
+    context = context_type()
+    with context:
+        context.declareModule("ClearContextModule")
+        context.set_nproduction(AxialTree("ClearContextModule"))
+        context.backward()
+        context.useGroup(2)
+        context.stop()
+        context.clear()
+        assert context.isCurrent()
+        assert context.isForward()
+        assert context.getGroup() == 0
+        assert not context.isEarlyReturnEnabled()
+        assert not context.get_nproduction()
+        assert not context.isDeclared("ClearContextModule")
 
 
 def test_typed_param_module_round_trips_through_a_native_axial_tree_and_rule():
