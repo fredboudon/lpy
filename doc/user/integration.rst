@@ -241,6 +241,10 @@ registered plotter. ``animate(dt)`` paces the display and returns the last
 tree. ``record(prefix)`` writes a numbered image for the initial tree and
 each step. When a step skips refresh, the saved image shows the previous
 view. A stop request during a step takes effect after processing its image.
+When a frame is rendered from the working tree, turtle queries such as
+``GetPos`` update that tree for the next iteration. A hidden frame or a
+frame drawn from a cached scene skips this interpretation and keeps the
+query values present in the tree after the step.
 
 Running a C++ model from Python
 -------------------------------

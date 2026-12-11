@@ -6,7 +6,6 @@
 #include "../core/keywordarguments.h"
 #include "../core/lsystembuilder.h"
 #include "../core/parsing/lexical.h"
-#include "../core/render/animation.h"
 #include "../core/render/plot.h"
 #include <plantgl/scenegraph/scene/shape.h>
 
@@ -660,8 +659,8 @@ core::AxialTree Lsystem::derive(const core::AxialTree& source, std::size_t start
 }
 
 core::AxialTree Lsystem::deriveWithNativeHooks(const core::AxialTree& source, std::size_t start,
-                                              std::size_t iterations, DerivationRun run) {
-    return runDerivation(context_, source, start, iterations, false, run,
+                                              std::size_t iterations, DerivationRun run, bool previouslyInterpreted) {
+    return runDerivation(context_, source, start, iterations, previouslyInterpreted, run,
         [this] { context_.frameDisplay(true); },
         [&](DerivationHook hook, core::AxialTree& tree, bool) -> core::render::HookSceneResult {
             if (!context_.hasHook(hook)) return {};
@@ -680,22 +679,8 @@ core::AxialTree Lsystem::deriveWithNativeHooks(const core::AxialTree& source, st
         [this] { return IterationControl{getDirection(), getGroup()}; });
 }
 
-core::AxialTree Lsystem::animate(const core::AxialTree& source, double dt, std::size_t start,
-                                std::size_t iterations) {
-    return core::render::animateFrames(context_, source, dt, start, iterations,
-        [this](const core::AxialTree& tree, std::size_t step) {
-            return deriveWithNativeHooks(tree, step, 1, DerivationRun::Continuation);
-        },
-        [this](const core::AxialTree& tree, bool reuseScene) { plot(tree, reuseScene); });
-}
-
-void Lsystem::record(const std::string& prefix, const core::AxialTree& source, std::size_t start,
-                     std::size_t iterations, const std::string& suffix) {
-    core::render::recordFrames(context_, prefix, source, start, iterations, suffix,
-        [this](const core::AxialTree& tree, std::size_t step) {
-            return deriveWithNativeHooks(tree, step, 1, DerivationRun::Continuation);
-        },
-        [this](const core::AxialTree& tree, bool reuseScene) { plot(tree, reuseScene); });
+core::AxialTree Lsystem::deriveFrame(const core::AxialTree& tree, std::size_t step, bool previouslyInterpreted) {
+    return deriveWithNativeHooks(tree, step, 1, DerivationRun::Continuation, previouslyInterpreted);
 }
 
 void Lsystem::read(const std::string& filename)

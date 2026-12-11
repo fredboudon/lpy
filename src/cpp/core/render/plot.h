@@ -2,6 +2,7 @@
 #pragma once
 
 #include "axialtree.h"
+#include "scene_cache.h"
 #include "../lsyscontext.h"
 #include <plantgl/scenegraph/scene/scene.h>
 
@@ -27,6 +28,14 @@ template<class SceneProvider, class PostDraw = void (*)(DerivationHook)>
 void plotScene(SceneProvider scene, PostDraw postDraw = +[](DerivationHook) {}) {
     plot(scene());
     postDraw(DerivationHook::PostDraw);
+}
+
+template<class Interpret, class PostDraw>
+void plotWorkingTree(AxialTree& tree, const SceneCache& cache, bool reuseScene,
+                     Interpret interpret, PostDraw postDraw) {
+    plotScene([&] {
+        return cache.reuseOrCompute(reuseScene, [&] { return interpret(tree); });
+    }, postDraw);
 }
 
 typedef std::vector<uint_t> (*GetSelectFunction)();

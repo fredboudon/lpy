@@ -32,7 +32,6 @@
 #include "../core/lsystembuilder.h"
 #include "../core/parsing/syntax_tree.h"
 #include "plot/interpretation.h"
-#include "../core/render/animation.h"
 #include "../core/render/plot.h"
 #include "plot/plot.h"
 #include "../core/tracker.h"
@@ -639,7 +638,7 @@ core::AxialTree Lsystem::deriveWithPythonHooks(const core::AxialTree& wstring, s
         return IterationControl{direction, group};
     };
     const auto after = [&](core::AxialTree& source, size_t index) {
-        if (index + 1 < nb_iter && __context.isSelectionRequested()) __plot(source, true);
+        if (index + 1 < nb_iter && __context.isSelectionRequested()) plotWorkingTree(source, true);
         return true;
     };
     const auto dispatch = [&](core::DerivationHook hook, core::AxialTree& source, bool) -> core::render::HookSceneResult {
@@ -750,7 +749,7 @@ void
 Lsystem::plot(const core::AxialTree& workstring, bool checkLastComputedScene) {
     ACQUIRE_RESSOURCE
     auto working = workstring;
-    __plot(working, checkLastComputedScene);
+    plotWorkingTree(working, checkLastComputedScene);
     RELEASE_RESSOURCE
 }
 
@@ -850,28 +849,16 @@ core::AxialTree Lsystem::__interpretWithTurtle(core::AxialTree& source, PGL::Tur
 }
 
 void
-Lsystem::__plot( core::AxialTree& workstring, bool checkLastComputedScene){
-    core::render::plotScene([&] {
-        return lastComputedScene_.reuseOrCompute(checkLastComputedScene, [&] { return __sceneInterpretation(workstring); });
-    }, [&](core::DerivationHook) { __context.postDraw(); });
+Lsystem::plotWorkingTree(core::AxialTree& workstring, bool checkLastComputedScene)
+{
+    core::render::plotWorkingTree(workstring, lastComputedScene_, checkLastComputedScene,
+        [this](core::AxialTree& tree) { return __sceneInterpretation(tree); },
+        [this](core::DerivationHook) { __context.postDraw(); });
 }
 
-core::AxialTree Lsystem::animate(const core::AxialTree& source, double dt, std::size_t start,
-                                std::size_t iterations)
+core::AxialTree Lsystem::deriveFrame(const core::AxialTree& tree, std::size_t step, bool previouslyInterpreted)
 {
-    ACQUIRE_RESSOURCE
-    return core::render::animateFrames(__context, source, dt, start, iterations,
-        [this](const core::AxialTree& tree, std::size_t step) { return __derive(step, 1, tree, true); },
-        [this](core::AxialTree& tree, bool reuseScene) { __plot(tree, reuseScene); });
-}
-
-void Lsystem::record(const std::string& prefix, const core::AxialTree& source, std::size_t start,
-                     std::size_t iterations, const std::string& suffix)
-{
-    ACQUIRE_RESSOURCE
-    core::render::recordFrames(__context, prefix, source, start, iterations, suffix,
-        [this](const core::AxialTree& tree, std::size_t step) { return __derive(step, 1, tree, true); },
-        [this](core::AxialTree& tree, bool reuseScene) { __plot(tree, reuseScene); });
+    return __derive(step, 1, tree, previouslyInterpreted);
 }
 
 void Lsystem::enableEarlyReturn(bool val)

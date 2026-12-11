@@ -33,6 +33,7 @@
 
 #include "lsysrule.h"
 #include "../core/ruleexecution.h"
+#include "../core/render/animation.h"
 #include "lsyscontext.h"
 #include <QtCore/QMutex>
 
@@ -44,7 +45,8 @@ namespace lpy::python {
 
 /*---------------------------------------------------------------------------*/
 
-class LPY_PYTHON_API Lsystem : public core::RuleExecution<LsysRule> {
+class LPY_PYTHON_API Lsystem : public core::RuleExecution<LsysRule>, public core::render::FrameExecution<Lsystem> {
+  friend class core::render::FrameExecution<Lsystem>;
   using Base = core::RuleExecution<LsysRule>;
 public:
   /** Constructor and Destructor */
@@ -148,26 +150,6 @@ public:
   core::AxialTree decompose(const core::AxialTree& source);
   core::AxialTree decompose(const core::AxialTree& source) const;
 
-  /** Animation */
-  inline core::AxialTree animate()
-  { return animate(__context.get_animation_timestep(),0,derivationLength_); }
-  inline core::AxialTree animate(double dt)
-  { return animate(dt,0,derivationLength_); }
-  inline core::AxialTree animate(double dt, size_t order)
-  { return animate(dt,0,order); }
-  inline core::AxialTree animate(double dt, size_t beg, size_t nb_iter)
-  { return animate(axiom_,dt,beg,nb_iter); }
-  core::AxialTree animate(const core::AxialTree& workstring, double, size_t beg, size_t nb_iter);
-
-  /** Record */
-  inline void record(const std::string& prefix, const std::string& suffix = "png")
-  { record(prefix,axiom_,0,derivationLength_, suffix); }
-  inline void record(const std::string& prefix, size_t nb_iter, const std::string& suffix = "png")
-  { record(prefix,axiom_,0,nb_iter,suffix); }
-  inline void record(const std::string& prefix, size_t beg, size_t nb_iter, const std::string& suffix = "png")
-  { return record(prefix,axiom_,beg,nb_iter,suffix); }
-  void record(const std::string& prefix, const core::AxialTree& workstring, size_t beg, size_t nb_iter, const std::string& suffix = "png");
-
   /** context */
   inline LsysContext * context() { return &__context; }
   inline const LsysContext * context() const { return &__context; }
@@ -245,7 +227,7 @@ protected:
 
  core::AxialTree __homomorphism(core::AxialTree& workstring);
  PGL(ScenePtr) __sceneInterpretation(core::AxialTree& source);
- void __plot(core::AxialTree& workstring, bool checkLastComputedScene =  false);
+
  void __turtle_interpretation(core::AxialTree& workstring, PGL::Turtle& t, boost::python::object pyturtle = boost::python::object());
  core::AxialTree __derive( size_t starting_iter ,
                       size_t nb_iter ,
@@ -278,6 +260,9 @@ protected:
                                      const LsysRule& rule, const ArgList& captures, eDirection direction) override;
 
 private:
+    LsysContext& frameContext() { return __context; }
+    core::AxialTree deriveFrame(const core::AxialTree& tree, std::size_t step, bool previouslyInterpreted);
+    void plotWorkingTree(core::AxialTree& tree, bool reuseScene);
     core::AxialTree deriveWithPythonHooks(const core::AxialTree& source, std::size_t start, std::size_t count,
                                         bool previouslyInterpreted, DerivationRun run);
     void writeRuleGroups(std::ostream& out, bool code) const;
@@ -297,6 +282,7 @@ private:
       ~LsysAcquirer() ;
   };
   friend class LsysAcquirer;
+  LsysAcquirer acquireFrameLock() const { return LsysAcquirer(this); }
 
   struct LsysRessource {
       LsysRessource();

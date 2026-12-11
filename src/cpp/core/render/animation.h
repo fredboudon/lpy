@@ -70,4 +70,60 @@ void recordFrames(Context& context, const std::string& prefix, const AxialTree& 
         });
 }
 
+// Shared public frame operations. The backend supplies its context, derivation and drawing.
+template<class Backend>
+class FrameExecution {
+public:
+    AxialTree animate() { return animate(backend().frameContext().get_animation_timestep()); }
+    AxialTree animate(double dt) { return animate(dt, backend().derivationLength()); }
+    AxialTree animate(double dt, std::size_t count) { return animate(dt, 0, count); }
+    AxialTree animate(double dt, std::size_t start, std::size_t count) {
+        return animate(backend().getAxiom(), dt, start, count);
+    }
+    AxialTree animate(const AxialTree& source, double dt, std::size_t start, std::size_t count) {
+        return withFrames([&](auto& context, auto derive, auto draw) {
+            return animateFrames(context, source, dt, start, count, derive, draw);
+        });
+    }
+
+    void record(const std::string& prefix, const std::string& suffix = "png") {
+        record(prefix, backend().derivationLength(), suffix);
+    }
+    void record(const std::string& prefix, std::size_t count, const std::string& suffix = "png") {
+        record(prefix, 0, count, suffix);
+    }
+    void record(const std::string& prefix, std::size_t start, std::size_t count, const std::string& suffix = "png") {
+        record(prefix, backend().getAxiom(), start, count, suffix);
+    }
+    void record(const std::string& prefix, const AxialTree& source, std::size_t start,
+                std::size_t count, const std::string& suffix = "png") {
+        withFrames([&](auto& context, auto derive, auto draw) {
+            recordFrames(context, prefix, source, start, count, suffix, derive, draw);
+        });
+    }
+
+protected:
+    struct FrameLock {};
+    FrameLock acquireFrameLock() const { return {}; }
+
+private:
+    Backend& backend() { return static_cast<Backend&>(*this); }
+
+    template<class Operation>
+    decltype(auto) withFrames(Operation operation) {
+        auto& system = backend();
+        [[maybe_unused]] auto lock = system.acquireFrameLock();
+        return operation(system.frameContext(),
+            [&](const AxialTree& tree, std::size_t step) {
+                // Skipping interpretation for a hidden or cached frame retains
+                // the query values already present in the tree.
+                constexpr bool previouslyInterpreted = true;
+                return system.deriveFrame(tree, step, previouslyInterpreted);
+            },
+            [&](AxialTree& tree, bool reuseScene) {
+                system.plotWorkingTree(tree, reuseScene);
+            });
+    }
+};
+
 } // namespace lpy::core::render

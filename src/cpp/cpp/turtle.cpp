@@ -205,8 +205,13 @@ core::AxialTree Lsystem::interpret(core::AxialTree& source) const
 
 PGL::ScenePtr Lsystem::sceneInterpretation(const core::AxialTree& source) const
 {
-    core::ContextMaintainer<LsysContext> scope(&context_);
     auto working = source;
+    return sceneForWorkingTree(working);
+}
+
+PGL::ScenePtr Lsystem::sceneForWorkingTree(core::AxialTree& working) const
+{
+    core::ContextMaintainer<LsysContext> scope(&context_);
     PGL::PglTurtle turtle;
     const auto rules = selectInterpretationRules(getGroup());
     return core::render::makeScene(turtle, [&](PGL::PglTurtle& target) {
@@ -214,6 +219,13 @@ PGL::ScenePtr Lsystem::sceneInterpretation(const core::AxialTree& source) const
         if (working.empty()) interpreter.run(working);
         else interpretTree(working, rules.empty() ? nullptr : &rules, interpreter, interpretationMaxDepth(), false);
     });
+}
+
+void Lsystem::plotWorkingTree(core::AxialTree& source, bool reuseScene) const
+{
+    core::render::plotWorkingTree(source, lastComputedScene_, reuseScene,
+        [this](core::AxialTree& tree) { return sceneForWorkingTree(tree); },
+        [&](DerivationHook hook) { context_.runHook(hook, std::as_const(source)); });
 }
 
 void Lsystem::plot(const core::AxialTree& source, bool checkLastComputedScene) const {

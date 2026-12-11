@@ -3,13 +3,15 @@
 
 #include "lsysrule.h"
 #include "../core/ruleexecution.h"
+#include "../core/render/animation.h"
 
 namespace lpy {
 namespace core::syntax { struct SourceDocument; }
 
 namespace cpp {
 
-class Lsystem : public core::RuleExecution<LsysRule> {
+class Lsystem : public core::RuleExecution<LsysRule>, public core::render::FrameExecution<Lsystem> {
+    friend class core::render::FrameExecution<Lsystem>;
     using Base = core::RuleExecution<LsysRule>;
 
 public:
@@ -53,27 +55,6 @@ public:
     LPY_CPP_API core::AxialTree derive(const core::AxialTree& source, std::size_t startingIteration,
                                      std::size_t iterations);
 
-    core::AxialTree animate() { return animate(context_.get_animation_timestep()); }
-    core::AxialTree animate(double dt) { return animate(dt, derivationLength()); }
-    core::AxialTree animate(double dt, std::size_t iterations) { return animate(dt, 0, iterations); }
-    core::AxialTree animate(double dt, std::size_t start, std::size_t iterations) {
-        return animate(getAxiom(), dt, start, iterations);
-    }
-    LPY_CPP_API core::AxialTree animate(const core::AxialTree& source, double dt, std::size_t start,
-                                       std::size_t iterations);
-
-    void record(const std::string& prefix, const std::string& suffix = "png") {
-        record(prefix, derivationLength(), suffix);
-    }
-    void record(const std::string& prefix, std::size_t iterations, const std::string& suffix = "png") {
-        record(prefix, 0, iterations, suffix);
-    }
-    void record(const std::string& prefix, std::size_t start, std::size_t iterations, const std::string& suffix = "png") {
-        record(prefix, getAxiom(), start, iterations, suffix);
-    }
-    LPY_CPP_API void record(const std::string& prefix, const core::AxialTree& source, std::size_t start,
-                            std::size_t iterations, const std::string& suffix = "png");
-
     core::AxialTree decompose(const core::AxialTree& source) const {
         core::ContextMaintainer<LsysContext> scope(&context_);
         return decomposeString(source, getGroup());
@@ -101,8 +82,12 @@ public:
     using Base::setDebugger;
 
 private:
+    LsysContext& frameContext() { return context_; }
+    LPY_CPP_API core::AxialTree deriveFrame(const core::AxialTree& tree, std::size_t step, bool previouslyInterpreted);
+    LPY_CPP_API void plotWorkingTree(core::AxialTree& source, bool reuseScene) const;
     core::AxialTree deriveWithNativeHooks(const core::AxialTree& source, std::size_t start,
-                                         std::size_t iterations, DerivationRun run);
+                                         std::size_t iterations, DerivationRun run, bool previouslyInterpreted = false);
+    PGL::ScenePtr sceneForWorkingTree(core::AxialTree& source) const;
     using ModuleFactory = std::function<ParamModule(const std::string&, const std::vector<ParameterValue>&)>;
     ModuleFactory moduleFactory_;
     class SourceBuilder;

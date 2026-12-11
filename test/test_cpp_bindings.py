@@ -2729,6 +2729,52 @@ X --> X F
         lpy.cleanPlotter()
 
 
+@pytest.mark.parametrize(("system_type", "hooks"), [
+    (lpy.Lsystem, """\
+from openalea.plantgl.all import Scene
+def EndEach():
+    if getIterationNb() == 1:
+        {action}
+"""),
+    (LsystemCpp, """\
+void EndEach(DerivationEvent& event) {{
+    if (event.iteration == 1) {{
+        {action}
+    }}
+}}
+"""),
+])
+@pytest.mark.parametrize("refresh", ["visible", "hidden", "cached"])
+def test_animation_carries_query_values_from_the_last_interpretation(system_type, hooks, refresh):
+    actions = (
+        {"visible": "pass", "hidden": "frameDisplay(False)", "cached": "return Scene()"}
+        if system_type is lpy.Lsystem else
+        {"visible": "", "hidden": "event.frameDisplay(false);", "cached": "event.replaceScene(event.makeScene());"}
+    )
+    system = system_type()
+    system.setCode(hooks.format(action=actions[refresh]) + """\
+module QueryPosition(z)
+Axiom: X F(2) GetPos(0, 0, 0)
+derivation length: 2
+production:
+X --> X F(1)
+GetPos(x,y,z) --> QueryPosition(z) GetPos(x,y,z)
+""")
+
+    class Plotter:
+        def plot(self, scene):
+            pass
+
+    lpy.registerPlotter(Plotter())
+    try:
+        tree = system.animate(0)
+        positions = [module[0] for module in tree if module.name == "QueryPosition"]
+        assert positions == pytest.approx([2, 3 if refresh == "visible" else 2])
+        assert system.axiom[-1].args == [0, 0, 0]
+    finally:
+        lpy.cleanPlotter()
+
+
 @pytest.mark.parametrize(
     ("system_type", "hooks"),
     [
