@@ -6,11 +6,17 @@
 #include "rulegroup.h"
 #include "axialtree_manip.h"
 #include "lsyscontext.h"
+#include <atomic>
 #include <memory>
 
 namespace lpy::core {
 
 template<class Rule, class Filter> class LsystemBuilder;
+
+class ConcurrentExecution : public std::runtime_error {
+public:
+    ConcurrentExecution() : std::runtime_error("Concurrent Access of the Lsystem") {}
+};
 
 class Lsystem : public LsystemRuleTypes {
     template<class, class> friend class LsystemBuilder;
@@ -22,6 +28,8 @@ public:
     using RuleSet = core::RuleGroup::RuleSet;
 
     virtual ~Lsystem() = default;
+
+    bool isRunning() const { return running_.active.load(); }
 
     const String& getAxiom() const { return axiom_; }
     void setAxiom(const String& axiom) { axiom_ = axiom; }
@@ -79,6 +87,7 @@ public:
     }
 
     String derive(LsysContext& context, const String& source, std::size_t iterations, bool inheritance = false) {
+        const auto lock = acquireExecutionLock();
         PolymorphicExecution execution(*this, inheritance);
         const ActiveContext active(context);
         const auto dispatch = [&](DerivationHook hook, String& tree, bool) { context.invokeHook({hook, tree, &tree}); };
@@ -89,6 +98,20 @@ public:
 
 
 protected:
+    class ExecutionLock {
+    public:
+        explicit ExecutionLock(std::atomic<bool>& active) : active_(active) {
+            if (active_.exchange(true)) throw ConcurrentExecution();
+        }
+        ExecutionLock(const ExecutionLock&) = delete;
+        ExecutionLock& operator=(const ExecutionLock&) = delete;
+        ~ExecutionLock() { active_.store(false); }
+
+    private:
+        std::atomic<bool>& active_;
+    };
+    ExecutionLock acquireExecutionLock() const { return ExecutionLock(running_.active); }
+
     struct IgnoreIdentity {
         void operator()(Iterator, const String&) const {}
     };
@@ -340,6 +363,14 @@ protected:
     std::size_t ruleRevision_ = 0;
 
 private:
+    struct RunningState {
+        RunningState() = default;
+        RunningState(const RunningState&) {}
+        RunningState& operator=(const RunningState&) { return *this; }
+        std::atomic<bool> active{false};
+    };
+    mutable RunningState running_;
+
     class ActiveContext {
     public:
         explicit ActiveContext(LsysContext& context) : context_(context), entered_(!context.isCurrent()) {

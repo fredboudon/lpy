@@ -219,8 +219,7 @@ void export_Lsystem(){
 	.def("addInterpretationRule",   (void(Lsystem::*)(const std::string&, size_t))&Lsystem::addInterpretationRule, "Add Interpretation rule", 
 						 (bp::arg("code"),bp::arg("group")=0))
 	.def("getLastIterationNb",&Lsystem::getLastIterationNb)
-    .def("isRunning",   &Lsystem::isRunning, "Tell whether self is performing an action")
-    .def("forceRelease",&Lsystem::forceRelease, "Force release of running state in case of violent ending. Not recommended. Use with care.")
+    .def("forceRelease",&Lsystem::forceRelease, "Request the current execution to stop at the next stop check.")
     .def("setDebugger",&py_set_debugger)
     .def("getDebugger",&py_get_debugger)
     .def("hasDebugger",&Lsystem::hasDebugger)

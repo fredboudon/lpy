@@ -52,66 +52,28 @@ PGL_USING_NAMESPACE
 
 /*---------------------------------------------------------------------------*/
 
-#ifdef MULTI_THREADED_LSYSTEM
-#define ACQUIRE_RESSOURCE  LsysAcquirer ressource(this);
-#define RELEASE_RESSOURCE
-
-#define PRINT_RESSOURCE(msg)
-// printf(msg": %i : %i %i %i; %s %i\n",__LINE__,(int)__ressource,(int)this,(int)QThread::currentThread(),(isRunning()?"True":"False"),__ressource->count);
-#else
-#define ACQUIRE_RESSOURCE
-#define PRINT_RESSOURCE(msg)
-#define RELEASE_RESSOURCE
-#endif
-
-/*---------------------------------------------------------------------------*/
-
-#ifdef MULTI_THREADED_LSYSTEM
-Lsystem::LsysRessource::LsysRessource() : mutex() {}
-Lsystem::LsysAcquirer::LsysAcquirer(const Lsystem * lsys) : __lsys(lsys) { lsys->acquire(); }
-Lsystem::LsysAcquirer::~LsysAcquirer() { __lsys->release(); }
-#endif
-
-/*---------------------------------------------------------------------------*/
-
 Lsystem::Lsystem()
-#ifdef MULTI_THREADED_LSYSTEM
-    : __ressource(std::make_unique<LsysRessource>())
-#endif
 {
     IncTracker(Lsystem)
-    PRINT_RESSOURCE("create")
 }
 
 Lsystem::Lsystem(const std::string& filename)
-#ifdef MULTI_THREADED_LSYSTEM
-    : __ressource(std::make_unique<LsysRessource>())
-#endif
 {
     read(filename);
     IncTracker(Lsystem)
-    PRINT_RESSOURCE("create")
 }
 
 Lsystem::Lsystem(const std::string& filename, const boost::python::dict& parameters)
-#ifdef MULTI_THREADED_LSYSTEM
-    : __ressource(std::make_unique<LsysRessource>())
-#endif
 {
     read(filename, parameters);
     IncTracker(Lsystem)
-    PRINT_RESSOURCE("create")
 }
 
 Lsystem::Lsystem(const Lsystem& other)
     : Base(other), __context(other.__context)
-#ifdef MULTI_THREADED_LSYSTEM
-    , __ressource(std::make_unique<LsysRessource>())
-#endif
 {
     lastComputedScene_.clear();
     IncTracker(Lsystem)
-    PRINT_RESSOURCE("create")
 }
 
 Lsystem& Lsystem::operator=(const Lsystem& other)
@@ -129,7 +91,6 @@ Lsystem::~Lsystem()
  clear();
  if(isCurrent())done();
  clearDebugger();
- PRINT_RESSOURCE("delete")
 }
 
 void Lsystem::clearBackendState()
@@ -148,7 +109,7 @@ core::ParamModule Lsystem::makeBackendModule(const std::string& name, const boos
 
 std::string
 Lsystem::str() const {
-  ACQUIRE_RESSOURCE
+  const auto lock = acquireExecutionLock();
   std::stringstream s;
   // s << "Lsystem:\n";
   s << "Axiom: " << axialTreeString(axiom_) << '\n';
@@ -167,12 +128,11 @@ Lsystem::str() const {
   writeRuleGroups(s, false);
   s << "endlsystem";
   return s.str();
-  RELEASE_RESSOURCE
 }
 
 std::string
 Lsystem::code()  {
-  ACQUIRE_RESSOURCE
+  const auto lock = acquireExecutionLock();
   std::stringstream s;
   s << "Lsystem:\n";
   s << "Axiom: " << axialTreeString(axiom_) << '\n';
@@ -180,7 +140,6 @@ Lsystem::code()  {
   writeRuleGroups(s, true);
   s << "endlsystem";
   return s.str();
-  RELEASE_RESSOURCE
 }
 
 void Lsystem::writeRuleGroups(std::ostream& out, bool code) const
@@ -207,19 +166,17 @@ void Lsystem::writeRuleGroups(std::ostream& out, bool code) const
 
 bool
 Lsystem::isCompiled(){
-  ACQUIRE_RESSOURCE
+  const auto lock = acquireExecutionLock();
   bool compiled = true;
   forEachBackendRule([&](const LsysRule& rule) { compiled = compiled && rule.isCompiled(); });
   return compiled;
-  RELEASE_RESSOURCE
 }
 
 void
 Lsystem::compile(){
-  ACQUIRE_RESSOURCE
+  const auto lock = acquireExecutionLock();
   ContextMaintainer m(&__context);
   forEachBackendRule([](LsysRule& rule) { rule.compile(); });
-  RELEASE_RESSOURCE
 }
 
 void
@@ -471,20 +428,18 @@ void Lsystem::validateRuleGroup(std::size_t group) const
 void
 Lsystem::turtle_interpretation( core::AxialTree& workstring, PGL::Turtle& t )
 {
-  ACQUIRE_RESSOURCE
+  const auto lock = acquireExecutionLock();
   __turtle_interpretation(workstring,t);
-  RELEASE_RESSOURCE
 }
 
 void Lsystem::stepInterpretation(core::AxialTree& source)
 {
-    ACQUIRE_RESSOURCE
+    const auto lock = acquireExecutionLock();
     auto& turtle = __context.turtle;
     runInterpretation(source, InterpretationMode::Stepped, [&] {
         return TurtleStepInterpreter(commandInterpreter(turtle), prepareInterpretationRuleArguments(turtle),
                                      turtle, __context);
     });
-    RELEASE_RESSOURCE
 }
 
 Lsystem::PrepareInterpretationArguments Lsystem::prepareInterpretationRuleArguments() const
@@ -520,37 +475,9 @@ void Lsystem::__turtle_interpretation(core::AxialTree& source, PGL::Turtle& turt
     });
 }
 
-#ifdef MULTI_THREADED_LSYSTEM
-void Lsystem::acquire() const
+void Lsystem::forceRelease()
 {
-   if (!__ressource->mutex.tryLock()){
-       // std::cerr << "Concurrent Access of the Lsystem" << std::endl;
-	   LsysError("Concurrent Access of the Lsystem");
-   }
-}
-
-void Lsystem::release() const
-{
-   __ressource->mutex.unlock();
-}
-#endif
-
-bool Lsystem::isRunning() const
-{
-#ifdef MULTI_THREADED_LSYSTEM
-   if (!__ressource->mutex.tryLock()) return true;
-   __ressource->mutex.unlock();
-   return false;
-#else
-   return false;
-#endif
-}
-
-void
-Lsystem::forceRelease(){
-#ifdef MULTI_THREADED_LSYSTEM
-	if(isRunning()) release();
-#endif
+    if (isRunning()) executionContext().stop();
 }
 /*---------------------------------------------------------------------------*/
 

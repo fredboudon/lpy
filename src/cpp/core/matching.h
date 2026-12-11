@@ -3,22 +3,12 @@
 
 #include "module.h"
 #include "matching_tmpl.h"
+#include "matchingmodes.h"
 #include <algorithm>
 #include <iterator>
 #include <stdexcept>
 
 namespace lpy::core {
-
-struct MatchingModes {
-    enum eModuleMatchingMethod {
-        eMSimple, eMWithStar, eMWithStarNValueConstraint,
-        eDefaultModuleMatching = eMWithStarNValueConstraint
-    };
-    enum eStringMatchingMethod {
-        eString, eAxialTree, eMLevelAxialTree, eMScaleAxialTree,
-        eDefaultStringMatching = eAxialTree
-    };
-};
 
 template<class List>
 struct ModuleArgumentReader {
@@ -49,24 +39,30 @@ public:
     using Arguments = typename Backend::Arguments;
 
     static void setModuleMatchingMethod(eModuleMatchingMethod method) { moduleMethod_ = method; }
-    static eModuleMatchingMethod getModuleMatchingMethod() { return moduleMethod_; }
+    static eModuleMatchingMethod getModuleMatchingMethod() {
+        return static_cast<eModuleMatchingMethod>(MatchingOverrides::effective(MatchingOverrides::Module, moduleMethod_.load(std::memory_order_relaxed)));
+    }
     static void setStringMatchingMethod(eStringMatchingMethod method) { stringMethod_ = method; }
-    static eStringMatchingMethod getStringMatchingMethod() { return stringMethod_; }
+    static eStringMatchingMethod getStringMatchingMethod() {
+        return static_cast<eStringMatchingMethod>(MatchingOverrides::effective(MatchingOverrides::String, stringMethod_.load(std::memory_order_relaxed)));
+    }
     static void setInheritanceModuleMatchingActivated(bool enabled) { inheritance_ = enabled; }
-    static bool isInheritanceModuleMatchingActivated() { return inheritance_; }
+    static bool isInheritanceModuleMatchingActivated() {
+        return MatchingOverrides::effective(MatchingOverrides::Inheritance, inheritance_.load(std::memory_order_relaxed)) != 0;
+    }
 
     static bool compatible_classes(const ModuleClassPtr& module, const ModuleClassPtr& pattern) {
         return pattern && (pattern->kind() == ModuleKind::Star ||
-            (module && (inheritance_ ? module->issubclass(pattern) : module == pattern)));
+            (module && (isInheritanceModuleMatchingActivated() ? module->issubclass(pattern) : module == pattern)));
     }
 
     static bool module_match(const Module& module, const PatternModule& pattern, Arguments& captures) {
-        return module_match(module, pattern, captures, moduleMethod_);
+        return module_match(module, pattern, captures, getModuleMatchingMethod());
     }
 
     static bool module_match(const Module& module, const PatternModule& pattern, Arguments& captures,
                              eModuleMatchingMethod method) {
-        const bool sameClass = inheritance_ ? module.isinstance(pattern.getClass()) : module.sameName(pattern);
+        const bool sameClass = isInheritanceModuleMatchingActivated() ? module.isinstance(pattern.getClass()) : module.sameName(pattern);
         if (method == eMSimple) {
             if (!sameClass || module.size() != pattern.size()) return false;
             for (std::size_t i = 0; i < module.size(); ++i) Backend::append_arg_ref(captures, Backend::argument_at(module, i));
@@ -143,7 +139,7 @@ public:
     static bool right_match(Iterator start, Iterator begin, Iterator end, PatternIterator first, PatternIterator last,
                             Iterator& matched, Iterator& next, const Filter& filter, Arguments& captures,
                             IteratorMap* map = nullptr) {
-        return right_match(start, begin, end, first, last, matched, next, filter, captures, map, stringMethod_);
+        return right_match(start, begin, end, first, last, matched, next, filter, captures, map, getStringMatchingMethod());
     }
 
     static bool right_match(Iterator start, Iterator begin, Iterator end, PatternIterator first, PatternIterator last,
@@ -164,7 +160,7 @@ public:
     static bool left_match(Iterator start, Iterator begin, Iterator end, ReversePatternIterator first,
                            ReversePatternIterator last, Iterator& next, const Filter& filter, Arguments& captures,
                            IteratorMap* map = nullptr) {
-        return left_match(start, begin, end, first, last, next, filter, captures, map, stringMethod_);
+        return left_match(start, begin, end, first, last, next, filter, captures, map, getStringMatchingMethod());
     }
 
     static bool left_match(Iterator start, Iterator begin, Iterator end, ReversePatternIterator first,
@@ -188,9 +184,9 @@ public:
     }
 
 private:
-    inline static eModuleMatchingMethod moduleMethod_ = eDefaultModuleMatching;
-    inline static eStringMatchingMethod stringMethod_ = eDefaultStringMatching;
-    inline static bool inheritance_ = false;
+    inline static std::atomic<eModuleMatchingMethod> moduleMethod_ = eDefaultModuleMatching;
+    inline static std::atomic<eStringMatchingMethod> stringMethod_ = eDefaultStringMatching;
+    inline static std::atomic<bool> inheritance_ = false;
 
     using Variable = typename PatternModule::ParameterType;
 

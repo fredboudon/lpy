@@ -36,6 +36,7 @@
 #include "python/lsyscontext.h"
 #include "python/lpyrun.h"
 #include "core/tracker.h"
+#include "core/lsystem.h"
 
 #include <Python.h>
 
@@ -77,6 +78,9 @@ BOOST_PYTHON_MODULE(__lpy_kernel__)
     using namespace lpy::cpp::wrapper;
     Lpy_Initialize();
     initializeModuleClasses();
+    register_exception_translator<lpy::core::ConcurrentExecution>(+[](const lpy::core::ConcurrentExecution& error) {
+        PyErr_SetString(PyExc_ValueError, error.what());
+    });
     
 	export_Options();
 	export_ModuleClass();

@@ -58,9 +58,9 @@ public:
         this->setAxiomInContext(source, backend().backendContext());
     }
 
-    AxialTree derive() { return derive(this->getAxiom(), this->derivationLength()); }
-    AxialTree derive(std::size_t count) { return derive(this->getAxiom(), count); }
-    AxialTree derive(const AxialTree& source) { return derive(source, this->derivationLength()); }
+    AxialTree derive() { return deriveStandalone(nullptr, 0, std::nullopt, false); }
+    AxialTree derive(std::size_t count) { return deriveStandalone(nullptr, 0, count, false); }
+    AxialTree derive(const AxialTree& source) { return deriveStandalone(&source, 0, std::nullopt, false); }
     AxialTree derive(const AxialTree& source, std::size_t count) { return derive(source, 0, count); }
 
     // The source is the tree after start steps. The axiom is step zero.
@@ -68,23 +68,20 @@ public:
         return derive(source, start, count, false);
     }
     AxialTree derive(const AxialTree& source, std::size_t start, std::size_t count, bool previouslyInterpreted) {
-        [[maybe_unused]] auto lock = backend().acquireExecutionLock();
-        return deriveTree(source, start, count, previouslyInterpreted, Run::Standalone);
+        return deriveStandalone(&source, start, count, previouslyInterpreted);
     }
 
     AxialTree partial_derivation(const AxialTree& source, std::size_t offset, std::size_t length) const {
+        const auto lock = backend().acquireExecutionLock();
         return this->partialRewrite(backend().backendContext(), source, offset, length);
     }
 
     AxialTree decompose(const AxialTree& source) const {
         [[maybe_unused]] auto lock = backend().acquireExecutionLock();
         auto& context = backend().backendContext();
-        const bool resetStop = backend().resetStopOnDecompose();
-        if (resetStop) context.enableEarlyReturn(false);
+        const typename Base::ScopedStopReset stopReset(context);
         ContextMaintainer scope(&context);
-        auto result = decomposeWorkingTree(source);
-        if (resetStop) context.enableEarlyReturn(false);
-        return result;
+        return decomposeWorkingTree(source);
     }
 
     AxialTree applyInterpretationRules(const AxialTree& source) const {
@@ -125,6 +122,7 @@ protected:
     template<class... Options>
     void readModel(const std::string& filename, Options&&... options) {
         auto& system = backend();
+        const auto lock = system.acquireExecutionLock();
         std::string source;
         try {
             source = syntax::readSourceFile(filename);
@@ -132,7 +130,6 @@ protected:
             system.reportModelReadError(filename, error);
             return;
         }
-        [[maybe_unused]] auto lock = system.acquireExecutionLock();
         system.reloadModel(std::move(source), filename, std::forward<Options>(options)...);
     }
 
@@ -230,8 +227,9 @@ protected:
         }
         auto interpreter = makeInterpreter();
         interpreter.setHookContext(context);
-        const auto rules = this->selectInterpretationRules(context.getGroup());
-        ContextMaintainer ruleContext(&context, !stepped && !activateForCommands && !rules.empty());
+        const auto candidates = this->selectCandidates(Base::eInterpretation, context.getGroup(), eForward);
+        ContextMaintainer ruleContext(&context, !stepped && !activateForCommands && !candidates.empty());
+        const auto rules = candidates.empty() ? typename Base::RuleMap{} : typename Base::RuleMap(candidates, eForward);
         // A stepped interpretation visits commands individually even with no rules.
         const auto* selectedRules = stepped || !rules.empty() ? &rules : nullptr;
         return this->interpretTree(source, selectedRules, interpreter, this->interpretationMaxDepth(),
@@ -260,7 +258,6 @@ protected:
         if (executionContext().isSelectionRequested()) plotWorkingTree(source, true);
     }
     void validateRuleGroup(std::size_t) const {}
-    bool resetStopOnDecompose() const { return false; }
 
     render::HookSceneResult dispatchDerivationHook(DerivationHook hook, AxialTree& tree) {
         auto& context = executionContext();
@@ -269,10 +266,14 @@ protected:
 
         const auto original = tree;
         return context.invokeHook({hook, tree, &tree, nullptr, [&](HookSceneInput input) {
-            if (input == HookSceneInput::Current) return this->sceneInterpretation(tree);
+            if (input == HookSceneInput::Current) {
+                auto copy = tree;
+                return this->sceneForWorkingTree(copy);
+            }
             return render::callbackScene(context.isFrameDisplayed(), [&] {
                 if (input == HookSceneInput::Working) return this->sceneForWorkingTree(tree);
-                return this->sceneInterpretation(original);
+                auto copy = original;
+                return this->sceneForWorkingTree(copy);
             });
         }}).scene;
     }
@@ -294,6 +295,13 @@ protected:
     }
 
 private:
+    AxialTree deriveStandalone(const AxialTree* source, std::size_t start, std::optional<std::size_t> count,
+                               bool previouslyInterpreted) {
+        const auto lock = backend().acquireExecutionLock();
+        return deriveTree(source ? *source : this->getAxiom(), start, count.value_or(this->derivationLength()),
+                          previouslyInterpreted, Run::Standalone);
+    }
+
     void finishModelLoad() { this->lastComputedScene_.clear(); }
 
     template<class Tree, class Interpret>

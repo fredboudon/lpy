@@ -4,6 +4,7 @@
 #include "axialtree.h"
 #include "global.h"
 #include "lsysoptions.h"
+#include "matchingmodes.h"
 #include "render/scene_cache.h"
 #include <functional>
 #include <atomic>
@@ -120,36 +121,10 @@ protected:
     void addExecutionOption(ExecutionOption option);
     void addModuleDeclarationOption();
 
-    template<class Matching>
-    void addMatchingOptions() {
-        auto* option = options.add("Module matching", "Select how a module matches a rule pattern.", "Matching");
-        option->addValue("Simple", &Matching::setModuleMatchingMethod, Matching::eMSimple,
-                         "Match module names and argument counts.");
-        option->addValue("Extension : *args", &Matching::setModuleMatchingMethod, Matching::eMWithStar,
-                         "Allow variadic module arguments.");
-        option->addValue("Extensions : *args and arg value constraints", &Matching::setModuleMatchingMethod,
-                         Matching::eMWithStarNValueConstraint, "Allow variadic arguments and value constraints.");
-        option->setDefault(Matching::eDefaultModuleMatching);
-        option->setGlobal(true);
-
-        option = options.add("Module inheritance", "Allow matching through module inheritance.", "Matching");
-        option->addValue("Disabled", &Matching::setInheritanceModuleMatchingActivated, false,
-                         "Match independently of module inheritance.");
-        option->addValue("Enabled", &Matching::setInheritanceModuleMatchingActivated, true,
-                         "Match derived modules when their parameters are compatible.");
-        option->setGlobal(true);
-
-        option = options.add("String matching", "Select how context queries traverse the input.", "Matching");
-        option->addValue("As String", &Matching::setStringMatchingMethod, Matching::eString, "Traverse a flat sequence.");
-        option->addValue("As AxialTree", &Matching::setStringMatchingMethod, Matching::eAxialTree,
-                         "Traverse according to the tree connectivity.");
-        option->addValue("As Multi-level AxialTree", &Matching::setStringMatchingMethod, Matching::eMLevelAxialTree,
-                         "Traverse using module levels.");
-        option->addValue("As Multiscale AxialTree", &Matching::setStringMatchingMethod, Matching::eMScaleAxialTree,
-                         "Traverse using module scales.");
-        option->setDefault(Matching::eDefaultStringMatching);
-        option->setGlobal(true);
-    }
+    void addMatchingOptions();
+    void activateMatchingOptions();
+    void activateNonMatchingOptions();
+    void copyMatchingOptions(const LsysContext& other);
     void syncOptionSelection(const char* name, std::size_t selection);
     LsysContext& operator=(const LsysContext& other);
 
@@ -231,10 +206,15 @@ private:
         AxialTree production_;
         Declarations declarations_;
         std::vector<std::pair<ModuleClassPtr, ParameterNameDict>> parameterNames_;
-        std::vector<std::pair<LsysOption*, std::size_t>> selections_;
+        std::vector<std::pair<LsysOption*, LsysOption::Selection>> selections_;
+        MatchingOverrides::Values matching_;
     };
 
     void addStandardOptions();
+    void updateMatchingOption(MatchingOverrides::Setting setting);
+    void publishMatchingOptions() const;
+    std::array<LsysOption*, MatchingOverrides::Count> matchingOptions_{};
+    MatchingOverrides::Values matching_ = MatchingOverrides::defaults;
     ModuleClassPtr findScopedModule(const std::string& name) const;
     static void removeAlias(const std::string& name, const Alias& alias);
     void activateModules();

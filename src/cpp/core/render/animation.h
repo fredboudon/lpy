@@ -4,6 +4,7 @@
 #include "plot.h"
 #include <plantgl/tool/sequencer.h>
 #include <limits>
+#include <optional>
 #include <stdexcept>
 
 namespace lpy::core::render {
@@ -74,36 +75,49 @@ void recordFrames(Context& context, const std::string& prefix, const AxialTree& 
 template<class Backend>
 class FrameExecution {
 public:
-    AxialTree animate() { return animate(backend().backendContext().get_animation_timestep()); }
-    AxialTree animate(double dt) { return animate(dt, backend().derivationLength()); }
+    AxialTree animate() { return animateFrom(nullptr, std::nullopt, 0, std::nullopt); }
+    AxialTree animate(double dt) { return animateFrom(nullptr, dt, 0, std::nullopt); }
     AxialTree animate(double dt, std::size_t count) { return animate(dt, 0, count); }
     AxialTree animate(double dt, std::size_t start, std::size_t count) {
-        return animate(backend().getAxiom(), dt, start, count);
+        return animateFrom(nullptr, dt, start, count);
     }
     AxialTree animate(const AxialTree& source, double dt, std::size_t start, std::size_t count) {
-        return withFrames([&](auto& context, auto derive, auto draw) {
-            return animateFrames(context, source, dt, start, count, derive, draw);
-        });
+        return animateFrom(&source, dt, start, count);
     }
 
     void record(const std::string& prefix, const std::string& suffix = "png") {
-        record(prefix, backend().derivationLength(), suffix);
+        recordFrom(prefix, nullptr, 0, std::nullopt, suffix);
     }
     void record(const std::string& prefix, std::size_t count, const std::string& suffix = "png") {
         record(prefix, 0, count, suffix);
     }
     void record(const std::string& prefix, std::size_t start, std::size_t count, const std::string& suffix = "png") {
-        record(prefix, backend().getAxiom(), start, count, suffix);
+        recordFrom(prefix, nullptr, start, count, suffix);
     }
     void record(const std::string& prefix, const AxialTree& source, std::size_t start,
                 std::size_t count, const std::string& suffix = "png") {
-        withFrames([&](auto& context, auto derive, auto draw) {
-            recordFrames(context, prefix, source, start, count, suffix, derive, draw);
-        });
+        recordFrom(prefix, &source, start, count, suffix);
     }
 
 private:
     Backend& backend() { return static_cast<Backend&>(*this); }
+
+    AxialTree animateFrom(const AxialTree* source, std::optional<double> dt, std::size_t start,
+                          std::optional<std::size_t> count) {
+        return withFrames([&](auto& context, auto derive, auto draw) {
+            return animateFrames(context, source ? *source : backend().getAxiom(),
+                dt.value_or(context.get_animation_timestep()), start, count.value_or(backend().derivationLength()),
+                derive, draw);
+        });
+    }
+
+    void recordFrom(const std::string& prefix, const AxialTree* source, std::size_t start,
+                    std::optional<std::size_t> count, const std::string& suffix) {
+        withFrames([&](auto& context, auto derive, auto draw) {
+            recordFrames(context, prefix, source ? *source : backend().getAxiom(), start,
+                count.value_or(backend().derivationLength()), suffix, derive, draw);
+        });
+    }
 
     template<class Operation>
     decltype(auto) withFrames(Operation operation) {

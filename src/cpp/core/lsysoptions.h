@@ -115,6 +115,7 @@ public:
 /*---------------------------------------------------------------------------*/
 
 class LPY_API LsysOption {
+    friend class LsysContext;
 public:
 	typedef LsysOptionValue element_type;
 	typedef std::vector<LsysOption::element_type *> OptionValueList;
@@ -166,7 +167,7 @@ public:
 
 	size_t defaultValueId() const { return default_value_id; }
 	bool isToDefault() const { return current_value_id == default_value_id; }
-	void setDefault(size_t value) { current_value_id = value; default_value_id = value; }
+	void setDefault(size_t value) { current_value_id = value; default_value_id = value; explicitlySelected_ = false; }
 
 	bool isGlobal() const { return global; }
 	void setGlobal(bool value) { global = value; }
@@ -186,10 +187,22 @@ public:
 	void connectTo(UpdateSlot);
 protected:
 	size_t current_value_id;
+	bool explicitlySelected_ = false;
 	void valueChanged(size_t value);
 
 	typedef std::vector<UpdateSlot> UpdateSlotList;
 	UpdateSlotList __connectedSlots;
+
+private:
+	struct Selection {
+		size_t value;
+		bool explicitChoice;
+		bool operator==(const Selection& other) const {
+			return value == other.value && explicitChoice == other.explicitChoice;
+		}
+	};
+	Selection selection() const { return {current_value_id, explicitlySelected_}; }
+	void restoreSelection(Selection selection);
 };
 
 /*---------------------------------------------------------------------------*/

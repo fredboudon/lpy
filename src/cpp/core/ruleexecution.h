@@ -62,9 +62,6 @@ public:
     }
 
 protected:
-    struct ExecutionLock {};
-    ExecutionLock acquireExecutionLock() const { return {}; }
-
     render::SceneCache lastComputedScene_;
     static const Rule& backendRule(const LsysRule& rule) { return dynamic_cast<const Rule&>(rule); }
     static Rule& backendRule(LsysRule& rule) { return dynamic_cast<Rule&>(rule); }
@@ -76,19 +73,26 @@ protected:
         Continuation
     };
 
+    class ScopedStopReset {
+    public:
+        explicit ScopedStopReset(LsysContext& context, bool enabled = true) : context_(context), enabled_(enabled) {
+            if (enabled_) context_.enableEarlyReturn(false);
+        }
+        ScopedStopReset(const ScopedStopReset&) = delete;
+        ScopedStopReset& operator=(const ScopedStopReset&) = delete;
+        ~ScopedStopReset() { if (enabled_) context_.enableEarlyReturn(false); }
+
+    private:
+        LsysContext& context_;
+        bool enabled_;
+    };
+
     template<class Context, class Dispatch, class Before, class After, class Validate>
     String runDerivation(Context& context, const String& source, std::size_t start, std::size_t count,
                          bool previouslyInterpreted, DerivationRun run, Dispatch dispatch,
                          Before before, After after, Validate validateGroup) {
-        const bool resetStop = run != DerivationRun::Continuation;
-        if (resetStop) context.enableEarlyReturn(false);
-
+        const ScopedStopReset stopReset(context, run != DerivationRun::Continuation);
         ContextMaintainer<Context> scope(&context);
-        struct StopReset {
-            Context& context;
-            bool enabled;
-            ~StopReset() { if (enabled) context.enableEarlyReturn(false); }
-        } stopReset{context, resetStop};
         lastComputedScene_.clear();
         context.frameDisplay(true);
         const auto beginStep = [&](String& tree, std::size_t index) {

@@ -34,12 +34,8 @@
 #include "lsysrule.h"
 #include "../core/systemexecution.h"
 #include "lsyscontext.h"
-#include <QtCore/QMutex>
 
 namespace lpy::python {
-
-
-#define MULTI_THREADED_LSYSTEM
 
 
 /*---------------------------------------------------------------------------*/
@@ -106,9 +102,7 @@ public:
   // interpret the string and plot it module by module
   void stepInterpretation(core::AxialTree& workstring);
 
-   /** test if self is actually iterating */
-   bool isRunning() const;
-   /** force release of running state in case of violent ending **/
+   // Legacy stop request. The executing operation releases its own guard.
    void forceRelease();
 
    void addSubLsystem(const std::string& lfile);
@@ -183,7 +177,6 @@ private:
     // Keep the caller's context for Python command-only and stepped interpretation.
     bool activateContextForDirectInterpretation() const { return false; }
     void validateRuleGroup(std::size_t group) const;
-    bool resetStopOnDecompose() const { return true; }
     void writeRuleGroups(std::ostream& out, bool code) const;
     class SourceBuilder;
     void reportModelReadError(const std::string& filename, const std::runtime_error& error) const;
@@ -193,24 +186,6 @@ private:
     bool loadSource(const std::string& source, std::string* pycode, const boost::python::dict& parameters);
     LsysRule prepareRule(const std::string& source, int lineno, std::size_t id, std::size_t group,
                          char prefix, const core::syntax::RuleNode* node);
-#ifdef MULTI_THREADED_LSYSTEM
-  void acquire() const;
-  void release() const;
-  class LsysAcquirer {
-    public:
-      const Lsystem * __lsys;
-      LsysAcquirer(const Lsystem * lsys) ;
-      ~LsysAcquirer() ;
-  };
-  friend class LsysAcquirer;
-  LsysAcquirer acquireExecutionLock() const { return LsysAcquirer(this); }
-
-  struct LsysRessource {
-      LsysRessource();
-      QMutex mutex;
-  };
-  std::unique_ptr<LsysRessource> __ressource;
-#endif
 
 };
 

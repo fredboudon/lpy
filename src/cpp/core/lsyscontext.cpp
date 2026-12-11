@@ -19,6 +19,14 @@ ContextStack& stack()
 }
 } // namespace
 
+std::array<std::atomic<int>, MatchingOverrides::Count> MatchingOverrides::active_{{-1, -1, -1}};
+
+void MatchingOverrides::publish(const Values& values)
+{
+    for (std::size_t i = 0; i < values.size(); ++i)
+        active_[i].store(values[i], std::memory_order_relaxed);
+}
+
 LsysContextWithProduction::ProductionScope*& LsysContextWithProduction::activeProductionScope()
 {
     static thread_local ProductionScope* scope = nullptr;
@@ -51,7 +59,10 @@ LsysContext::LsysContext(const LsysContext& other, OptionRegistration registrati
       animationTimestep_(other.get_animation_timestep()), selection_{other.isSelectionAlwaysRequired(), false, {}}
 {
     (void)stack();
-    if (registration == OptionRegistration::Standard) addStandardOptions();
+    if (registration == OptionRegistration::Standard) {
+        addStandardOptions();
+        copyMatchingOptions(other);
+    }
 }
 
 LsysContext& LsysContext::operator=(const LsysContext& other)
@@ -68,6 +79,7 @@ LsysContext& LsysContext::operator=(const LsysContext& other)
     enableEarlyReturn(false);
     selection_.alwaysRequired = other.isSelectionAlwaysRequired();
     selection_.requested = false;
+    copyMatchingOptions(other);
     return *this;
 }
 
@@ -81,6 +93,7 @@ void LsysContext::addStandardOptions()
     addExecutionOption(ExecutionOption::AxiomDecomposition);
     addExecutionOption(ExecutionOption::BracketMapping);
     addExecutionOption(ExecutionOption::Selection);
+    addMatchingOptions();
 }
 
 void LsysContext::addModuleDeclarationOption()
@@ -131,10 +144,77 @@ void LsysContext::addExecutionOption(ExecutionOption entry)
     }
 }
 
-void LsysContext::activateOptions()
+void LsysContext::addMatchingOptions()
+{
+    using Setting = MatchingOverrides::Setting;
+    const auto add = [&](Setting setting, const char* name, const char* description,
+                         std::initializer_list<std::pair<const char*, const char*>> values, std::size_t fallback) {
+        auto* option = options.add(name, description, "Matching");
+        for (const auto& [label, help] : values)
+            option->addValue(label, this, &LsysContext::updateMatchingOption, setting, help);
+        option->setDefault(fallback);
+        matchingOptions_[setting] = option;
+    };
+    add(Setting::Module, "Module matching", "Select how a module matches a rule pattern.", {
+        {"Simple", "Match module names and argument counts."},
+        {"Extension : *args", "Allow variadic module arguments."},
+        {"Extensions : *args and arg value constraints", "Allow variadic arguments and value constraints."}
+    }, MatchingModes::eDefaultModuleMatching);
+    add(Setting::Inheritance, "Module inheritance", "Allow matching through module inheritance.", {
+        {"Disabled", "Match independently of module inheritance."},
+        {"Enabled", "Match derived modules when their parameters are compatible."}
+    }, 0);
+    add(Setting::String, "String matching", "Select how context queries traverse the input.", {
+        {"As String", "Traverse a flat sequence."},
+        {"As AxialTree", "Traverse according to the tree connectivity."},
+        {"As Multi-level AxialTree", "Traverse using module levels."},
+        {"As Multiscale AxialTree", "Traverse using module scales."}
+    }, MatchingModes::eDefaultStringMatching);
+}
+
+void LsysContext::updateMatchingOption(MatchingOverrides::Setting setting)
+{
+    const auto selected = matchingOptions_[setting]->selection();
+    matching_[setting] = selected.explicitChoice ? static_cast<int>(selected.value) : -1;
+    if (isCurrent()) publishMatchingOptions();
+}
+
+void LsysContext::publishMatchingOptions() const
+{
+    MatchingOverrides::publish(matching_);
+}
+
+void LsysContext::activateMatchingOptions()
+{
+    for (std::size_t i = 0; i < matchingOptions_.size(); ++i) {
+        if (const auto* option = matchingOptions_[i]) {
+            const auto selected = option->selection();
+            matching_[i] = selected.explicitChoice ? static_cast<int>(selected.value) : -1;
+        }
+    }
+    if (isCurrent()) publishMatchingOptions();
+}
+
+void LsysContext::activateNonMatchingOptions()
 {
     for (auto* option : options)
-        if (!option->empty()) option->activateSelection();
+        if (!option->empty() && std::find(matchingOptions_.begin(), matchingOptions_.end(), option) == matchingOptions_.end())
+            option->activateSelection();
+}
+
+void LsysContext::activateOptions()
+{
+    activateNonMatchingOptions();
+    activateMatchingOptions();
+}
+
+void LsysContext::copyMatchingOptions(const LsysContext& other)
+{
+    for (std::size_t i = 0; i < matchingOptions_.size(); ++i)
+        if (matchingOptions_[i] && other.matchingOptions_[i])
+            matchingOptions_[i]->restoreSelection(other.matchingOptions_[i]->selection());
+    matching_ = other.matching_;
+    if (isCurrent()) publishMatchingOptions();
 }
 
 void LsysContext::syncOptionSelection(const char* name, std::size_t selection)
@@ -216,12 +296,12 @@ void LsysContext::restoreExecutionState(const ExecutionState& saved)
 
 LsysContext::LoadCheckpoint::LoadCheckpoint(LsysContext& context)
     : context_(context), execution_(context.executionState()), productionContext_(context.productionContext()),
-      production_(productionContext_ ? productionContext_->get_nproduction() : AxialTree{})
+      production_(productionContext_ ? productionContext_->get_nproduction() : AxialTree{}), matching_(context.matching_)
 {
     for (const auto& type : ModuleClassTable::get().getClasses(true))
         parameterNames_.emplace_back(type, type->declaredParameterNames());
     for (auto* option : context.options)
-        selections_.emplace_back(option, option->getCurrentValueId());
+        selections_.emplace_back(option, option->selection());
 }
 
 void LsysContext::LoadCheckpoint::detachDeclarations()
@@ -237,9 +317,12 @@ void LsysContext::LoadCheckpoint::restoreBindings()
 
 void LsysContext::LoadCheckpoint::restoreExecution()
 {
-    for (const auto& [option, selection] : selections_) {
-        if (option->getCurrentValueId() != selection) option->setCurrentValueId(selection);
-        if (context_.isCurrent()) option->activateSelection();
+    for (const auto& [option, selection] : selections_)
+        if (!(option->selection() == selection)) option->restoreSelection(selection);
+    context_.matching_ = matching_;
+    if (context_.isCurrent()) {
+        context_.publishMatchingOptions();
+        context_.activateNonMatchingOptions();
     }
     context_.restoreExecutionState(execution_);
     if (productionContext_) productionContext_->set_nproduction(production_);
@@ -264,7 +347,10 @@ LsysContext* LsysContext::installDefaultContext(LsysContext& context)
 {
     auto& state = stack();
     const std::lock_guard lock(state.mutex);
-    if (!state.current) state.current = &context;
+    if (!state.current) {
+        state.current = &context;
+        context.activateMatchingOptions();
+    }
     return state.current;
 }
 
@@ -277,11 +363,13 @@ void LsysContext::enterContext()
     state.current = this;
     try {
         if (previous) previous->suspend(this);
+        activateMatchingOptions();
         activate();
     } catch (...) {
         auto failure = std::current_exception();
         state.current = previous;
         state.suspended.pop_back();
+        MatchingOverrides::publish(previous ? previous->matching_ : MatchingOverrides::defaults);
         try {
             deactivate();
             if (previous) previous->resume(this);
@@ -300,6 +388,7 @@ bool LsysContext::leaveContext()
     auto* previous = state.suspended.back();
     state.suspended.pop_back();
     state.current = previous;
+    MatchingOverrides::publish(previous ? previous->matching_ : MatchingOverrides::defaults);
     deactivate();
     if (previous) previous->resume(this);
     return true;
@@ -313,7 +402,10 @@ void LsysContext::detachContext() noexcept
         try { leaveContext(); }
         catch (...) { /* The stack has already been updated by leaveContext. */ }
     }
-    if (state.current == this) state.current = nullptr;
+    if (state.current == this) {
+        state.current = nullptr;
+        MatchingOverrides::publish(MatchingOverrides::defaults);
+    }
     const bool nested = !state.suspended.empty();
     state.suspended.erase(std::remove(state.suspended.begin(), state.suspended.end(), this), state.suspended.end());
     if (nested && state.suspended.empty()) state.suspended.push_back(nullptr);

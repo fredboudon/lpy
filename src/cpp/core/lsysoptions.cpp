@@ -69,6 +69,7 @@ bool LsysOption::activate(const std::string& optionvalue)
 		it != __optionvalues.end(); ++it) {
 			if ((*it)->name == optionvalue){
 				current_value_id = distance(__optionvalues.begin(),it);
+				explicitlySelected_ = true;
 				(*it)->activate();
 				return true;
 			}
@@ -88,6 +89,7 @@ bool LsysOption::setSelection(const std::string& optionvalue)
 		it != __optionvalues.end(); ++it) {
 			if ((*it)->name == optionvalue){
 				current_value_id = distance(__optionvalues.begin(),it);
+				explicitlySelected_ = true;
 				return true;
 			}
 	}
@@ -98,6 +100,7 @@ bool LsysOption::setSelection(size_t value)
 {
 	if (value >=  __optionvalues.size())return false;
 	current_value_id = value;
+	explicitlySelected_ = true;
 	valueChanged(current_value_id);
 	return true;
 }
@@ -106,6 +109,14 @@ void LsysOption::setCurrentValueId(size_t value)
 {
 	if (!setSelection(value))
 		throw std::invalid_argument("Invalid Option Value");
+}
+
+void LsysOption::restoreSelection(Selection saved)
+{
+	const bool changed = current_value_id != saved.value;
+	current_value_id = saved.value;
+	explicitlySelected_ = saved.explicitChoice;
+	if (changed) valueChanged(current_value_id);
 }
 
 void LsysOption::connectTo(UpdateSlot slot)

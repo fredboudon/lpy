@@ -25,6 +25,7 @@ struct SystemBindings : boost::python::def_visitor<SystemBindings<System, Altern
                           +[](System& system, std::size_t group) { context(system).useGroup(group); })
             .def("makeCurrent", &System::makeCurrent)
             .def("isCurrent", &System::isCurrent)
+            .def("isRunning", &System::isRunning, "Tell whether this L-system is executing an operation.")
             .def("done", &System::done)
             .add_property("early_return", &System::isEarlyReturnEnabled, &System::enableEarlyReturn)
             .add_property("productionThreadCount", &System::productionThreadCount, &System::setProductionThreadCount)

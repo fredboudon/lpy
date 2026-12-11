@@ -139,7 +139,7 @@ void LsysContext::done()
 
 void LsysContext::currentEvent()
 {
-    activateOptions();
+    activateNonMatchingOptions();
     Base::activate();
 }
 
@@ -167,6 +167,7 @@ LsysContext::LsysContext(const LsysContext& other)
 {
     IncTracker(LsysContext)
     init_options();
+    copyMatchingOptions(other);
 }
 
 LsysContext::LsysContext(const boost::python::dict& locals)
@@ -224,7 +225,7 @@ void LsysContext::init_options()
 	option->setDefault(Compilation::eDefaultCompiler);
 	option->setGlobal(true);
     addExecutionOption(ExecutionOption::Optimization);
-    addMatchingOptions<MatchingEngine>();
+    addMatchingOptions();
     addExecutionOption(ExecutionOption::NoMatch);
     addExecutionOption(ExecutionOption::AxiomDecomposition);
 
@@ -675,6 +676,7 @@ bool LsysContext::__initialise()
   object real_obj = object( handle<>( obj ) );
   if (hasObject(InitialisationFunctionName)){
 	  getObject(InitialisationFunctionName)(real_obj);
+	  activateMatchingOptions();
 	  currentEvent();
 	  return true;
   }

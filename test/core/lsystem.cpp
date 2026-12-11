@@ -6,6 +6,8 @@
 
 #include <atomic>
 #include <cassert>
+#include <condition_variable>
+#include <mutex>
 #include <thread>
 #include <type_traits>
 
@@ -370,6 +372,43 @@ void preserve_context_options_after_copy()
     assert(copy.options.find("String matching"));
 }
 
+void reject_concurrent_execution_and_stop_without_releasing_the_guard()
+{
+    Lsystem system;
+    system.setAxiom({numbered("ConcurrentInput", 1)});
+    system.setDerivationLength(3);
+    std::mutex mutex;
+    std::condition_variable changed;
+    bool entered = false;
+    bool resume = false;
+    system.addProductionRule(LsysRule({capture("ConcurrentInput", "value")}, [&](const MatchArguments&) {
+        std::unique_lock lock(mutex);
+        entered = true;
+        changed.notify_one();
+        changed.wait(lock, [&] { return resume; });
+        return AxialTree{numbered("ConcurrentInput", 2)};
+    }));
+    std::thread worker([&] { assert(value(system.derive()[0]) == 2); });
+    {
+        std::unique_lock lock(mutex);
+        changed.wait(lock, [&] { return entered; });
+        assert(system.isRunning());
+        try {
+            system.derive();
+            assert(false && "A running system must reject concurrent derivation");
+        } catch (const lpy::core::ConcurrentExecution&) {
+        }
+        system.executionContext().stop();
+        assert(system.isRunning());
+        resume = true;
+    }
+    changed.notify_one();
+    worker.join();
+    assert(!system.isRunning());
+    assert(!system.isEarlyReturnEnabled());
+    assert(system.getLastIterationNb() == 1);
+}
+
 void parallel_cpp_production_preserves_order_and_pending_modules()
 {
     Lsystem system;
@@ -536,6 +575,7 @@ NativeStep(value):
     debug_using_stable_positions();
     detach_debugger_during_step();
     preserve_rule_subtype_on_subsystem_import();
+    reject_concurrent_execution_and_stop_without_releasing_the_guard();
     parallel_cpp_production_preserves_order_and_pending_modules();
     record_native_frames();
 }
