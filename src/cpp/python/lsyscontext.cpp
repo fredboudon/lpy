@@ -200,8 +200,7 @@ LsysContext& LsysContext::operator=(const LsysContext& other)
 
 void LsysContext::importContext(const LsysContext& other)
 {
-    declareModules(other.declaredModules());
-    importModuleAttributes(other);
+    importModuleDeclarations(other);
     add_pproductions(other.get_pproductions());
     updateFromContextNamespace(other);
 }
@@ -317,25 +316,16 @@ void LsysContext::clearBackendResources()
 
 void LsysContext::declare(const std::string& modules)
 {
-    for (const auto& declaration : LpyParsing::parse_moddeclist(modules)) {
-        if (declaration.alias) {
-            declareAlias(declaration.name, *declaration.alias);
-        } else if (declaration.hasParameterText) {
-            declareModule(declaration.name, declaration.parameters);
-        } else {
-            declareModule(declaration.name);
-        }
-    }
+    applyModuleDeclarations(LpyParsing::parse_moddeclist(modules));
 }
 
 void LsysContext::undeclare(const std::string& modules)
 {
-    for (const auto& name : LpyParsing::parse_modlist(modules)) {
-        try {
-            undeclareModule(name);
-        } catch (const std::invalid_argument& error) {
-            LsysError(error.what());
-        }
+    const auto names = LpyParsing::parse_modlist(modules);
+    try {
+        undeclareModules(names);
+    } catch (const std::invalid_argument& error) {
+        LsysError(error.what());
     }
 }
 
@@ -350,16 +340,15 @@ void LsysContext::undeclare(core::ModuleClassPtr module)
 
 void LsysContext::setModuleScale(const std::string& modules, int scale)
 {
-	LpyParsing::ModNameList moduleclasses = LpyParsing::parse_modlist(modules);
-	if (moduleclasses.size() > 0){
-		ContextMaintainer cm(this);
-		for(LpyParsing::ModNameList::const_iterator it = moduleclasses.begin();
-			it != moduleclasses.end(); ++it)
-		{
-			core::ModuleClassPtr mod = core::ModuleClassTable::get().getClass(*it);
-			if (mod) { ModuleVTable::ensure(*mod); mod->setScale(scale); }
-		}
-	}
+    const auto names = LpyParsing::parse_modlist(modules);
+    if (names.empty()) return;
+    ContextMaintainer scope(this);
+    setModuleScales(names, scale);
+}
+
+void LsysContext::prepareModuleMetadata(core::ModuleClass& type)
+{
+    ModuleVTable::ensure(type);
 }
 
 /*---------------------------------------------------------------------------*/

@@ -928,26 +928,15 @@ LpyParsing::parse_modlist(std::string::const_iterator& beg,
 						  std::string::const_iterator endpos,
 						  char delim)
 {
-  bool first = true;
-  ModNameList result;
-  std::string::const_iterator _it = beg;
-  while(_it != endpos && *_it != delim){
-	while ((*_it == ' ' || *_it == '\t' || *_it == '\n')&& *_it != delim)++_it;
-	if (_it == endpos || *_it == delim || *_it == ':' || *_it == '#') break;
-	if (!first){
-		if(*_it != ',') LsysSyntaxError("Invalid syntax in module declaration: Wait for ','.");
-		++_it;
-		while (_it != endpos && (*_it == ' ' || *_it == '\t' || *_it == '\n')&& *_it != delim)++_it;
-		if (_it == endpos || *_it == delim)
-			LsysSyntaxError("Invalid syntax in module declaration: Require module name.");
-	}
-	else first = false;
-	std::string::const_iterator bm = _it;
-	while(_it != endpos && *_it != ',' && *_it != ' ' && *_it != '\t' && *_it != '\n' && *_it != ':' && *_it != '=' && *_it != '#' && *_it != delim) ++_it;
-	if (bm != _it) result.push_back(std::string (bm,_it));
-  }
-  beg = _it;
-  return result;
+    if (beg == endpos) return {};
+    try {
+        auto parsed = syntax::parseModuleNames(std::string_view(&*beg, endpos - beg), delim);
+        beg += parsed.end;
+        return std::move(parsed.modules);
+    } catch (const std::runtime_error& error) {
+        LsysSyntaxError(error.what());
+    }
+    return {};
 }
 
 /*---------------------------------------------------------------------------*/

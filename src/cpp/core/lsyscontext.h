@@ -18,6 +18,7 @@ namespace lpy::core {
 
 class LsysContextWithProduction;
 class Lsystem;
+namespace syntax { struct ModuleDeclaration; }
 
 enum class DerivationHook { Start, End, StartEach, EndEach, PostDraw, StartInterpretation, EndInterpretation };
 
@@ -94,6 +95,9 @@ public:
     bool isDeclared(const std::string& name) const;
     ModuleClassPtr declareModule(const std::string& name, const std::vector<std::string>& parameters);
     void declareModules(const ModuleClassList& types);
+    void applyModuleDeclarations(const std::vector<syntax::ModuleDeclaration>& declarations);
+    void undeclareModules(const std::vector<std::string>& names);
+    void setModuleScales(const std::vector<std::string>& names, int scale);
     void declareAlias(const std::string& alias, const ModuleClassPtr& type);
     ModuleClassPtr declareAlias(const std::string& alias, const std::string& target);
     void undeclareModule(const ModuleClassPtr& type);
@@ -147,7 +151,13 @@ protected:
     static void validateScopedAliasName(const std::string& name);
     void clearDeclarations();
     void setModuleAttributes(const ModuleClassPtr& type, std::shared_ptr<ModuleClassAttributes> attributes);
-    void importModuleAttributes(const LsysContext& other);
+    void importModuleDeclarations(const LsysContext& other);
+    virtual void prepareModuleMetadata(ModuleClass&) {}
+
+    using LoadedAliases = std::vector<std::pair<std::string, ModuleClassPtr>>;
+    using LoadedAttributes = std::vector<std::pair<ModuleClassPtr, std::shared_ptr<ModuleClassAttributes>>>;
+    void replaceLoadedDeclarations(const ModuleClassList& modules, const LoadedAliases& aliases,
+                                   LoadedAttributes attributes);
 
     struct Declarations {
         ModuleClassList modules;

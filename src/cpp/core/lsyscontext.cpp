@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #include "lsyscontext.h"
+#include "parsing/lpy_parser.h"
 #include <exception>
 #include <mutex>
 
@@ -420,9 +421,57 @@ void LsysContext::setModuleAttributes(const ModuleClassPtr& type, std::shared_pt
     if (isCurrent()) type->setContextAttributes(std::move(attributes));
 }
 
-void LsysContext::importModuleAttributes(const LsysContext& other)
+void LsysContext::importModuleDeclarations(const LsysContext& other)
 {
+    declareModules(other.modules_);
     for (const auto& [type, attributes] : other.attributes_) attributes_.insert_or_assign(type, attributes);
+}
+
+void LsysContext::applyModuleDeclarations(const std::vector<syntax::ModuleDeclaration>& declarations)
+{
+    for (const auto& entry : declarations) {
+        if (entry.alias) declareAlias(entry.name, *entry.alias);
+        else if (entry.hasParameterText) declareModule(entry.name, entry.parameters);
+        else declareModule(entry.name);
+    }
+}
+
+void LsysContext::undeclareModules(const std::vector<std::string>& names)
+{
+    for (const auto& name : names) undeclareModule(name);
+}
+
+void LsysContext::setModuleScales(const std::vector<std::string>& names, int scale)
+{
+    if (names.empty()) return;
+    ContextMaintainer scope(this);
+    for (const auto& name : names) {
+        if (auto type = ModuleClassTable::get().getClass(name)) {
+            prepareModuleMetadata(*type);
+            type->setScale(scale);
+        }
+    }
+}
+
+void LsysContext::replaceLoadedDeclarations(const ModuleClassList& modules, const LoadedAliases& aliases,
+                                            LoadedAttributes attributes)
+{
+    struct StagedContext : LsysContext {
+        StagedContext() : LsysContext(OptionRegistration::Deferred) {}
+    } loaded;
+    loaded.declareModules(modules);
+    for (auto& [type, metadata] : attributes) loaded.setModuleAttributes(type, std::move(metadata));
+    for (const auto& [name, type] : aliases) loaded.declareAlias(name, type);
+    Declarations declarations;
+    loaded.swapDeclarations(declarations);
+    try {
+        swapDeclarations(declarations);
+    } catch (...) {
+        swapDeclarations(declarations);
+        throw;
+    }
+    resetDerivationState();
+    if (auto* production = productionContext()) production->reset_nproduction();
 }
 
 void LsysContext::attachModuleAttributes()

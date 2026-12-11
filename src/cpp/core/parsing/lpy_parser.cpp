@@ -54,6 +54,34 @@ std::size_t skipHorizontalSpace(std::string_view source, std::size_t position, s
     return std::min(source.find_first_not_of(" \t\r", position), limit);
 }
 
+ModuleNames parseModuleNames(std::string_view source, char delimiter)
+{
+    ModuleNames result{{}, 0};
+    std::size_t& pos = result.end;
+    const auto space = [](char c) { return c == ' ' || c == '\t' || c == '\n'; };
+    const auto skipSpaces = [&] {
+        while (pos < source.size() && source[pos] != delimiter && space(source[pos])) ++pos;
+    };
+    bool first = true;
+    while (pos < source.size() && source[pos] != delimiter) {
+        skipSpaces();
+        if (pos == source.size() || source[pos] == delimiter || source[pos] == ':' || source[pos] == '#') break;
+        if (!first) {
+            if (source[pos] != ',') throw std::runtime_error("Invalid syntax in module declaration: Wait for ','.");
+            ++pos;
+            skipSpaces();
+            if (pos == source.size() || source[pos] == delimiter)
+                throw std::runtime_error("Invalid syntax in module declaration: Require module name.");
+        }
+        first = false;
+        const auto start = pos;
+        while (pos < source.size() && source[pos] != delimiter && !space(source[pos]) &&
+               std::string_view(",:=#").find(source[pos]) == std::string_view::npos) ++pos;
+        if (pos != start) result.modules.emplace_back(source.substr(start, pos - start));
+    }
+    return result;
+}
+
 ModuleDeclarations parseModuleDeclarations(std::string_view source, char delimiter, bool allowVariadicParameters)
 {
     return parseModuleDeclarations(source, source, delimiter, allowVariadicParameters, nullptr);

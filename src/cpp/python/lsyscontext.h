@@ -302,6 +302,7 @@ protected:
 
   void resetBackendState() override;
   void clearBackendResources() override;
+  void prepareModuleMetadata(core::ModuleClass& type) override;
 
 #ifdef PRODUCTION_PER_THREAD
   mutable QThreadStorage<PendingProduction*> pendingProduction_;

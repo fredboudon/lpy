@@ -66,27 +66,6 @@ private:
         return {};
     }
 
-    using LoadedAliases = std::vector<std::pair<std::string, core::ModuleClassPtr>>;
-    using LoadedAttributes = std::vector<std::pair<core::ModuleClassPtr, std::shared_ptr<core::ModuleClassAttributes>>>;
-
-    void replaceLoadedDeclarations(const core::ModuleClassList& modules, const LoadedAliases& aliases,
-                                   LoadedAttributes attributes) {
-        LsysContext loaded;
-        loaded.declareModules(modules);
-        for (auto& [type, metadata] : attributes) loaded.setModuleAttributes(type, std::move(metadata));
-        for (const auto& [name, type] : aliases) loaded.declareAlias(name, type);
-        Declarations declarations;
-        loaded.swapDeclarations(declarations);
-        try {
-            swapDeclarations(declarations);
-        } catch (...) {
-            swapDeclarations(declarations);
-            throw;
-        }
-        resetDerivationState();
-        reset_nproduction();
-    }
-
     PendingProduction* productionBuffer(bool) const override { return &production_; }
     mutable PendingProduction production_;
 };

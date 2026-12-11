@@ -52,6 +52,13 @@ ModuleDeclarations parseModuleDeclarations(std::string_view source, std::string_
                                            char delimiter, bool allowVariadicParameters,
                                            ModuleParameterParser parseParameters);
 
+struct ModuleNames {
+    std::vector<std::string> modules;
+    std::size_t end;
+};
+
+LPY_API ModuleNames parseModuleNames(std::string_view source, char delimiter = '\n');
+
 struct ModuleMetadata {
     std::optional<std::string> scale;
     std::vector<std::string> bases;

@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #include "cpp/lsystem.h"
+#include "core/parsing/lpy_parser.h"
 #include "core/render/plot.h"
 #include "core/render/text.h"
 
@@ -322,6 +323,21 @@ void run_with_a_minimal_backend()
     assert(animated == second && displayed == 3);
 }
 
+void apply_shared_module_declarations()
+{
+    namespace syntax = lpy::core::syntax;
+    lpy::cpp::LsysContext context;
+    lpy::core::ContextMaintainer scope(&context);
+    context.applyModuleDeclarations(syntax::parseModuleDeclarations("BatchModule(weight), BatchAlias=BatchModule").modules);
+    assert(context.isDeclared("BatchModule") && context.isDeclared("BatchAlias"));
+    const auto names = syntax::parseModuleNames("BatchModule, BatchAlias   # metadata");
+    assert((names.modules == std::vector<std::string>{"BatchModule", "BatchAlias"}));
+    context.setModuleScales(names.modules, 3);
+    assert(lpy::core::ModuleClassTable::get().find("BatchAlias")->getScale() == 3);
+    context.undeclareModules({"BatchAlias", "BatchModule"});
+    assert(!context.isDeclared("BatchModule") && !context.isDeclared("BatchAlias"));
+}
+
 void parallel_cpp_production_preserves_order_and_pending_modules()
 {
     Lsystem system;
@@ -447,6 +463,7 @@ int main()
     static_assert(std::is_base_of_v<LPY(core::Lsystem), Lsystem>);
     derive_with_polymorphic_core();
     run_with_a_minimal_backend();
+    apply_shared_module_declarations();
     static_assert(std::is_same_v<decltype(std::declval<Lsystem&>().derive()), LPY(core::AxialTree)>);
     {
         Lsystem system;
