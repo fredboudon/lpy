@@ -72,6 +72,7 @@ public:
     std::size_t getGroupId() const { return groupId_; }
     void setGroupId(std::size_t id) { groupId_ = id; }
     bool hasQuery() const { return hasQuery_; }
+    virtual bool supportsParallelProduction() const { return false; }
     using Position = AxialTree::const_iterator;
     using AcceptPosition = std::function<bool(Position)>;
     virtual bool rewriteProduction(const AxialTree& source, Position position, AxialTree& destination,

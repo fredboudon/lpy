@@ -9,6 +9,7 @@
 #include <iterator>
 #include <memory>
 #include <limits>
+#include <mutex>
 #include <stdexcept>
 #include <string>
 #include <unordered_map>
@@ -356,6 +357,7 @@ public:
     void retainDeclarations(bool retain) { retain_ = retain; }
 
     std::size_t size() const {
+        const std::lock_guard lock(mutex_);
         std::size_t count = 0;
         for (const auto& entry : ids_) if (!entry.second.expired()) ++count;
         return count;
@@ -364,6 +366,7 @@ public:
 
     ModuleClassPtr declare(const std::string& name) { return declare(name, kindForName(name)); }
     ModuleClassPtr declare(const std::string& name, ModuleKind kind) {
+        const std::lock_guard lock(mutex_);
         if (auto existing = findRegistered(name)) {
             if (existing->isActive()) warn("Redeclaration of module '" + name + "'.");
             else activate(existing);
@@ -381,16 +384,19 @@ public:
     }
     bool declare(ModuleClass* type);
     void activate(const ModuleClassPtr& type, bool active = true) {
+        const std::lock_guard lock(mutex_);
         type->activate(active);
         if (active && !isDeclared(type.get())) declare(type.get());
     }
 
     ModuleClassPtr getClass(const std::string& name) {
+        const std::lock_guard lock(mutex_);
         if (auto type = find(name)) return type;
         if (mandatory_declaration) throw std::invalid_argument("Undefined module '" + name + "'.");
         return declare(name);
     }
     ModuleClassPtr getClass(const std::string& name, ModuleKind kind) {
+        const std::lock_guard lock(mutex_);
         if (auto type = findRegistered(name)) {
             if (type->kind() != kind) throw std::invalid_argument("Conflicting kind for module '" + name + "'.");
             if (type->isActive()) return type;
@@ -404,15 +410,18 @@ public:
     }
     ModuleClassPtr find(const std::string& name) const { return active(findRegistered(name)); }
     ModuleClassPtr find(std::size_t id) const {
+        const std::lock_guard lock(mutex_);
         const auto found = ids_.find(id);
         return found == ids_.end() ? ModuleClassPtr{} : active(found->second.lock());
     }
     bool isDeclared(const ModuleClass* type) const {
+        const std::lock_guard lock(mutex_);
         const auto found = ids_.find(type->getId());
         return found != ids_.end() && found->second.lock().get() == type;
     }
 
     ModuleClassPtr alias(const std::string& aliasName, const std::string& name) {
+        const std::lock_guard lock(mutex_);
         auto type = findRegistered(name);
         if (!type) throw std::invalid_argument("Undefined module '" + name + "' for alias.");
         if (aliasName == name && type->isActive()) {
@@ -423,6 +432,7 @@ public:
         return type;
     }
     void alias(const std::string& aliasName, const ModuleClassPtr& type) {
+        const std::lock_guard lock(mutex_);
         if (!type || type->registry_.lock() != lifetime_)
             throw std::invalid_argument("Module class belongs to a different registry");
         if (!type->isActive()) throw std::invalid_argument("Inactive module '" + type->name + "' for alias.");
@@ -435,6 +445,7 @@ public:
     }
 
     ModuleClassList getClasses(bool includeInactive = false) const {
+        const std::lock_guard lock(mutex_);
         ModuleClassList classes;
         for (const auto& entry : ids_) {
             if (auto type = entry.second.lock(); type && (includeInactive || type->isActive()))
@@ -443,6 +454,7 @@ public:
         return classes;
     }
     std::vector<std::string> getNames() const {
+        const std::lock_guard lock(mutex_);
         std::vector<std::string> names;
         for (const auto& entry : names_)
             if (active(entry.second.lock())) names.push_back(entry.first);
@@ -450,6 +462,7 @@ public:
     }
 
     bool remove(const std::string& name) {
+        const std::lock_guard lock(mutex_);
         const auto found = names_.find(name);
         if (found == names_.end()) return false;
         const auto type = active(found->second.lock());
@@ -473,6 +486,7 @@ public:
     }
 
     bool remove(const ModuleClass* type) {
+        const std::lock_guard lock(mutex_);
         if (!isDeclared(type)) return false;
         const auto id = type->getId();
         for (auto it = names_.begin(); it != names_.end();) {
@@ -486,6 +500,7 @@ public:
 
     template<class Iterator>
     ModuleClassPtr findPrefix(Iterator begin, Iterator end, std::size_t& length) const {
+        const std::lock_guard lock(mutex_);
         length = 0;
         for (auto size = std::min(maxNameLength_, static_cast<std::size_t>(std::distance(begin, end)));
              size > 0; --size) {
@@ -498,17 +513,22 @@ public:
     }
 
     void clear() {
+        const std::lock_guard lock(mutex_);
         names_.clear();
         ids_.clear();
         retained_.clear();
         maxNameLength_ = 0;
     }
-    std::size_t maxId() const { return nextId_; }
+    std::size_t maxId() const {
+        const std::lock_guard lock(mutex_);
+        return nextId_;
+    }
 
 private:
     ModuleClassTable() { IncTracker(ModuleClassTable) }
 
     void forgetClass(const ModuleClass& type) {
+        const std::lock_guard lock(mutex_);
         const auto forgetName = [&](const std::string& name) {
             const auto found = names_.find(name);
             if (found != names_.end() && found->second.expired()) names_.erase(found);
@@ -538,6 +558,7 @@ private:
         return type && type->isActive() ? type : ModuleClassPtr{};
     }
     ModuleClassPtr findRegistered(const std::string& name) const {
+        const std::lock_guard lock(mutex_);
         const auto found = names_.find(name);
         return found == names_.end() ? ModuleClassPtr{} : found->second.lock();
     }
@@ -547,6 +568,7 @@ private:
         maxNameLength_ = std::max(maxNameLength_, name.size());
     }
 
+    mutable std::recursive_mutex mutex_;
     std::unordered_map<std::string, std::weak_ptr<ModuleClass>> names_;
     std::unordered_map<std::size_t, std::weak_ptr<ModuleClass>> ids_;
     std::unordered_map<std::size_t, ModuleClassPtr> retained_;
@@ -559,6 +581,7 @@ private:
 
 inline bool ModuleClassTable::declare(ModuleClass* type)
 {
+    const std::lock_guard lock(mutex_);
     if (!type || type->registry_.lock() != lifetime_)
         throw std::invalid_argument("Module class belongs to a different registry");
     if (isDeclared(type)) {

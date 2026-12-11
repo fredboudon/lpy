@@ -3,6 +3,7 @@
 
 #include "lsystem.h"
 #include "debugger.h"
+#include "parallelproduction.h"
 #include "render/scene_cache.h"
 
 namespace lpy::core {
@@ -15,6 +16,9 @@ public:
     using Arguments = typename Rule::Arguments;
     using RuleMap = RulePtrMap<Rule>;
     using Debugger = core::Debugger<Rule>;
+
+    void setProductionThreadCount(std::size_t count) { productionThreadCount_ = std::max<std::size_t>(1, count); }
+    std::size_t productionThreadCount() const { return productionThreadCount_; }
 
     bool hasDebugger() const { return bool(debugger_); }
     void clearDebugger() { debugger_.reset(); }
@@ -108,6 +112,7 @@ protected:
     }
 
     virtual void prepareProductionQueries(String&) {}
+    virtual bool supportsParallelSource(const String&) const { return false; }
     virtual bool parallelProductionEnabled() const { return false; }
     virtual RewriteResult parallelProduction(String&, const RuleMap&, eDirection) {
         throw std::logic_error("Parallel production is unavailable");
@@ -288,13 +293,46 @@ protected:
             return debugRewrite(source, rules, direction, *debugger, execute);
         }
         if (parallel) return parallelProduction(source, rules, direction);
+        if (productionThreadCount_ > 1 && source.size() > 1 && rules.supportsParallelProduction() &&
+            supportsParallelSource(source) &&
+            std::none_of(source.cbegin(), source.cend(), [](const auto& module) { return module.isCut(); })) {
+            auto* production = context.productionContext();
+            if (!production || !production->hasPendingProduction())
+                return rewriteParallel(source, rules, direction, context.brackectMappingOptimLevel(), production);
+        }
         return rewriteRange(source, rules, 0, source.size(), direction, true, context.brackectMappingOptimLevel());
     }
 
     bool inheritanceEnabled() const { return Rule::Matching::isInheritanceModuleMatchingActivated(); }
 
 private:
+    RewriteResult rewriteParallel(const String& source, const RuleMap& rules, eDirection direction,
+                                  int bracketMapping, LsysContextWithProduction* context) const {
+        const auto count = std::min(productionThreadCount_, source.size());
+        const auto quotient = source.size() / count;
+        const auto remainder = source.size() % count;
+        std::vector<RewriteResult> parts(count);
+        runProductionTasks(count, [&](std::size_t task) {
+            const auto index = direction == eForward ? task : count - 1 - task;
+            const auto start = index * quotient + std::min(index, remainder);
+            const auto length = quotient + (index < remainder ? 1 : 0);
+            const auto apply = [&](const Rule& rule, String& output, const Arguments& captures,
+                                   Iterator, Iterator, eDirection dir) {
+                LsysContextWithProduction::ProductionScope scope(context);
+                return rule.applyTo(output, captures, nullptr, dir);
+            };
+            parts[index] = rewriteRange(source, rules, start, length, direction, true, bracketMapping, apply);
+        });
+        RewriteResult result;
+        for (const auto& part : parts) {
+            result.output.append(part.output);
+            result.matched = result.matched || part.matched;
+        }
+        return result;
+    }
+
     std::shared_ptr<Debugger> debugger_;
+    std::size_t productionThreadCount_ = 1;
 
     // Decomposition and interpretation groups contain only host rules.
     template<bool Mixed = false, class Accept, class Apply>

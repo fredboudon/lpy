@@ -825,6 +825,45 @@ endlsystem
     del first
 
 
+def test_compiled_cpp_rules_can_opt_into_parallel_production():
+    system = LsystemCpp()
+    system.setCode("""\
+module ParallelSeed(int x), ParallelOut(int x)
+Axiom: ParallelSeed(1) ParallelSeed(2) ParallelSeed(3) ParallelSeed(4)
+production:
+ParallelSeed(x):
+    nproduce ParallelOut(x)
+    produce ParallelOut(x+10)
+""")
+    system.setProductionRuleParallelizable(0)
+    expected = [("ParallelOut", [value]) for value in (1, 11, 2, 12, 3, 13, 4, 14)]
+    for count in (1, 2, 4):
+        system.productionThreadCount = count
+        assert [(module.name, module.args) for module in system.derive()] == expected
+
+
+def test_cpp_rule_with_python_callback_keeps_sequential_execution():
+    import threading
+
+    system = LsystemCpp()
+    caller = threading.get_ident()
+    calls = []
+
+    def production(captures):
+        calls.append(threading.get_ident())
+        return [system.makeModule("CallbackOut", captures[0])]
+
+    predecessor = PatternModuleCpp("CallbackInput", [PatternArgumentCpp.capture("x")])
+    system.addProductionRule(LsysRuleCpp([predecessor], production))
+    system.axiom = [system.makeModule("CallbackInput", index) for index in range(4)]
+    system.setProductionRuleParallelizable(0)
+    system.productionThreadCount = 4
+    assert [(module.name, module.args) for module in system.derive()] == [
+        ("CallbackOut", [index]) for index in range(4)
+    ]
+    assert calls == [caller] * 4
+
+
 def test_typed_records_survive_makestring_and_module_reinsertion():
     system = LsystemCpp()
     system.setCode("""\

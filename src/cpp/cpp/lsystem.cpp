@@ -675,6 +675,13 @@ void Lsystem::reloadModel(std::string source, const std::string& filename)
     }
 }
 
+bool Lsystem::supportsParallelSource(const core::AxialTree& source) const
+{
+    return std::all_of(source.cbegin(), source.cend(), [](const core::ParamModule& module) {
+        return module.hasArgumentLayout<NativeArguments>() || (!module.turtleAdapter() && module.empty());
+    });
+}
+
 ParamModule Lsystem::makeBackendModule(const std::string& name, const std::vector<ParameterValue>& values) const {
     if (moduleFactory_) return moduleFactory_(name, values);
     return dynamicModule(resolveModuleClass(name), values);

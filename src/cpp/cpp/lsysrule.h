@@ -77,6 +77,15 @@ public:
     }
     std::string name() const { return formatHeader(); }
 
+    void setParallelizable(bool enabled) { parallelizable_ = enabled; }
+    void requireSerialExecution() { requiresSerialExecution_ = true; }
+    bool supportsParallelProduction() const override {
+        if (!parallelizable_ || requiresSerialExecution_ || !isContextFree() ||
+            predecessor().size() != 1 || getConsiderFilter()) return false;
+        const auto kind = predecessor().begin()->getClass()->kind();
+        return kind == core::ModuleKind::Symbol || kind == core::ModuleKind::Request;
+    }
+
 private:
     friend class Lsystem;
 
@@ -111,6 +120,8 @@ private:
         return Production(context->finishProduction(std::move(modules)).value());
     }
 
+    bool parallelizable_ = false;
+    bool requiresSerialExecution_ = false;
     ProductionBody body_;
     std::shared_ptr<const ModuleFilter> ownedFilter_;
 };

@@ -18,6 +18,23 @@ ContextStack& stack()
 }
 } // namespace
 
+LsysContextWithProduction::ProductionScope*& LsysContextWithProduction::activeProductionScope()
+{
+    static thread_local ProductionScope* scope = nullptr;
+    return scope;
+}
+
+LsysContextWithProduction::ProductionScope::ProductionScope(LsysContextWithProduction* context)
+    : context_(context), previous_(activeProductionScope())
+{
+    activeProductionScope() = this;
+}
+
+LsysContextWithProduction::ProductionScope::~ProductionScope()
+{
+    activeProductionScope() = previous_;
+}
+
 LsysContext::LsysContext()
 {
     // Keep both shared registries alive through destruction of static contexts.

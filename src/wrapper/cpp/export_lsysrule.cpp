@@ -87,11 +87,13 @@ LsysRule* make_rule(const bp::object& predecessor, const bp::object& body, const
     patterns.right = pattern_string(right);
     patterns.newLeft = pattern_string(newLeft);
     patterns.newRight = pattern_string(newRight);
-    return new LsysRule(std::move(patterns), [body](const MatchArguments& captures) -> std::optional<core::AxialTree> {
+    auto rule = std::make_unique<LsysRule>(std::move(patterns), [body](const MatchArguments& captures) -> std::optional<core::AxialTree> {
         const bp::object result = body(MatchValueConverter{}(captures));
         if (result.is_none()) return std::nullopt;
         return module_string(result);
     }, id, group, prefix);
+    rule->requireSerialExecution();
+    return rule.release();
 }
 
 bp::object apply(const LsysRule& rule, const bp::object& captures)

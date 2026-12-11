@@ -116,6 +116,25 @@ Use ``executionContext()`` to access the common context for operations such
 as selecting a rule group or changing direction. The typed ``context()``
 accessors are also available.
 
+Parallel C++ production
+-----------------------
+
+A C++ system defaults to one production thread. Set
+``system.setProductionThreadCount(4)`` in C++ or
+``system.productionThreadCount = 4`` on ``LsystemCpp`` in Python to allow
+up to four workers. Opt a loaded production rule in with
+``system.setProductionRuleParallelizable(index, group)``. For rules created
+in C++, call ``rule.setParallelizable(true)`` before adding the rule.
+
+The opt-in requires independent rule bodies. A rule may use ``nproduce``
+and return a production, with the same ordering as in sequential derivation.
+Concurrent bodies must avoid order-dependent effects and mutation of shared
+model state. The first implementation parallelizes single-symbol,
+context-free productions. A step uses the sequential path if an active rule
+is ineligible, the input contains a cut or foreign parameters, the context
+already has a pending production, or a debugger is attached. Rules backed
+by a Python callback are always sequential.
+
 Axiom and rule groups
 --------------------
 

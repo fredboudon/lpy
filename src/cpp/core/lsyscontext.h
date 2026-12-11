@@ -170,25 +170,40 @@ private:
 // Shared production operations with storage selected by the backend.
 class LsysContextWithProduction : public LsysContext {
 public:
+    class LPY_API ProductionScope {
+    public:
+        explicit ProductionScope(LsysContextWithProduction* context);
+        ~ProductionScope();
+        ProductionScope(const ProductionScope&) = delete;
+        ProductionScope& operator=(const ProductionScope&) = delete;
+
+    private:
+        friend class LsysContextWithProduction;
+        LsysContextWithProduction* context_;
+        ProductionScope* previous_;
+        ProductionBuffer buffer_;
+    };
+
     LsysContextWithProduction* productionContext() final { return this; }
     static LsysContextWithProduction* currentProductionContext() {
+        if (const auto* scope = activeProductionScope()) return scope->context_;
         auto* context = activeContext();
         return context ? context->productionContext() : nullptr;
     }
 
-    void nproduce(const AxialTree& production) { productionBuffer(true)->append(production); }
-    void reset_nproduction() { if (auto* buffer = productionBuffer(false)) buffer->reset(); }
+    void nproduce(const AxialTree& production) { activeProductionBuffer(true)->append(production); }
+    void reset_nproduction() { if (auto* buffer = activeProductionBuffer(false)) buffer->reset(); }
     AxialTree get_nproduction() const {
-        const auto* buffer = productionBuffer(false);
+        const auto* buffer = activeProductionBuffer(false);
         return buffer ? buffer->get() : AxialTree{};
     }
-    void set_nproduction(const AxialTree& production) { productionBuffer(true)->set(production); }
+    void set_nproduction(const AxialTree& production) { activeProductionBuffer(true)->set(production); }
     bool hasPendingProduction() const {
-        const auto* buffer = productionBuffer(false);
+        const auto* buffer = activeProductionBuffer(false);
         return buffer && !buffer->get().empty();
     }
     std::optional<AxialTree> finishProduction(std::optional<AxialTree> production) {
-        auto* buffer = productionBuffer(false);
+        auto* buffer = activeProductionBuffer(false);
         return buffer ? buffer->finish(std::move(production)) : std::move(production);
     }
 
@@ -196,6 +211,14 @@ protected:
     using PendingProduction = ProductionBuffer;
 
     virtual PendingProduction* productionBuffer(bool create) const = 0;
+
+private:
+    static LPY_API ProductionScope*& activeProductionScope();
+    PendingProduction* activeProductionBuffer(bool create) const {
+        if (auto* scope = activeProductionScope(); scope && scope->context_ == this)
+            return &scope->buffer_;
+        return productionBuffer(create);
+    }
 };
 
 } // namespace core

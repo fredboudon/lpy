@@ -32,9 +32,13 @@ public:
         : index_(rules, direction, Rule::Matching::isInheritanceModuleMatchingActivated()),
           size_(rules.size()), mixed_(std::any_of(rules.begin(), rules.end(), [](const LsysRule* rule) {
               return dynamic_cast<const Rule*>(rule) == nullptr;
-          })) {}
+          })), parallelizable_(!mixed_ && !rules.empty() &&
+              std::all_of(rules.begin(), rules.end(), [](const LsysRule* rule) {
+                  return rule->supportsParallelProduction();
+              })) {}
 
     bool hasForeignRules() const { return mixed_; }
+    bool supportsParallelProduction() const { return parallelizable_; }
 
     template<bool Mixed, class Predicate, class Foreign>
     bool anyCandidate(std::size_t classId, Predicate matches, Foreign foreign) const {
@@ -57,6 +61,7 @@ private:
     RuleIndex index_;
     std::size_t size_ = 0;
     bool mixed_ = false;
+    bool parallelizable_ = false;
 };
 
 } // namespace lpy::core

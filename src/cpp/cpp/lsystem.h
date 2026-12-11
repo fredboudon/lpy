@@ -26,12 +26,19 @@ public:
     void addDecompositionRule(const LsysRule& rule, std::size_t group = 0) { addRule(rule, eDecomposition, group); }
     void addInterpretationRule(const LsysRule& rule, std::size_t group = 0) { addRule(rule, eInterpretation, group); }
 
+    void setProductionRuleParallelizable(std::size_t index, std::size_t group = 0, bool enabled = true) {
+        auto& rule = backendRule(*rules_.at(group).getGroup(eProduction).at(index));
+        rule.setParallelizable(enabled);
+        ++ruleRevision_;
+    }
+
     LsysContext& context() { return *Base::context(); }
     const LsysContext& context() const { return *Base::context(); }
     using Base::getDebugger;
     using Base::setDebugger;
 
 private:
+    LPY_CPP_API bool supportsParallelSource(const core::AxialTree& source) const override;
     void clearBackendState() { moduleFactory_ = {}; }
     LPY_CPP_API ParamModule makeBackendModule(const std::string& name, const std::vector<ParameterValue>& values) const;
     LsysContext& backendContext() const { return context_; }

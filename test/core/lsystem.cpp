@@ -3,7 +3,9 @@
 #include "core/render/plot.h"
 #include "core/render/text.h"
 
+#include <atomic>
 #include <cassert>
+#include <thread>
 #include <type_traits>
 
 namespace {
@@ -297,6 +299,95 @@ void run_with_a_minimal_backend()
     assert(animated == second && displayed == 3);
 }
 
+void parallel_cpp_production_preserves_order_and_pending_modules()
+{
+    Lsystem system;
+    system.setDerivationLength(1);
+    AxialTree source;
+    source.append(MatchModule("["));
+    for (std::int64_t index = 0; index < 32; ++index)
+        source.append(numbered("ParallelInput", index));
+    source.append(MatchModule("]"));
+    system.setAxiom(source);
+
+    const auto caller = std::this_thread::get_id();
+    std::atomic<bool> usedWorker{false};
+    bool fail = false;
+    LsysRule rule({capture("ParallelInput", "value")}, [&](const MatchArguments& arguments) {
+        const auto input = std::get<std::int64_t>(std::get<PatternValue>(arguments[0].value));
+        if (std::this_thread::get_id() != caller) usedWorker.store(true);
+        assert(lpy::core::LsysContextWithProduction::currentProductionContext() == &system.context());
+        lpy::cpp::nproduce({numbered("ParallelBefore", input)});
+        lpy::cpp::nproduce({numbered("ParallelDuring", input)});
+        if (fail && input == 0) throw std::runtime_error("parallel rule failed");
+        return AxialTree{numbered("ParallelAfter", input)};
+    });
+    rule.setParallelizable(true);
+    system.addProductionRule(rule);
+
+    const auto check = [&](auto direction) {
+        system.setDirection(direction);
+        system.setProductionThreadCount(1);
+        const auto sequential = system.derive();
+        assert(sequential.size() == 98);
+        assert(sequential[1].name() == "ParallelBefore" && value(sequential[1]) == 0);
+        usedWorker.store(false);
+        system.setProductionThreadCount(4);
+        assert(system.derive() == sequential);
+        assert(usedWorker.load());
+        assert(system.context().get_nproduction().empty());
+    };
+    check(lpy::core::eForward);
+    check(lpy::core::eBackward);
+
+    system.setDirection(lpy::core::eForward);
+    fail = true;
+    try {
+        system.derive();
+        assert(false);
+    } catch (const std::runtime_error& error) {
+        assert(std::string(error.what()) == "parallel rule failed");
+    }
+    assert(system.getAxiom() == source);
+    assert(system.context().get_nproduction().empty());
+    assert(!system.isCurrent());
+    fail = false;
+    check(lpy::core::eForward);
+
+    auto withCut = source;
+    withCut.insertAt(10, MatchModule("%"));
+    usedWorker.store(false);
+    const auto skipped = system.derive(withCut);
+    assert(!usedWorker.load());
+    system.setProductionThreadCount(1);
+    assert(system.derive(withCut) == skipped);
+
+    system.setProductionThreadCount(4);
+    system.context().set_nproduction({numbered("ParallelPending", 1)});
+    usedWorker.store(false);
+    system.derive();
+    assert(!usedWorker.load());
+    assert(system.context().get_nproduction().empty());
+
+    system.setProductionRuleParallelizable(0, 0, false);
+    usedWorker.store(false);
+    system.derive();
+    assert(!usedWorker.load());
+
+    Lsystem multi;
+    multi.setProductionThreadCount(4);
+    multi.setAxiom(source);
+    LsysRule pair({capture("ParallelInput", "left"), capture("ParallelInput", "right")},
+                  [&](const MatchArguments&) {
+        if (std::this_thread::get_id() != caller) usedWorker.store(true);
+        return AxialTree{numbered("ParallelPair", 1)};
+    });
+    pair.setParallelizable(true);
+    multi.addProductionRule(pair);
+    assert(multi.derive().size() == 18);
+    assert(!usedWorker.load());
+}
+
 void record_native_frames()
 {
     Lsystem system;
@@ -371,5 +462,6 @@ NativeStep(value):
     debug_using_stable_positions();
     detach_debugger_during_step();
     preserve_rule_subtype_on_subsystem_import();
+    parallel_cpp_production_preserves_order_and_pending_modules();
     record_native_frames();
 }

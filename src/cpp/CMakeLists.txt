@@ -28,7 +28,7 @@ foreach(component IN LISTS lpy_components)
 endforeach()
 
 target_compile_features(lpy-core PUBLIC cxx_std_17)
-target_link_libraries(lpy-core PUBLIC PlantGL::PlantGL)
+target_link_libraries(lpy-core PUBLIC PlantGL::PlantGL PRIVATE Threads::Threads)
 target_link_libraries(lpy-cpp PUBLIC lpy-core Boost::headers PRIVATE Qt${QT_VERSION_MAJOR}::Core ${CMAKE_DL_LIBS})
 
 foreach(component IN ITEMS core cpp)
