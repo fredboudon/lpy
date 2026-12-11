@@ -32,6 +32,8 @@
 #include "modulevtable.h"
 #include "matching.h"
 #include "lpy_parser.h"
+#include "codegen/source_generator.h"
+#include "source_parser.h"
 #include "../core/lsystembuilder.h"
 #include "../core/parsing/lexical.h"
 #include "../core/parsing/pattern.h"
@@ -166,18 +168,6 @@ float LpyParsing::getFormatVersion(std::string::const_iterator& it, std::string:
 
 using SourceIterator = std::string::const_iterator;
 
-struct ParsedModule {
-    std::size_t id;
-    std::string rawArguments;
-    std::vector<std::string> arguments;
-    bool hasUnpacking = false;
-    bool isInsertion = false;
-};
-
-static std::string emitPythonLstring(const std::vector<ParsedModule>& modules);
-static std::string emitParametricProduction(const std::vector<ParsedModule>& modules,
-                                            std::size_t sourceLines, size_t* pprod_id = nullptr);
-
 static std::size_t pythonStringEnd(std::string_view source, std::size_t start)
 {
     const char quote = source[start];
@@ -201,7 +191,7 @@ static void checkLstringComment(std::string_view source, std::size_t pos, int li
     }
 }
 
-static std::string pythonLayout(std::string_view source)
+std::string pythonLayout(std::string_view source)
 {
     std::string layout(source);
     for (std::size_t pos = 0; pos < source.size();) {
@@ -294,7 +284,7 @@ static syntax::LstringComment pythonLstringComment(std::string_view source, int 
     };
 }
 
-static syntax::LstringNode readPythonLstring(std::string_view source, syntax::SourceSpan span,
+syntax::LstringNode readPythonLstring(std::string_view source, syntax::SourceSpan span,
                                             SourceIterator origin, char delimiter, bool production, int lineno)
 {
     try {
@@ -359,7 +349,7 @@ static ParsedModule materializePythonModule(const syntax::LstringModule& module,
     return parsed;
 }
 
-static std::vector<ParsedModule> materializePythonLstring(const syntax::LstringNode& node, std::string_view source)
+std::vector<ParsedModule> materializePythonLstring(const syntax::LstringNode& node, std::string_view source)
 {
     std::vector<ParsedModule> modules;
     modules.reserve(node.modules.size());
@@ -493,8 +483,8 @@ void LpyParsing::parsePatternArguments(PatternModule& module, const std::string&
     }
 }
 
-static syntax::CodeBody parsePythonBody(const std::string& source, std::string_view layout,
-                                       syntax::SourceSpan span, syntax::CodeScope scope, bool knownLines = true)
+syntax::CodeBody parsePythonBody(const std::string& source, std::string_view layout,
+                                       syntax::SourceSpan span, syntax::CodeScope scope, bool knownLines)
 {
     try {
         return syntax::Parser(source, layout).code(span, syntax::HostSyntax::Indented, scope);
@@ -502,68 +492,6 @@ static syntax::CodeBody parsePythonBody(const std::string& source, std::string_v
         LsysSyntaxError(error.what(), "", knownLines ? static_cast<int>(error.line) : -1);
     }
     return {span, {}};
-}
-
-static std::string lowerPythonBody(const std::string& source, const syntax::CodeBody& body,
-                                    bool knownLines = true, bool* staticSuccessor = nullptr)
-{
-    std::string code;
-    for (const auto& entry : body.nodes) {
-        if (const auto* host = std::get_if<syntax::HostCodeNode>(&entry)) {
-            code.append(host->source.text(source));
-        } else if (const auto* production = std::get_if<syntax::ProductionNode>(&entry)) {
-            const int line = knownLines ? static_cast<int>(production->source.line) : -1;
-            const auto lstring = readPythonLstring(source, production->operand, source.cbegin(),
-                                                    production->wrapped ? '\0' : '\n', true, line);
-            const auto modules = materializePythonLstring(lstring, source);
-            const auto original = production->source.text(source);
-            const auto sourceLines = std::count(original.begin(), original.end(), '\n');
-            if (production->command == syntax::ProductionCommand::MakeString) {
-                auto value = emitPythonLstring(modules);
-                const auto missingLines = sourceLines - std::count(value.begin(), value.end(), '\n');
-                if (missingLines > 0) value.append(missingLines, '\n');
-                code += "AxialTree(" + value + ")";
-            } else {
-                size_t id;
-                const auto prefix = production->command == syntax::ProductionCommand::Produce ? "return pproduce" : "pproduce";
-                code += prefix + emitParametricProduction(modules, sourceLines, &id);
-                if (staticSuccessor && production->successor && !ParametricProduction::get(id)->hasArgs())
-                    *staticSuccessor = true;
-            }
-        } else {
-            const auto& query = std::get<syntax::ContextQueryNode>(entry);
-            const int line = knownLines ? static_cast<int>(query.source.line) : -1;
-            const PatternString pattern(std::string(query.pattern.text(source)), line);
-            const auto id = PatternStringManager::get().register_pattern(pattern);
-            auto call = "p" + std::string(syntax::contextQueryKeyword(query.side)) + "(" + TOOLS(number)(id);
-            if (query.captures) {
-                call += ", ";
-                call.append(query.captures->text(source));
-            } else LsysWarning("No parameter dictionnay found in arguments. ", "", line);
-            const auto original = query.source.text(source);
-            const auto missingLines = std::count(original.begin(), original.end(), '\n') -
-                                      std::count(call.begin(), call.end(), '\n');
-            if (missingLines > 0) call.append(missingLines, '\n');
-            code += call + ')';
-        }
-    }
-    return code;
-}
-
-static std::string translatePythonHost(const std::string& source, std::string_view layout, syntax::SourceSpan span)
-{
-    return lowerPythonBody(source, parsePythonBody(source, layout, span, syntax::CodeScope::Host));
-}
-
-static void appendPythonComment(std::string& code, std::string_view source)
-{
-    for (std::size_t pos = 0; pos < source.size();) {
-        const auto end = syntax::lineEnd(source, pos);
-        const auto next = end < source.size() ? end + 1 : end;
-        code += "# ";
-        code.append(source.substr(pos, next - pos));
-        pos = next;
-    }
 }
 
 static syntax::ModuleNode readPythonModuleNode(const syntax::Parser& parser, syntax::SourceSpan input,
@@ -604,15 +532,11 @@ public:
 
     SourceBuilder(Lsystem& system, const std::string& rules, std::string_view layout,
                   const std::string& filename, std::string* pycode)
-        : system(system), context(system.__context), rules(rules), layout(layout), filename(filename), pycode(pycode) {}
+        : system(system), context(system.__context), rules(rules), filename(filename), pycode(pycode), generator(rules, layout) {}
 
     void lower(const syntax::InitialisationNode&) {}
 
-    void lower(const syntax::HostCodeNode& host)
-    {
-        if (host.trivia) code.append(host.source.text(rules));
-        else code += translatePythonHost(rules, layout, host.source);
-    }
+    void lower(const syntax::HostCodeNode& host) { generator.appendHost(host.source, host.trivia); }
 
     int evaluateScale(const syntax::ModuleNode& module)
     {
@@ -652,14 +576,7 @@ public:
         attributes.setBases(*type, bases);
     }
 
-    void modulesAdded(const syntax::ModuleNode& module)
-    {
-        for (const auto& declaration : module.declarations) {
-            if (LpyParsing::isValidVariableName(declaration.name))
-                code += declaration.name + " = ModuleClass.get('" + declaration.name + "'); ";
-        }
-        comment(module.source);
-    }
+    void modulesAdded(const syntax::ModuleNode& module) { generator.appendModules(module); }
 
     auto readFilter(const syntax::FilterNode& filter)
     {
@@ -671,23 +588,23 @@ public:
         return filterModuleClass(token);
     }
 
-    void filterResolved(const syntax::FilterNode& filter) { comment(filter.source); }
+    void filterResolved(const syntax::FilterNode& filter) { generator.appendComment(filter.source); }
 
     std::size_t evaluateGroup(const syntax::GroupNode& declaration)
     {
         const auto group = context.readInt(std::string(declaration.expression.text(rules)));
         if (group < 0)
             LsysError("Invalid value for group : " + std::to_string(group) + '.', filename, declaration.source.line);
-        comment(declaration.source);
+        generator.appendComment(declaration.source);
         return static_cast<std::size_t>(group);
     }
 
-    void lower(const syntax::EndGroupNode& node) { comment(node.source); }
+    void lower(const syntax::EndGroupNode& node) { generator.appendComment(node.source); }
 
     void lower(const syntax::SectionNode& section)
     {
         if (!section.hasColon) LsysWarning("Colon missing.", filename, section.source.line);
-        comment(section.source);
+        generator.appendComment(section.source);
     }
 
     std::optional<std::size_t> evaluateNumeric(const syntax::NumericDirectiveNode& numeric)
@@ -696,7 +613,7 @@ public:
             [&](const NumericTarget& target) { return target.setting == numeric.setting; });
         if (target == std::end(numericTargets)) throw std::logic_error("Unknown Python numeric directive");
         target->line = numeric.source.line;
-        emitExpression(target->variable + " = " + std::string(numeric.expression.text(rules)), numeric.source);
+        generator.appendExpression(target->variable + " = " + std::string(numeric.expression.text(rules)), numeric.source);
         // Python evaluates these assignments as part of the full host program.
         return std::nullopt;
     }
@@ -710,8 +627,7 @@ public:
 
     void ruleAdded(const syntax::RuleNode& node, LsysRule& rule)
     {
-        code += rule.getCoreCode(node, rules);
-        addedcode += rule.getCallerCode();
+        generator.appendRule(node, rule);
     }
 
     void lower(const syntax::DirectiveNode& directive)
@@ -721,17 +637,13 @@ public:
         switch (directive.kind) {
         case syntax::Directive::Axiom: {
             if (!directive.hasColon) LsysParserSyntaxError("Cannot find ':' after Axiom");
-            const auto parsed = readPythonLstring(rules, directive.argument, rules.cbegin(), '\n', true, lineno);
-            const auto axiom = emitPythonLstring(materializePythonLstring(parsed, rules));
+            generator.appendAxiom(directive);
             axiomLine = lineno;
             axiomIsFunction = directive.block;
-            emitExpression(axiomIsFunction ? "def " + LsysContext::AxiomVariable + "() :"
-                                           : LsysContext::AxiomVariable + " = " + axiom,
-                           directive.source);
             break;
         }
         case syntax::Directive::EndLsystem:
-            comment(directive.source);
+            generator.appendComment(directive.source);
             break;
         case syntax::Directive::Undeclare: {
             auto begin = rules.cbegin() + directive.argument.begin;
@@ -741,19 +653,19 @@ public:
                 if (!module) LsysError("Cannot undeclare a not declared module", filename, lineno);
                 context.undeclare(module);
             }
-            comment(directive.source);
+            generator.appendComment(directive.source);
             break;
         }
         case syntax::Directive::LpyImport: {
             const auto path = syntax::trim(argument);
             if (path.empty()) LsysParserSyntaxError("invalid module to import");
             system.addSubLsystem(std::string(path) + ".lpy");
-            comment(directive.source);
+            generator.appendComment(directive.source);
             break;
         }
         case syntax::Directive::None:
             LsysParserWarning("a python function is declared inside production section. Switching to python mode.");
-            code += translatePythonHost(rules, layout, directive.source);
+            generator.appendHost(directive.source);
             break;
         default:
             LsysParserSyntaxError("Unsupported LPy directive");
@@ -762,7 +674,7 @@ public:
 
     void compile()
     {
-        if (!addedcode.empty()) code += '\n' + addedcode;
+        const auto code = generator.finish();
         if (pycode) *pycode = code;
         context.compile(code);
         system.__importPyFunctions();
@@ -814,25 +726,12 @@ public:
     }
 
 private:
-    void comment(syntax::SourceSpan span) { appendPythonComment(code, span.text(rules)); }
-
-    void emitExpression(const std::string& generated, syntax::SourceSpan span)
-    {
-        const auto original = span.text(rules);
-        code += generated;
-        const auto missingLines = std::count(original.begin(), original.end(), '\n') -
-                                  std::count(generated.begin(), generated.end(), '\n');
-        if (missingLines > 0) code.append(missingLines, '\n');
-    }
-
     Lsystem& system;
     LocalContext& context;
     const std::string& rules;
-    std::string_view layout;
     const std::string& filename;
     std::string* pycode;
-    std::string code;
-    std::string addedcode;
+    PythonSourceGenerator generator;
     std::size_t axiomLine = 0;
     bool axiomIsFunction = false;
     struct NumericTarget {
@@ -999,173 +898,6 @@ void LsysRule::setParsed(const std::string& source, const syntax::RulePatternSpa
 }
 
 /*---------------------------------------------------------------------------*/
-
-std::string LsysRule::getCoreCode()
-{
-    const auto layout = pythonLayout(__definition);
-    const auto firstLine = lineno < 0 ? 1u : static_cast<std::size_t>(lineno);
-    const auto body = parsePythonBody(__definition, layout, {0, layout.size(), firstLine},
-                                      syntax::CodeScope::Rule, lineno >= 0);
-    return getCoreCode(body, __definition, false);
-}
-
-std::string LsysRule::getCoreCode(const syntax::RuleNode& node, const std::string& source)
-{
-    return getCoreCode(node.code, source, node.bodyKind == syntax::RuleBody::Successor);
-}
-
-std::string LsysRule::getCoreCode(const syntax::CodeBody& body, const std::string& source, bool successorPrefix)
-{
-  bool staticSuccessor = false;
-  auto definition = lowerPythonBody(source, body, lineno >= 0, &staticSuccessor);
-  if (staticSuccessor && LsysContext::current()->optimizationLevel >= 1) setStatic();
-  if (successorPrefix) definition.insert(0, " ");
-
-  std::stringstream res;
-  if (definition.empty()) res << "\t\tpass\n";
-  else {
-    res << definition;
-    const auto original = body.source.text(source);
-    if (!original.empty() && original.back() != '\t' && original.back() != '\n') res << "\n";
-  }
-  std::stringstream head;
-  head << "def " << functionName() << "(";
-
-  if(prefix_ == 'h' && LsysContext::current()->turtle_in_interpretation && !static_){ head << "turtle," ; }
-  if(!formalParameters_.empty())
-    for(std::vector<std::string>::const_iterator _it = formalParameters_.begin();
-    _it != formalParameters_.end(); ++_it){
-	     if(_it != formalParameters_.begin())
-            head << ',';
-	    head << *_it;
-  }
-  head << ") :"; //  #" << name() << "\n";
-  return head.str() + res.str();
-}
-
-/*---------------------------------------------------------------------------*/
-	
-/*---------------------------------------------------------------------------*/
-
-std::string LpyParsing::lstring2py(const std::string& lcode,
-				 std::string::const_iterator& beg)
-{ return lstring2py(beg,lcode.end()); }
-
-std::string LpyParsing::lstring2py(const std::string& lcode)
-{ std::string::const_iterator beg = lcode.begin();
-  return lstring2py(beg,lcode.end()); }
-
-/*---------------------------------------------------------------------------*/
-
-std::string LpyParsing::lstring2py( std::string::const_iterator& beg,
-								    std::string::const_iterator endpos,
-								    char delim, int lineno, int * nbModules){
-  if (beg == endpos) {
-      if (nbModules) *nbModules = 0;
-      return "[]";
-  }
-  const std::string_view source(&*beg, endpos - beg);
-  const auto parsed = readPythonLstring(source, {0, source.size(), lineno < 0 ? 1u : static_cast<std::size_t>(lineno)},
-                                        beg, delim, true, lineno);
-  beg += parsed.source.end;
-  const auto modules = materializePythonLstring(parsed, source);
-  if (nbModules) *nbModules = modules.size();
-  return emitPythonLstring(modules);
-}
-
-static std::string emitPythonLstring(const std::vector<ParsedModule>& parsedstring)
-{
-  std::string result("[");
-  bool first = true;
-  for(std::vector<ParsedModule>::const_iterator it = parsedstring.begin();
-	  it != parsedstring.end(); ++it){
-		if(!first) result += ",";
-		else first = false;
-		if (it->isInsertion){
-			result += it->rawArguments;
-		}
-		else {
-			std::string mod_id = TOOLS(number)(it->id);
-			bool has_arg = (it->rawArguments.size() > 0);
-			if (has_arg) result += "(";
-			result += mod_id;
-			if (has_arg) result += ","+it->rawArguments+")";
-		}
-  } // end for
-  result += "]";
-  return result;
-}
-
-std::string LpyParsing::lstring2pyparam( std::string::const_iterator& beg,
-								    std::string::const_iterator endpos,
-								    char delim, int lineno,
-									size_t * pprod_id){
-  if (beg == endpos) return emitParametricProduction({}, 0, pprod_id);
-  const std::string_view source(&*beg, endpos - beg);
-  const auto parsed = readPythonLstring(source, {0, source.size(), lineno < 0 ? 1u : static_cast<std::size_t>(lineno)},
-                                        beg, delim, true, lineno);
-  beg += parsed.source.end;
-  return emitParametricProduction(materializePythonLstring(parsed, source),
-                                  std::count(source.begin(), source.begin() + parsed.source.end, '\n'), pprod_id);
-}
-
-static std::string emitParametricProduction(const std::vector<ParsedModule>& parsedstring,
-                                            std::size_t nbInitialLine, size_t* pprod_id)
-{
-  std::string result;
-  ParametricProductionPtr pprod = ParametricProduction::create();
-  if(parsedstring.empty()){ 
-	  pprod->append_module_type("None");
-  }
-  else {
-	  for(std::vector<ParsedModule>::const_iterator it = parsedstring.begin();
-		  it != parsedstring.end(); ++it){
-			  if (it->isInsertion){
-				  // in the case of production $ is only followed by a var name.
-				  pprod->append_variable_module();
-				  result += "," + it->rawArguments;
-			  }
-              else if (it->hasUnpacking) {
-                  pprod->append_variable_module();
-                  result += ",ParamModule((" + TOOLS(number)(it->id) + "," + it->rawArguments + "))";
-              }
-			  else {
-				  pprod->append_module_type(it->id);
-				  if (!it->arguments.empty()) {
-					  const auto& args = it->arguments;
-					  for(std::vector<std::string>::const_iterator itArg = args.begin(); itArg != args.end(); ++itArg){
-						  if(LpyParsing::isAConstant(*itArg)){
-							  pprod->append_module_value(LsysContext::current()->evaluate(*itArg));
-						  }
-						  else {
-							  std::string m = "PackedArgs(";                                
-							  if(itArg->size() > m.size() && std::string(itArg->begin(),itArg->begin()+m.size()) == m) {
-								pprod->append_module_star_variable();
-								result += "," + std::string(itArg->begin()+m.size(),itArg->end()-1); 
-							  }
-							  else {
-								pprod->append_module_variable();
-								result += "," + *itArg;
-							  }
-						  }
-					  }
-				  }
-			  }
-	  } // end for
-  }
-  LsysContext::current()->add_pproduction(pprod);
-  size_t id = pprod->pid();
-  if(pprod_id) *pprod_id = id;
-  size_t nbResultLine = std::count(result.begin(),result.end(),'\n');
-  std::string complementcode;
-  for(;nbResultLine < nbInitialLine; ++nbResultLine) complementcode += '\n';
-  result = "(" + TOOLS(number)(id) + result + complementcode+ ")";
-  return result;
-}
-
-
-/*---------------------------------------------------------------------------*/
-
 
 std::vector<std::pair<size_t, std::string>>
 LpyParsing::parselstring(SourceIterator& beg, SourceIterator endpos, char delim, int lineno, bool production)
