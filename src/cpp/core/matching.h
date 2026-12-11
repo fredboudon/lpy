@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #pragma once
 
+#include "axialtree.h"
 #include "module.h"
 #include "matching_tmpl.h"
 #include "matchingmodes.h"
@@ -20,6 +21,49 @@ struct ModuleArgumentReader {
     }
     static decltype(auto) argument_at(const Module& module, std::size_t index) {
         return arguments(module).at(index);
+    }
+};
+
+// Defaults for a backend with sequence-based captures and fixed-arity patterns.
+// Override the advanced operations for the pattern forms the backend supports.
+template<class Pattern, class Captures>
+struct MatchingBackendDefaults {
+    using PatternString = Pattern;
+    using PatternModule = typename Pattern::value_type;
+    using Variable = typename PatternModule::ParameterType;
+    using Iterator = AxialTree::const_iterator;
+    using IteratorMap = AxialTree::IteratorMap;
+    using Filter = ConsiderFilterPtr;
+    using Arguments = Captures;
+    using Value = typename Captures::value_type;
+
+    static void append_arg(Arguments& captures, const Value& value) { captures.push_back(value); }
+    static void append_arg_ref(Arguments& captures, const Value& value) { append_arg(captures, value); }
+    static void append_args(Arguments& captures, const Arguments& values) {
+        captures.insert(captures.end(), values.begin(), values.end());
+    }
+    static void prepend_args(Arguments& captures, const Arguments& values) {
+        captures.insert(captures.begin(), values.begin(), values.end());
+    }
+    static void append_n_arg(Arguments& captures, std::size_t count, const Value& value) {
+        captures.insert(captures.end(), count, value);
+    }
+
+    static const Pattern& subpattern(const Variable&) { unsupported("subpatterns"); }
+    static std::size_t repetition_bound(const Variable&) { unsupported("repetitions"); }
+    static ModuleClassPtr captured_class(const Variable&) { unsupported("module captures"); }
+    static Value module_value(Iterator, Iterator, Iterator, const Filter&) { unsupported("module captures"); }
+    static Value iterator_value(Iterator, Iterator, Iterator) { unsupported("iterator captures"); }
+    static Value empty_list() { unsupported("repetition captures"); }
+    static Value missing_value() { unsupported("alternative captures"); }
+    static Value single_positional_pack(const ParamModule&, bool, bool) { unsupported("positional packs (*args)"); }
+    static Value positional_values(const ParamModule&, std::size_t, std::size_t) { unsupported("positional packs (*args)"); }
+    static Value keyword_values(const ParamModule&, std::size_t, bool) { unsupported("keyword packs (**kwargs)"); }
+    static Arguments fusion_args(const std::vector<Arguments>&) { unsupported("repetition captures"); }
+
+private:
+    [[noreturn]] static void unsupported(const char* feature) {
+        throw std::logic_error(std::string("The matching backend does not support ") + feature);
     }
 };
 

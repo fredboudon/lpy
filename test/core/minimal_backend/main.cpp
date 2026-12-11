@@ -52,47 +52,14 @@ struct PatternAccess {
     static std::optional<std::size_t> capturedClassId(const PatternVariable&) { return std::nullopt; }
 };
 
-// The example supports fixed-arity module patterns with named captures.
-// MatchingEngine also instantiates paths for richer captures, which this host reports as errors.
-struct MatchingValues : core::ModuleArgumentReader<Module::ParameterList> {
-    using PatternModule = example::PatternModule;
-    using PatternString = Pattern;
-    using Iterator = AxialTree::const_iterator;
-    using IteratorMap = AxialTree::IteratorMap;
-    using Filter = core::ConsiderFilterPtr;
-    using Arguments = std::vector<Value>;
-
+struct MatchingValues : core::MatchingBackendDefaults<Pattern, std::vector<Value>>,
+                        core::ModuleArgumentReader<Module::ParameterList> {
     static bool is_args(const PatternVariable& var) { return var.isArgs(); }
     static bool is_kwargs(const PatternVariable& var) { return var.isKwds(); }
     static bool ignores_value(const PatternVariable& var) { return !var.isNamed(); }
     static bool has_condition(const PatternVariable&) { return false; }
     static bool is_compatible(const PatternVariable&, const Value&) { return true; }
     static Value name_value(const core::ParamModule& module) { return module.name(); }
-
-    static void append_arg(Arguments& args, const Value& value) { args.push_back(value); }
-    static void append_arg_ref(Arguments& args, const Value& value) { append_arg(args, value); }
-    static void append_args(Arguments& args, const Arguments& values) {
-        args.insert(args.end(), values.begin(), values.end());
-    }
-    static void prepend_args(Arguments& args, const Arguments& values) {
-        args.insert(args.begin(), values.begin(), values.end());
-    }
-    static void append_n_arg(Arguments& args, std::size_t count, const Value& value) {
-        args.insert(args.end(), count, value);
-    }
-
-    [[noreturn]] static void unsupported() { throw std::logic_error("Unsupported capture in the minimal backend"); }
-    static const Pattern& subpattern(const PatternVariable&) { unsupported(); }
-    static std::size_t repetition_bound(const PatternVariable&) { unsupported(); }
-    static core::ModuleClassPtr captured_class(const PatternVariable&) { unsupported(); }
-    static Value module_value(Iterator, Iterator, Iterator, const Filter&) { unsupported(); }
-    static Value iterator_value(Iterator, Iterator, Iterator) { unsupported(); }
-    static Value empty_list() { unsupported(); }
-    static Value missing_value() { unsupported(); }
-    static Value single_positional_pack(const core::ParamModule&, bool, bool) { unsupported(); }
-    static Value positional_values(const core::ParamModule&, std::size_t, std::size_t) { unsupported(); }
-    static Value keyword_values(const core::ParamModule&, std::size_t, bool) { unsupported(); }
-    static Arguments fusion_args(const std::vector<Arguments>&) { unsupported(); }
 };
 
 struct RuleBackend {
@@ -249,6 +216,15 @@ int main()
 {
     using namespace example;
     System system;
+    RuleBackend::Arguments captures;
+    try {
+        RuleBackend::Matching::module_match(system.makeModule("F", {3}), pattern("F", {"*values"}), captures);
+        throw std::runtime_error("Expected an error for an unsupported positional pack");
+    } catch (const std::logic_error& error) {
+        if (std::string(error.what()).find("positional packs (*args)") == std::string::npos || !captures.empty())
+            throw;
+    }
+
     checkReadOnlyTurtle();
     auto distance = system.makeModule("F", {3});
     const TurtleValues arguments(distance);
