@@ -179,7 +179,9 @@ void export_Lsystem(){
         return system.sceneInterpretation(tree);
     },"Apply interpretation with execContext().turtle and return resulting scene.")
 	.def("stepInterpretation", &Lsystem::stepInterpretation,"Apply interpretation step by step and display construction of the scene.")
-	.def("plot", (void(Lsystem::*)(core::AxialTree&,bool))&Lsystem::plot,(bp::arg("lstring"),bp::arg("checkLastComputedScene")=false),"Apply interpretation with execContext().turtle and plot the resulting scene. If checkLastComputedScene, check whether during last iteration a scene was computed. If yes reuse it.")
+	.def("plot", +[](const Lsystem& system, core::AxialTree& tree, bool reuseScene) {
+        system.plot(tree, reuseScene);
+    },(bp::arg("lstring"),bp::arg("checkLastComputedScene")=false),"Apply interpretation with execContext().turtle and plot the resulting scene. If checkLastComputedScene, check whether during last iteration a scene was computed. If yes reuse it.")
 	.def("interpret", +[](Lsystem& system, core::AxialTree& tree) {
         return system.interpret(tree);
     },"Apply interpretation rule and gives the resulting string.")

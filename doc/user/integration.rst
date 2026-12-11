@@ -341,9 +341,12 @@ hooks or provide ``dispatchDerivationHook`` if hooks also publish scenes.
 To support interpretation and animation, supply ``interpretationTurtle()``
 and ``interpretWorkingTree()`` so the backend can evaluate its rules and
 invoke its interpretation hooks. The common API handles tree copies, scene
-creation, refresh and recording. A source loader is optional for backends
-that create rules in memory. The native tests include an in-memory backend
-that reuses the C++ rule type and the base execution context.
+creation, refresh and recording. Supply ``commandInterpreter()`` to support
+``applyTurtleQueries()`` and ``renderScene()``. A backend that supplies
+extra arguments to interpretation rules can provide
+``prepareInterpretationRuleArguments()``. A source loader is optional for
+backends that create rules in memory. The native tests include an in-memory
+backend that reuses the C++ rule type and the base execution context.
 
 C++ model headers
 -----------------

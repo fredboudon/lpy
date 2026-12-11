@@ -666,19 +666,6 @@ Lsystem::__apply_post_process(core::AxialTree& workstring, bool endeach)
 }
 
 
-void Lsystem::plot(core::AxialTree& workstring, bool checkLastComputedScene)
-{
-    plot(std::as_const(workstring), checkLastComputedScene);
-}
-
-void
-Lsystem::plot(const core::AxialTree& workstring, bool checkLastComputedScene) {
-    ACQUIRE_RESSOURCE
-    auto working = workstring;
-    plotWorkingTree(working, checkLastComputedScene);
-    RELEASE_RESSOURCE
-}
-
 void
 Lsystem::turtle_interpretation( core::AxialTree& workstring, PGL::Turtle& t )
 {
@@ -697,34 +684,17 @@ void Lsystem::stepInterpretation(core::AxialTree& wstring)
 }
 
 
-core::AxialTree Lsystem::applyInterpretationRules(const core::AxialTree& source) const
+Lsystem::PrepareInterpretationArguments Lsystem::prepareInterpretationRuleArguments() const
 {
-    ACQUIRE_RESSOURCE
-    ContextMaintainer scope(&__context);
-    const auto rules = selectInterpretationRules(__context.getGroup());
-    if (source.empty() || rules.empty()) return source;
-    if (!__context.turtle_in_interpretation)
-        return rewriteRecursively(source, rules, interpretationMaxDepth());
-
-    // Python rule bodies may receive a turtle. Give them a fresh one without
-    // running any of the commands in the source or produced by the rules.
+    if (!__context.turtle_in_interpretation) return {};
+    // Rules can receive a turtle without executing any of the tree's commands.
     const object turtle = boost::python::import("openalea.plantgl.algo").attr("PglTurtle")();
-    return rewriteRecursively(source, rules, interpretationMaxDepth(),
-                              [&](ArgList& args) { args.push_front(turtle); });
+    return [turtle](ArgList& args) { args.push_front(turtle); };
 }
 
-void Lsystem::applyTurtleQueries(core::AxialTree& commands) const
+core::render::TreeInterpreter Lsystem::commandInterpreter(PGL::Turtle& turtle) const
 {
-    ACQUIRE_RESSOURCE
-    ContextMaintainer scope(&__context);
-    lpy::python::turtle_interpretation(commands, __context.turtle);
-}
-
-ScenePtr Lsystem::renderScene(const core::AxialTree& commands) const
-{
-    ACQUIRE_RESSOURCE
-    ContextMaintainer scope(&__context);
-    return core::render::sceneFromCommands(commands, __context.turtle, pythonTurtleAdapter, LsysError);
+    return {turtle, pythonTurtleAdapter, LsysError};
 }
 
 core::AxialTree Lsystem::interpretWorkingTree(core::AxialTree& source, PGL::Turtle& turtle, bool collect) const
@@ -749,14 +719,6 @@ core::AxialTree Lsystem::__interpretWithTurtle(core::AxialTree& source, PGL::Tur
     if (rules.empty()) return interpretTree(source, nullptr, interpreter, interpretationDepth_, collect);
     ContextMaintainer context(&__context);
     return interpretTree(source, &rules, interpreter, interpretationDepth_, collect);
-}
-
-void
-Lsystem::plotWorkingTree(core::AxialTree& workstring, bool checkLastComputedScene)
-{
-    core::render::plotWorkingTree(workstring, lastComputedScene_, checkLastComputedScene,
-        [this](core::AxialTree& tree) { return sceneForWorkingTree(tree); },
-        [this](core::DerivationHook) { __context.postDraw(); });
 }
 
 void Lsystem::enableEarlyReturn(bool val)

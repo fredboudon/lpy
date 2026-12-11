@@ -39,22 +39,14 @@ public:
         lastComputedScene_.clear();
     }
 
-    core::AxialTree applyInterpretationRules(const core::AxialTree& source) const {
-        core::ContextMaintainer<LsysContext> scope(&context_);
-        return rewriteRecursively(source, selectInterpretationRules(getGroup()), interpretationMaxDepth());
-    }
-    LPY_CPP_API void applyTurtleQueries(core::AxialTree& commands) const;
-    LPY_CPP_API PGL::ScenePtr renderScene(const core::AxialTree& commands) const;
-
-    LPY_CPP_API void plot(const core::AxialTree& source, bool checkLastComputedScene = false) const;
-
     using Base::getDebugger;
     using Base::setDebugger;
 
 private:
     LsysContext& backendContext() const { return context_; }
     LPY_CPP_API core::render::HookSceneResult dispatchDerivationHook(core::DerivationHook hook, core::AxialTree& tree);
-    LPY_CPP_API void plotWorkingTree(core::AxialTree& source, bool reuseScene) const;
+    LPY_CPP_API core::render::TreeInterpreter commandInterpreter(PGL::Turtle& turtle) const;
+    LPY_CPP_API void postDraw(const core::AxialTree& source) const;
     PGL::PglTurtle interpretationTurtle() const { return PGL::PglTurtle(); }
     LPY_CPP_API core::AxialTree interpretWorkingTree(core::AxialTree& source, PGL::Turtle& turtle, bool collect) const;
     using ModuleFactory = std::function<ParamModule(const std::string&, const std::vector<ParameterValue>&)>;

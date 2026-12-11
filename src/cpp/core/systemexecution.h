@@ -4,6 +4,7 @@
 #include "ruleexecution.h"
 #include "render/animation.h"
 #include "render/interpretation.h"
+#include <functional>
 
 namespace lpy::core {
 
@@ -60,7 +61,30 @@ public:
         return result;
     }
 
+    AxialTree applyInterpretationRules(const AxialTree& source) const {
+        const auto& system = backend();
+        [[maybe_unused]] auto lock = system.acquireExecutionLock();
+        auto& context = system.backendContext();
+        ContextMaintainer scope(&context);
+        const auto rules = this->selectInterpretationRules(context.getGroup());
+        if (source.empty() || rules.empty()) return source;
+        const auto prepare = system.prepareInterpretationRuleArguments();
+        if (prepare) return this->rewriteRecursively(source, rules, this->interpretationMaxDepth(), prepare);
+        return this->rewriteRecursively(source, rules, this->interpretationMaxDepth());
+    }
+
+    void plot(const AxialTree& source, bool reuseScene = false) const {
+        [[maybe_unused]] auto lock = backend().acquireExecutionLock();
+        plotTree(source, reuseScene, [&](const AxialTree& tree) {
+            auto working = tree;
+            return this->sceneForWorkingTree(working);
+        });
+    }
+
 protected:
+    using PrepareInterpretationArguments = std::function<void(typename Base::Arguments&)>;
+    PrepareInterpretationArguments prepareInterpretationRuleArguments() const { return {}; }
+
     PGL::Turtle productionQueryTurtle() const { return PGL::Turtle(); }
 
     void beforeDerivationStep(AxialTree&) {}
@@ -73,10 +97,16 @@ protected:
         return {};
     }
 
-    void plotWorkingTree(AxialTree& source, bool reuseScene) {
-        render::plotWorkingTree(source, this->lastComputedScene_, reuseScene,
-            [&](AxialTree& tree) { return this->sceneForWorkingTree(tree); },
-            [&](DerivationHook hook) { executionContext().onDerivationHook(hook, source); });
+    void plotWorkingTree(AxialTree& source, bool reuseScene) const {
+        plotTree(source, reuseScene, [&](AxialTree& tree) { return this->sceneForWorkingTree(tree); });
+    }
+
+    void postDraw(AxialTree& tree) const {
+        backend().backendContext().onDerivationHook(DerivationHook::PostDraw, tree);
+    }
+    void postDraw(const AxialTree& tree) const {
+        auto working = tree;
+        postDraw(working);
     }
 
     AxialTree decomposeWorkingTree(const AxialTree& source) const {
@@ -86,6 +116,12 @@ protected:
     }
 
 private:
+    template<class Tree, class Interpret>
+    void plotTree(Tree& tree, bool reuseScene, Interpret interpret) const {
+        render::plotWorkingTree(tree, this->lastComputedScene_, reuseScene, interpret,
+            [&](DerivationHook) { backend().postDraw(tree); });
+    }
+
     void prepareProductionQueries(AxialTree& source) override {
         const auto& system = backend();
         decltype(auto) turtle = system.productionQueryTurtle();

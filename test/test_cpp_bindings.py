@@ -3124,6 +3124,10 @@ void StartInterpretation(DerivationEvent& event) {
 void EndInterpretation(DerivationEvent& event) {
     if (double(event.tree[1].args[2]) != 2) throw 2;
 }
+
+void PostDraw(DerivationEvent& event) {
+    if (double(event.tree[1].args[2]) != 0) throw 3;
+}
 """),
 ])
 def test_integrated_interpretation_separates_render_and_query_updates(system_type, hooks):
@@ -3134,6 +3138,21 @@ def test_integrated_interpretation_separates_render_and_query_updates(system_typ
 
     assert len(system.sceneInterpretation(tree)) == 1
     assert query.args == [0, 0, 0]
+
+    displayed = []
+
+    class Plotter:
+        def plot(self, scene):
+            displayed.append(len(scene))
+
+    lpy.registerPlotter(Plotter())
+    try:
+        system.plot(tree)
+        assert displayed == [1]
+        assert query.args == [0, 0, 0]
+    finally:
+        lpy.cleanPlotter()
+
     commands = system.interpret(tree)
     assert query.args == pytest.approx([0, 0, 2])
     assert commands[1].args == pytest.approx([0, 0, 2])

@@ -180,18 +180,9 @@ struct ModelInterpreter : core::render::TreeInterpreter {
 };
 }
 
-void Lsystem::applyTurtleQueries(core::AxialTree& commands) const
+core::render::TreeInterpreter Lsystem::commandInterpreter(PGL::Turtle& turtle) const
 {
-    core::ContextMaintainer<LsysContext> scope(&context_);
-    PGL::PglTurtle turtle;
-    core::render::TreeInterpreter(turtle, nativeTurtleAdapter, nativeTurtleError).run(commands);
-}
-
-PGL::ScenePtr Lsystem::renderScene(const core::AxialTree& commands) const
-{
-    core::ContextMaintainer<LsysContext> scope(&context_);
-    PGL::PglTurtle turtle;
-    return core::render::sceneFromCommands(commands, turtle, nativeTurtleAdapter, nativeTurtleError);
+    return {turtle, nativeTurtleAdapter, nativeTurtleError};
 }
 
 core::AxialTree Lsystem::interpretWorkingTree(core::AxialTree& source, PGL::Turtle& turtle, bool collect) const
@@ -206,20 +197,10 @@ core::AxialTree Lsystem::interpretWorkingTree(core::AxialTree& source, PGL::Turt
     return interpretTree(source, rules.empty() ? nullptr : &rules, interpreter, interpretationMaxDepth(), collect);
 }
 
-void Lsystem::plotWorkingTree(core::AxialTree& source, bool reuseScene) const
+void Lsystem::postDraw(const core::AxialTree& source) const
 {
-    core::render::plotWorkingTree(source, lastComputedScene_, reuseScene,
-        [this](core::AxialTree& tree) { return sceneForWorkingTree(tree); },
-        [&](DerivationHook hook) { context_.runHook(hook, std::as_const(source)); });
-}
-
-void Lsystem::plot(const core::AxialTree& source, bool checkLastComputedScene) const {
-    core::render::plotScene([&] {
-        return lastComputedScene_.reuseOrCompute(checkLastComputedScene, [&] { return sceneInterpretation(source); });
-    }, [&](DerivationHook hook) {
-        core::ContextMaintainer<LsysContext> scope(&context_);
-        context_.runHook(hook, source);
-    });
+    core::ContextMaintainer<LsysContext> scope(&context_);
+    context_.runHook(DerivationHook::PostDraw, source);
 }
 
 } // namespace lpy::cpp

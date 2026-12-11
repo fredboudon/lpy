@@ -100,14 +100,6 @@ public:
   { addInterpretationRule( rule, group, core::ConsiderFilterPtr() ); }
   void addInterpretationRule( const std::string& rule, size_t group, const core::ConsiderFilterPtr filter);
 
-  core::AxialTree applyInterpretationRules(const core::AxialTree& source) const;
-  void applyTurtleQueries(core::AxialTree& commands) const;
-  PGL(ScenePtr) renderScene(const core::AxialTree& commands) const;
-
-  /** Plot and interpret */
-  void plot(core::AxialTree& workstring, bool checkLastComputedScene = false);
-  void plot(const core::AxialTree& workstring, bool checkLastComputedScene = false);
-
   inline void turtle_interpretation( core::AxialTree& workstring)
   { turtle_interpretation(workstring,__context.envturtle); }
   void turtle_interpretation( core::AxialTree& workstring, PGL::Turtle& t );
@@ -208,7 +200,9 @@ private:
     PGL::Turtle& productionQueryTurtle() const { return __context.envturtle; }
     core::AxialTree interpretWorkingTree(core::AxialTree& source, PGL::Turtle& turtle, bool collect) const;
     LsysContext& backendContext() const { return __context; }
-    void plotWorkingTree(core::AxialTree& tree, bool reuseScene);
+    core::render::TreeInterpreter commandInterpreter(PGL::Turtle& turtle) const;
+    PrepareInterpretationArguments prepareInterpretationRuleArguments() const;
+    void postDraw(const core::AxialTree&) const { __context.postDraw(); }
     void beforeDerivationStep(core::AxialTree& source);
     void afterDerivationStep(core::AxialTree& source);
     void validateRuleGroup(std::size_t group) const;

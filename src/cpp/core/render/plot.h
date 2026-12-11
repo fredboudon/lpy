@@ -30,8 +30,8 @@ void plotScene(SceneProvider scene, PostDraw postDraw = +[](DerivationHook) {}) 
     postDraw(DerivationHook::PostDraw);
 }
 
-template<class Interpret, class PostDraw>
-void plotWorkingTree(AxialTree& tree, const SceneCache& cache, bool reuseScene,
+template<class Interpret, class PostDraw, class Tree>
+void plotWorkingTree(Tree& tree, const SceneCache& cache, bool reuseScene,
                      Interpret interpret, PostDraw postDraw) {
     plotScene([&] {
         return cache.reuseOrCompute(reuseScene, [&] { return interpret(tree); });
