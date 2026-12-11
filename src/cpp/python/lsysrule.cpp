@@ -254,9 +254,12 @@ std::optional<LsysRule::Production> LsysRule::execute(const ArgList* arguments) 
     PyExecutionLocker pyexec;
 #endif
     if (!isCompiled()) LsysError("Python code of rule not compiled");
-    // A recursive rule call can replace the last matched derived context.
-    const auto derivedContext = derivedContext_;
-    LstringMatcherMaintainer matcher(__lstringmatcher);
+    auto* query = currentQuery();
+    // Separate match()/apply() calls still use the last standalone match.
+    const auto storedMatcher = query ? LstringMatcherPtr{} : __lstringmatcher;
+    const auto derivedContext = query ? nullptr : derivedContext_;
+    core::ContextQueryScope<Query> matching(*LsysContext::current(),
+        storedMatcher ? &storedMatcher->query() : query);
     boost::python::object result;
     if (arguments) {
         const auto count = len(*arguments);
@@ -344,6 +347,7 @@ bool LsysRule::match(const core::AxialTree& source, core::AxialTree::const_itera
 
 void LsysRule::prepareMatch(const MatchLocations& match) const
 {
+    if (isCollectingMatch()) return;
     __lstringmatcher = LstringMatcherPtr(new LstringMatcher(match.begin, match.end, match.left, match.right,
                                                            match.rightLastMatch, getConsiderFilter(), match.map));
     derivedContext_ = match.derivedContext;

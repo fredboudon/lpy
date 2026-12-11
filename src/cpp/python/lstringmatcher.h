@@ -44,6 +44,9 @@ namespace lpy::python {
 
 class LstringMatcher : public TOOLS(RefCountObject) {
 public:
+    using Query = core::ContextQuery<MatchingEngine>;
+    Query& query() { return query_; }
+
 	LstringMatcher(core::AxialTree::const_iterator _begin,
 				   core::AxialTree::const_iterator _end,
 				   core::AxialTree::const_iterator _leftpos,
@@ -66,7 +69,7 @@ public:
 	bool pInRightContext(size_t patternid, boost::python::dict& args);
 	bool inRightContext(const PatternString& pattern, boost::python::dict& args);
 private:
-    core::ContextQuery<MatchingEngine> query_;
+    Query query_;
 };
 
 typedef RCPtr<LstringMatcher> LstringMatcherPtr;
@@ -74,11 +77,10 @@ typedef RCPtr<LstringMatcher> LstringMatcherPtr;
 class LsysContext;
 
 struct LstringMatcherMaintainer {
-    LsysContext * context;
-
-    LstringMatcherMaintainer(const LstringMatcherPtr& lmatcher, LsysContext * _context = NULL  ) ;
-
-    ~LstringMatcherMaintainer();
+    LstringMatcherMaintainer(const LstringMatcherPtr& matcher, LsysContext* context = nullptr);
+private:
+    LstringMatcherPtr matcher_;
+    core::ContextQueryScope<LstringMatcher::Query> scope_;
 };
 /*---------------------------------------------------------------------------*/
 

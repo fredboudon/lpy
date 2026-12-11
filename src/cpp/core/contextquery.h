@@ -7,6 +7,33 @@
 
 namespace lpy::core {
 
+class LsysContext;
+
+// Hosts with context-query functions that lack an explicit query parameter can
+// bind the query for the duration of a rule call. A null query masks the outer call.
+template<class Query>
+class ContextQueryScope {
+public:
+    ContextQueryScope(const LsysContext& context, Query* query)
+        : context_(context), query_(query), previous_(current_) { current_ = this; }
+    ~ContextQueryScope() { current_ = previous_; }
+    ContextQueryScope(const ContextQueryScope&) = delete;
+    ContextQueryScope& operator=(const ContextQueryScope&) = delete;
+
+    static const ContextQueryScope* active(const LsysContext& context) {
+        for (auto* scope = current_; scope; scope = scope->previous_)
+            if (&scope->context_ == &context) return scope;
+        return nullptr;
+    }
+    Query* query() const { return query_; }
+
+private:
+    const LsysContext& context_;
+    Query* query_;
+    const ContextQueryScope* previous_;
+    inline static thread_local const ContextQueryScope* current_ = nullptr;
+};
+
 template<class Matching>
 class ContextQuery {
 public:

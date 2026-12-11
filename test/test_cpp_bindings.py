@@ -781,6 +781,27 @@ def test_context_queries_follow_axial_context_and_capture_values(tmp_path, loade
             rule.apply()
 
 
+def test_python_context_query_is_restored_after_a_nested_rule():
+    system = lpy.Lsystem()
+    system.setCode('''Axiom: B C D
+production:
+C:
+    assert InLeftContext(B, {})
+    try:
+        nested_rule()
+    except RuntimeError as error:
+        assert str(error) == "nested rule"
+    else:
+        raise AssertionError("the nested rule did not run")
+    assert InRightContext(D, {})
+    produce E
+Q:
+    raise RuntimeError("nested rule")
+''')
+    system.context()["nested_rule"] = system.productionRule(1)
+    assert str(system.derive(1)) == "BED"
+
+
 def test_module_declarations_share_names_and_parameter_positions(tmp_path):
     source = """\
 module SharedGrowth(length, weight), SharedYield(total) # named modules

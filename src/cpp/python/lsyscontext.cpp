@@ -151,10 +151,7 @@ void LsysContext::doneEvent()
 void LsysContext::pushedEvent(LsysContext*) { doneEvent(); }
 void LsysContext::restoreEvent(LsysContext*) { currentEvent(); }
 
-LsysContext::LsysContext() : LsysContext(boost::python::dict())
-{
-    registerLstringMatcher();
-}
+LsysContext::LsysContext() : LsysContext(boost::python::dict()) {}
 
 boost::python::object&
 LsysContext::pyturtle() {
@@ -842,31 +839,49 @@ void LsysContext::registerLstringMatcher(const LstringMatcherPtr& lstringmatcher
     }
 }
 
-inline bool is_a_null_ptr(LstringMatcher * lm) { return lm == NULL;}
-
-bool LsysContext::pInLeftContext(size_t pid, boost::python::dict& res)
+LstringMatcher::Query* LsysContext::activeQuery() const
 {
-	if (!__lstringmatcher.hasLocalData() || is_a_null_ptr(*(__lstringmatcher.localData()))) LsysError("Cannot call InLeftContext");
-	return (*__lstringmatcher.localData())->pInLeftContext(pid, res);
+    if (const auto* scope = core::ContextQueryScope<LstringMatcher::Query>::active(*this)) return scope->query();
+    if (__lstringmatcher.hasLocalData()) {
+        if (auto* matcher = *__lstringmatcher.localData()) return &matcher->query();
+    }
+    return nullptr;
 }
 
-bool LsysContext::inLeftContext(const PatternString& pattern, boost::python::dict& res)
+bool LsysContext::queryContext(const PatternString& pattern, boost::python::dict& result, bool left, const char* name)
 {
-	if (!__lstringmatcher.hasLocalData() || is_a_null_ptr(*(__lstringmatcher.localData()))) LsysError("Cannot call inLeftContext");
-	return (*__lstringmatcher.localData())->inLeftContext(pattern, res);
+    auto* query = activeQuery();
+    if (!query) {
+        LsysError(std::string("Cannot call ") + name);
+        return false;
+    }
+    const auto values = left ? query->left(pattern) : query->right(pattern);
+    if (!values) return false;
+    LstringMatcher::Query::forEachCapture(pattern, *values,
+        [&](const std::string& capture, const boost::python::object& value) { result[capture] = value; });
+    return true;
 }
 
-
-bool LsysContext::pInRightContext(size_t pid, boost::python::dict& res)
+bool LsysContext::pInLeftContext(size_t pid, boost::python::dict& result)
 {
-	if (!__lstringmatcher.hasLocalData() || is_a_null_ptr(*(__lstringmatcher.localData()))) LsysError("Cannot call InRightContext");
-	return (*__lstringmatcher.localData())->pInRightContext(pid, res);
+    if (!activeQuery()) { LsysError("Cannot call InLeftContext"); return false; }
+    return queryContext(PatternStringManager::get().get_pattern(pid), result, true, "InLeftContext");
 }
 
-bool LsysContext::inRightContext(const PatternString& pattern, boost::python::dict& res)
+bool LsysContext::inLeftContext(const PatternString& pattern, boost::python::dict& result)
 {
-	if (!__lstringmatcher.hasLocalData() || is_a_null_ptr(*(__lstringmatcher.localData()))) LsysError("Cannot call inRightContext");
-	return (*__lstringmatcher.localData())->inRightContext(pattern, res);
+    return queryContext(pattern, result, true, "inLeftContext");
+}
+
+bool LsysContext::pInRightContext(size_t pid, boost::python::dict& result)
+{
+    if (!activeQuery()) { LsysError("Cannot call InRightContext"); return false; }
+    return queryContext(PatternStringManager::get().get_pattern(pid), result, false, "InRightContext");
+}
+
+bool LsysContext::inRightContext(const PatternString& pattern, boost::python::dict& result)
+{
+    return queryContext(pattern, result, false, "inRightContext");
 }
 
 

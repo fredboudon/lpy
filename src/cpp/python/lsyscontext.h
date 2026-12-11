@@ -308,9 +308,10 @@ protected:
   // list of parametric production
   ParametricProductionList __paramproductions;
 
-  // the lstring matcher to continue matching within the rules.
+  // The explicitly registered matcher is retained for legacy C++ calls.
   QThreadStorage<LstringMatcher * *> __lstringmatcher;
-  // QMutex __lstringmatcher_mutex;
+  LstringMatcher::Query* activeQuery() const;
+  bool queryContext(const PatternString& pattern, boost::python::dict& result, bool left, const char* name);
 
 
   bool __multicore;

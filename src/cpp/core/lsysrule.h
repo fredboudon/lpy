@@ -194,7 +194,7 @@ public:
         }
         MatchLocations match{begin, sourceEnd, left, right, lastMatched, map, std::move(derivedContext)};
         prepareMatch(match);
-        if (activeMatch_ && activeMatch_->collecting && &activeMatch_->rule == this) {
+        if (isCollectingMatch()) {
             activeMatch_->query.emplace(begin, sourceEnd, left, right, lastMatched, filter_, map);
             activeMatch_->derivedContext = std::move(match.derivedContext);
         }
@@ -306,6 +306,10 @@ protected:
         // Retain the derived sequence while a backend uses captures into it.
         std::shared_ptr<const String> derivedContext;
     };
+
+    bool isCollectingMatch() const {
+        return activeMatch_ && activeMatch_->collecting && &activeMatch_->rule == this;
+    }
 
     Query* currentQuery() const {
         return activeMatch_ && &activeMatch_->rule == this && activeMatch_->query

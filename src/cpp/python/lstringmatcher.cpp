@@ -97,16 +97,9 @@ bool LstringMatcher::inRightContext(const PatternString& pattern, boost::python:
 
 /*---------------------------------------------------------------------------*/
 
-LstringMatcherMaintainer::LstringMatcherMaintainer(const LstringMatcherPtr& lmatcher, LsysContext * _context) : 
-        context(_context?_context:LsysContext::current())
-{ 
-    context->registerLstringMatcher(lmatcher); 
-}
-
-LstringMatcherMaintainer::~LstringMatcherMaintainer() 
-{ 
-    context->registerLstringMatcher();  
-}
+LstringMatcherMaintainer::LstringMatcherMaintainer(const LstringMatcherPtr& matcher, LsysContext* context)
+    : matcher_(matcher), scope_(context ? *context : *LsysContext::current(), matcher_ ? &matcher_->query() : nullptr)
+{}
 
 /*---------------------------------------------------------------------------*/
 
