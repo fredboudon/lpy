@@ -283,7 +283,7 @@ LsysRule& Lsystem::__addRule(const std::string& source, int type, size_t group, 
                             const core::ConsiderFilterPtr filter, const core::syntax::RuleNode* node)
 {
     const auto kind = type == eDecomposition ? eDecomposition : type == eInterpretation ? eInterpretation : eProduction;
-    core::LsystemBuilder<LsysRule, core::ConsiderFilterPtr> builder(*this);
+    core::LsystemBuilder<LsysRule> builder(*this);
     return builder.addRule(kind, group, filter, [&](std::size_t id, std::size_t groupId, char prefix) {
         return prepareRule(source, lineno, id, groupId, prefix, node);
     });

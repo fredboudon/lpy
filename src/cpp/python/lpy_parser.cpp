@@ -516,10 +516,9 @@ size_t LsysContext::initialiseFrom(const std::string& _lcode)
 }
 
 
-class Lsystem::SourceBuilder {
+class Lsystem::SourceBuilder : public core::LsystemBuildNotifications {
 public:
-    using Builder = core::LsystemBuilder<LsysRule, core::ConsiderFilterPtr>;
-    enum { bindModulesFirst = false };
+    using Builder = core::LsystemBuilder<LsysRule>;
 
     SourceBuilder(Lsystem& system, const std::string& rules, std::string_view layout,
                   const std::string& filename, std::string* pycode)

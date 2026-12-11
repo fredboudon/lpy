@@ -2,6 +2,7 @@
 #pragma once
 
 #include "lsysrule.h"
+#include "consider.h"
 #include "rulemap.h"
 #include "rulegroup.h"
 #include "axialtree_manip.h"
@@ -11,7 +12,7 @@
 
 namespace lpy::core {
 
-template<class Rule, class Filter> class LsystemBuilder;
+template<class Rule, class Filter = ConsiderFilterPtr> class LsystemBuilder;
 
 class ConcurrentExecution : public std::runtime_error {
 public:

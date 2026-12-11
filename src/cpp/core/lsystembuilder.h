@@ -9,6 +9,16 @@
 
 namespace lpy::core {
 
+// A loader can override the notifications it needs while keeping its own
+// compilation and materialization methods explicit.
+struct LsystemBuildNotifications {
+    void finishBindings() {}
+    void modulesAdded(const syntax::ModuleNode&) {}
+    void filterResolved(const syntax::FilterNode&) {}
+    template<class Rule> void ruleAdded(const syntax::RuleNode&, Rule&) {}
+    template<class Builder> void finish(Builder&) {}
+};
+
 // The backend lowers host expressions and rule bodies. The builder owns the
 // assembly order and resolves the AST's indices into the loaded L-system.
 template<class Rule, class Filter>
@@ -18,26 +28,27 @@ public:
 
     template<class Backend>
     void build(const syntax::SyntaxTree& tree, Backend& backend) {
-        groups_.clear();
-        filters_.clear();
+        reset();
+        tree.visit([&](const auto& node) { apply(node, backend); });
+        backend.compile();
+        applyAxiom(backend);
+        backend.finish(*this);
+    }
 
-        // A compiled backend may need all module bindings before materializing
-        // the axiom and rules. Filters still see declarations in source order.
-        if constexpr (Backend::bindModulesFirst) {
-            LsystemBuildPlan plan;
-            backend.prepare(tree, plan);
-            for (const auto& binding : plan.bindings)
-                std::visit([&](const auto* node) { apply(*node, backend); }, binding);
-            backend.finishBindings();
-            applyAxiom(backend);
-            for (const auto* setting : plan.settings) apply(*setting, backend);
-            for (const auto* group : plan.groups) apply(*group, backend);
-            for (const auto* rule : plan.rules) apply(*rule, backend);
-        } else {
-            tree.visit([&](const auto& node) { apply(node, backend); });
-            backend.compile();
-            applyAxiom(backend);
-        }
+    // Compiled backends lower host code first and bind declarations and filters
+    // in source order before materializing the compiled axiom and rules.
+    template<class Backend>
+    void buildStaged(const syntax::SyntaxTree& tree, Backend& backend) {
+        reset();
+        LsystemBuildPlan plan;
+        backend.prepare(tree, plan);
+        for (const auto& binding : plan.bindings)
+            std::visit([&](const auto* node) { apply(*node, backend); }, binding);
+        backend.finishBindings();
+        applyAxiom(backend);
+        for (const auto* setting : plan.settings) apply(*setting, backend);
+        for (const auto* group : plan.groups) apply(*group, backend);
+        for (const auto* rule : plan.rules) apply(*rule, backend);
         backend.finish(*this);
     }
 
@@ -66,6 +77,11 @@ public:
     }
 
 private:
+    void reset() {
+        groups_.clear();
+        filters_.clear();
+    }
+
     template<class Backend>
     void applyAxiom(Backend& backend) {
         if (const auto axiom = backend.readAxiom()) setAxiom(*axiom);

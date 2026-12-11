@@ -360,10 +360,9 @@ int queryContext(void* output, bool left, std::size_t index, void* target, Captu
 
 } // namespace
 
-class Lsystem::SourceBuilder {
+class Lsystem::SourceBuilder : public core::LsystemBuildNotifications {
 public:
-    using Builder = core::LsystemBuilder<LsysRule, std::shared_ptr<const ModuleFilter>>;
-    static constexpr bool bindModulesFirst = true;
+    using Builder = core::LsystemBuilder<LsysRule>;
 
     SourceBuilder(const core::syntax::SourceDocument& document, LsysContext& context, const std::string& filename)
         : document(document), context(context), filename(filename) {}
@@ -389,16 +388,12 @@ public:
         throw std::invalid_argument("Undefined base class '" + name + "'");
     }
 
-    void modulesAdded(const core::syntax::ModuleNode&) {}
-
     core::ModuleClassList resolveFilter(const core::syntax::FilterNode& node) const
     {
         return core::resolveFilterClasses(source.filters.at(source.index(node)), [&](auto span) {
             return bindings->getClass(std::string(span.text(document.source)));
         });
     }
-
-    void filterResolved(const core::syntax::FilterNode&) {}
 
     ModuleFactory moduleFactory() const {
         std::unordered_map<const core::ModuleClass*, CompiledModel::ExternalFactory> factories;
@@ -477,10 +472,6 @@ public:
         if (rule.staticProduction) native.setStaticProduction(execute({}, nullptr).value().takeString());
         return native;
     }
-
-    void ruleAdded(const core::syntax::RuleNode&, LsysRule&) {}
-
-    void finish(Builder&) {}
 
     void publish() {
         decltype(context.hooks_) hooks;
@@ -571,7 +562,7 @@ void Lsystem::loadDocument(const core::syntax::SourceDocument& document, const s
 {
     SourceBuilder backend(document, context_, label);
     reloadPreparedModel(filename, [&](core::Lsystem& loaded) {
-        SourceBuilder::Builder(loaded).build(document.tree, backend);
+        SourceBuilder::Builder(loaded).buildStaged(document.tree, backend);
     }, [&] {
         auto factory = backend.moduleFactory();
         backend.publish();
