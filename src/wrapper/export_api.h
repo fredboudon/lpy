@@ -23,6 +23,10 @@ struct SystemBindings : boost::python::def_visitor<SystemBindings<System>> {
                           +[](System& system, LPY(core::eDirection) direction) { context(system).setDirection(direction); })
             .add_property("group", +[](System& system) { return context(system).getGroup(); },
                           +[](System& system, std::size_t group) { context(system).useGroup(group); })
+            .def("makeCurrent", &System::makeCurrent)
+            .def("isCurrent", &System::isCurrent)
+            .def("done", &System::done)
+            .add_property("early_return", &System::isEarlyReturnEnabled, &System::enableEarlyReturn)
             .def("getShortFilename", &System::getShortFilename)
             .def("nbGroups", &System::nbGroups)
             .def("nbTotalRules", &System::nbTotalRules)

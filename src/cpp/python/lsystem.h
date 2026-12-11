@@ -44,20 +44,17 @@ namespace lpy::python {
 
 /*---------------------------------------------------------------------------*/
 
-class LPY_PYTHON_API Lsystem : public core::SystemExecution<Lsystem, LsysRule> {
-  friend class core::SystemExecution<Lsystem, LsysRule>;
+class LPY_PYTHON_API Lsystem : public core::SystemExecution<Lsystem, LsysRule, boost::python::tuple> {
+  friend class core::SystemExecution<Lsystem, LsysRule, boost::python::tuple>;
   friend class core::render::FrameExecution<Lsystem>;
   friend class core::render::InterpretationExecution<Lsystem>;
-  using Base = core::SystemExecution<Lsystem, LsysRule>;
+  using Base = core::SystemExecution<Lsystem, LsysRule, boost::python::tuple>;
 public:
   /** Constructor and Destructor */
   Lsystem();
   Lsystem(const std::string& filename);
   Lsystem(const std::string& filename, const boost::python::dict& parameters);
   ~Lsystem() override;
-
-  /** clear */
-  void clear();
 
   /** print */
   std::string str() const ;
@@ -104,19 +101,6 @@ public:
   void turtle_interpretation( core::AxialTree& workstring, PGL::Turtle& t );
   // interpret the string and plot it module by module
   void stepInterpretation(core::AxialTree& workstring);
-
-  /** context */
-  inline LsysContext * context() { return &__context; }
-  inline const LsysContext * context() const { return &__context; }
-  /** make current or disable the context of self */
-  inline void makeCurrent() { return __context.makeCurrent(); }
-  inline bool isCurrent() const { return __context.isCurrent(); }
-  inline void done() { return __context.done(); }
-
-  /** early return */
-  void enableEarlyReturn(bool val) ;
-  bool isEarlyReturnEnabled() ;
-
 
    /** test if self is actually iterating */
    bool isRunning() const;
@@ -166,7 +150,6 @@ protected:
   LsysRule& __addRule(const std::string& source, int type, size_t group, int lineno = -1,
                        const core::ConsiderFilterPtr filter = {}, const core::syntax::RuleNode* node = nullptr);
 
- void __clear();
  void __importPyFunctions();
 
  Lsystem(const Lsystem& lsys);
@@ -195,6 +178,8 @@ protected:
                                      const LsysRule& rule, const ArgList& captures, eDirection direction) override;
 
 private:
+    void clearBackendState();
+    core::ParamModule makeBackendModule(const std::string& name, const boost::python::tuple& values) const;
     PGL::PglTurtle& interpretationTurtle() const { return __context.turtle; }
     PGL::Turtle& productionQueryTurtle() const { return __context.envturtle; }
     core::AxialTree interpretWorkingTree(core::AxialTree& source, PGL::Turtle& turtle, bool collect) const;

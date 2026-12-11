@@ -675,10 +675,9 @@ void Lsystem::reloadModel(std::string source, const std::string& filename)
     }
 }
 
-ParamModule Lsystem::makeModule(const std::string& name, const std::vector<ParameterValue>& values) const {
-    core::ContextMaintainer<LsysContext> scope(&context_);
+ParamModule Lsystem::makeBackendModule(const std::string& name, const std::vector<ParameterValue>& values) const {
     if (moduleFactory_) return moduleFactory_(name, values);
-    return dynamicModule(core::ModuleClassTable::get().getClass(name), values);
+    return dynamicModule(resolveModuleClass(name), values);
 }
 
 void Lsystem::loadDocument(const core::syntax::SourceDocument& document, const std::string& filename,

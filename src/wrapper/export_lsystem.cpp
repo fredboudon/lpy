@@ -133,8 +133,7 @@ void export_Lsystem(){
   class_<Lsystem,boost::noncopyable>
 	  ("Lsystem", init<optional<std::string,boost::python::dict> >("Lsystem([filename])", args("filename","globals")))
     .def("makeModule", moduleFactory<Lsystem>([](Lsystem& system, const std::string& name, const tuple& values) {
-        ContextMaintainer scope(system.context());
-        return ParamModule(core::ModuleClassTable::get().getClass(name), values);
+        return system.makeModule(name, values);
     }))
 	.enable_pickling()
 	.add_property("axiom",&lsys_axiom,+[](Lsystem& system, const core::AxialTree& tree) {
@@ -145,9 +144,6 @@ void export_Lsystem(){
 	//.def("__repr__", &Lsystem::str)
 	.def("context", (LsysContext*(Lsystem::*)())&Lsystem::context,return_internal_reference<>(),"Return execution context of the L-system. See also execContext.")
 	.def("execContext", (LsysContext*(Lsystem::*)())&Lsystem::context,return_internal_reference<>(),"Return the execution context of the L-system.")
-	.def("makeCurrent",    &Lsystem::makeCurrent)
-	.def("isCurrent",      &Lsystem::isCurrent)
-	.def("done",           &Lsystem::done)
     .def("addSubLsystem", static_cast<void (Lsystem::*)(const std::string&)>(&Lsystem::addSubLsystem), bp::arg("filename"))
     .def("importSubLsystem", static_cast<void (Lsystem::*)(const std::string&)>(&Lsystem::importSubLsystem), bp::arg("filename"))
     .def("importSubLsystem", static_cast<void (Lsystem::*)(const Lsystem&)>(&Lsystem::importSubLsystem), bp::arg("source"))
@@ -212,9 +208,6 @@ void export_Lsystem(){
 						 (bp::arg("code"),bp::arg("group")=0,bp::arg("filter")=core::ConsiderFilterPtr()))
 	.def("addInterpretationRule",   (void(Lsystem::*)(const std::string&, size_t))&Lsystem::addInterpretationRule, "Add Interpretation rule", 
 						 (bp::arg("code"),bp::arg("group")=0))
-    // .def("enableEarlyReturn", &Lsystem::enableEarlyReturn, "Allow an early return (for threaded application).")
-    // .def("isEarlyReturnEnabled", &Lsystem::isEarlyReturnEnabled, "Tell if an early return is required (for threaded application).")
-	.add_property("early_return",&Lsystem::isEarlyReturnEnabled,&Lsystem::enableEarlyReturn)
 	.def("getLastIterationNb",&Lsystem::getLastIterationNb)
     .def("isRunning",   &Lsystem::isRunning, "Tell whether self is performing an action")
     .def("forceRelease",&Lsystem::forceRelease, "Force release of running state in case of violent ending. Not recommended. Use with care.")

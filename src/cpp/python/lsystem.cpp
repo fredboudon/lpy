@@ -142,22 +142,16 @@ Lsystem::~Lsystem()
  PRINT_RESSOURCE("delete")
 }
 
-void
-Lsystem::clear(){
-  ACQUIRE_RESSOURCE
-  __clear();
-  RELEASE_RESSOURCE
+void Lsystem::clearBackendState()
+{
+    reference_existing_object::apply<Lsystem*>::type converter;
+    PyObject* obj = converter(this);
+    __context.setObject("__lsystem__", object(handle<>(obj)));
 }
-void
-Lsystem::__clear(){
-  clearDerivation();
-  lastComputedScene_.clear();
-  __context.clear();
-  reference_existing_object::apply<Lsystem*>::type converter;
-  PyObject* obj = converter( this );
-  object real_obj = object( handle<>( obj ) );
-  __context.setObject("__lsystem__",real_obj);
 
+core::ParamModule Lsystem::makeBackendModule(const std::string& name, const boost::python::tuple& values) const
+{
+    return ParamModule(resolveModuleClass(name), values);
 }
 
 
@@ -344,7 +338,7 @@ void Lsystem::reloadModel(const std::string& source, const std::string& filename
     ruleRevision_ = revision;
     context.swapDeclarations(declarations);
     try {
-        __clear();
+        clearModel();
         if (!filename.empty()) setFilename(filename);
         std::string generated;
         if (loadSource(source, pycode ? &generated : nullptr, parameters)) {
@@ -716,17 +710,6 @@ core::AxialTree Lsystem::__interpretWithTurtle(core::AxialTree& source, PGL::Tur
     ContextMaintainer context(&__context);
     return interpretTree(source, &rules, interpreter, interpretationDepth_, collect);
 }
-
-void Lsystem::enableEarlyReturn(bool val)
-{
-	__context.enableEarlyReturn(val);
-}
-
-bool Lsystem::isEarlyReturnEnabled()
-{
-	return __context.isEarlyReturnEnabled();
-}
-
 
 #ifdef MULTI_THREADED_LSYSTEM
 void Lsystem::acquire() const

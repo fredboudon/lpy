@@ -41,10 +41,9 @@ public:
         if (const auto& callback = hooks_[static_cast<std::size_t>(hook)]) callback(*this, source, nullptr, {});
     }
 
-    void clear() {
+    void clear() override {
         hooks_ = {};
-        resetDerivationState();
-        clearDeclarations();
+        core::LsysContext::clear();
         reset_nproduction();
     }
 

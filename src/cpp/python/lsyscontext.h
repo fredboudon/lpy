@@ -73,7 +73,7 @@ public:
   virtual ~LsysContext();
 
   /** clear context. Set python namespace to default. Keep __builtin__, lpy and __filename__ object */
-  void clear();
+  void clear() override;
 
   /** string representation */
   std::string str() const ;

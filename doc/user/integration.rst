@@ -353,6 +353,13 @@ The core reads files and holds the execution lock while the backend loads
 the source. The backend parses and compiles the model and keeps the
 previously loaded model available if loading fails.
 
+To support ``makeModule()``, specify the argument container as the third
+template parameter of ``SystemExecution`` and provide
+``makeBackendModule(name, values)``. The core activates the owning
+context for class and alias lookup. The backend chooses the parameter
+storage. A backend can provide ``clearBackendState()`` to release its own
+resources when the core clears the model and context.
+
 C++ model headers
 -----------------
 

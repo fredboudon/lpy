@@ -44,6 +44,10 @@ public:
     void enableEarlyReturn(bool enabled) { earlyReturn_.store(enabled, std::memory_order_relaxed); }
     bool isEarlyReturnEnabled() const { return earlyReturn_.load(std::memory_order_relaxed); }
     void stop() { enableEarlyReturn(true); }
+    virtual void clear() {
+        resetDerivationState();
+        clearDeclarations();
+    }
 
     void makeCurrent() { enterContext(); }
     void done() {

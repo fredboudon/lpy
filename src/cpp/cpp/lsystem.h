@@ -9,17 +9,15 @@ namespace core::syntax { struct SourceDocument; }
 
 namespace cpp {
 
-class Lsystem : public core::SystemExecution<Lsystem, LsysRule> {
-    friend class core::SystemExecution<Lsystem, LsysRule>;
+class Lsystem : public core::SystemExecution<Lsystem, LsysRule, std::vector<ParameterValue>> {
+    friend class core::SystemExecution<Lsystem, LsysRule, std::vector<ParameterValue>>;
     friend class core::render::FrameExecution<Lsystem>;
     friend class core::render::InterpretationExecution<Lsystem>;
-    using Base = core::SystemExecution<Lsystem, LsysRule>;
+    using Base = core::SystemExecution<Lsystem, LsysRule, std::vector<ParameterValue>>;
 
 public:
     LPY_CPP_API Lsystem();
     explicit Lsystem(const std::string& filename) : Lsystem() { read(filename); }
-
-    LPY_CPP_API ParamModule makeModule(const std::string& name, const std::vector<ParameterValue>& values) const;
 
     void addRule(const LsysRule& rule, eRuleType type = eProduction, std::size_t group = 0) {
         registerRule(rule, type, group).setGroupId(group);
@@ -28,19 +26,14 @@ public:
     void addDecompositionRule(const LsysRule& rule, std::size_t group = 0) { addRule(rule, eDecomposition, group); }
     void addInterpretationRule(const LsysRule& rule, std::size_t group = 0) { addRule(rule, eInterpretation, group); }
 
-    LsysContext& context() { return context_; }
-    const LsysContext& context() const { return context_; }
-    void clear() {
-        clearDerivation();
-        context_.clear();
-        moduleFactory_ = {};
-        lastComputedScene_.clear();
-    }
-
+    LsysContext& context() { return *Base::context(); }
+    const LsysContext& context() const { return *Base::context(); }
     using Base::getDebugger;
     using Base::setDebugger;
 
 private:
+    void clearBackendState() { moduleFactory_ = {}; }
+    LPY_CPP_API ParamModule makeBackendModule(const std::string& name, const std::vector<ParameterValue>& values) const;
     LsysContext& backendContext() const { return context_; }
     LPY_CPP_API core::render::HookSceneResult dispatchDerivationHook(core::DerivationHook hook, core::AxialTree& tree);
     LPY_CPP_API core::render::TreeInterpreter commandInterpreter(PGL::Turtle& turtle) const;

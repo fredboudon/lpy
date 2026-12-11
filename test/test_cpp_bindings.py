@@ -107,6 +107,27 @@ def test_system_loads_axiom_without_rules(tmp_path, system_type, extension):
 
 
 @pytest.mark.parametrize("system_type", [lpy.Lsystem, LsystemCpp])
+def test_system_context_controls_use_the_owning_context(system_type):
+    outer, inner = lpy.Lsystem(), system_type()
+    outer.makeCurrent()
+    try:
+        inner.makeCurrent()
+        try:
+            assert inner.isCurrent() and inner.context().isCurrent()
+            assert not outer.isCurrent()
+            inner.early_return = True
+            assert inner.context().isEarlyReturnEnabled()
+            assert not outer.early_return
+            inner.early_return = False
+            assert not inner.context().isEarlyReturnEnabled()
+        finally:
+            inner.done()
+        assert outer.isCurrent()
+    finally:
+        outer.done()
+
+
+@pytest.mark.parametrize("system_type", [lpy.Lsystem, LsystemCpp])
 def test_assigning_axiom_uses_the_selected_decomposition_rules(system_type):
     system = system_type()
     system.setCode("Axiom: A\ndecomposition:\nA --> B\n")
@@ -2314,6 +2335,18 @@ def test_module_factory_uses_the_owning_model_signature():
     cpp_value.setParameter("x", 4.5)
     assert cpp_value.args == [4]
     assert python.makeModule("FactoryValue", token)[0] is token
+
+    for system in (python, native):
+        system.clear()
+        assert len(system.axiom) == 0
+        assert system.nbProductionRules() == 0
+        assert not system.context().isDeclared("FactoryAlias")
+        assert system.getLastComputedScene() is None
+
+    assert native.makeModule("FactoryValue", 3.75).args == [3.75]
+    assert cpp_value.args == [4]
+    assert python.makeModule("FactoryValue", token)[0] is token
+    assert len(python.context()["__lsystem__"].axiom) == 0
 
 
 def test_empty_module_retains_its_backend_after_leaving_the_system():

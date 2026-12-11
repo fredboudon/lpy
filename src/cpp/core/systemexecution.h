@@ -6,11 +6,12 @@
 #include "render/animation.h"
 #include "render/interpretation.h"
 #include <functional>
+#include <tuple>
 
 namespace lpy::core {
 
 // Host API for a typed backend. The backend supplies its context and may adapt hooks.
-template<class Backend, class Rule>
+template<class Backend, class Rule, class ModuleArguments = std::tuple<>>
 class SystemExecution : public RuleExecution<Rule>,
                         public render::FrameExecution<Backend>,
                         public render::InterpretationExecution<Backend> {
@@ -23,8 +24,28 @@ public:
     void read(const std::string& filename) { readModel(filename); }
     void setCode(const std::string& source) { setModelCode(source); }
 
-    LsysContext& executionContext() { return backend().backendContext(); }
-    const LsysContext& executionContext() const { return backend().backendContext(); }
+    void clear() {
+        [[maybe_unused]] auto lock = backend().acquireExecutionLock();
+        clearModel();
+    }
+
+    ParamModule makeModule(const std::string& name, const ModuleArguments& values) const {
+        const auto& system = backend();
+        ContextMaintainer scope(&system.backendContext());
+        return system.makeBackendModule(name, values);
+    }
+
+    auto* context() { return &backend().backendContext(); }
+    const auto* context() const { return &backend().backendContext(); }
+    LsysContext& executionContext() { return *context(); }
+    const LsysContext& executionContext() const { return *context(); }
+
+    void makeCurrent() { context()->makeCurrent(); }
+    bool isCurrent() const { return context()->isCurrent(); }
+    void done() { context()->done(); }
+    void enableEarlyReturn(bool enabled) { executionContext().enableEarlyReturn(enabled); }
+    bool isEarlyReturnEnabled() const { return executionContext().isEarlyReturnEnabled(); }
+
     void setGroup(std::size_t group) { executionContext().useGroup(group); }
     std::size_t getGroup() const { return executionContext().getGroup(); }
     void setDirection(eDirection direction) { executionContext().setDirection(direction); }
@@ -86,6 +107,20 @@ public:
     }
 
 protected:
+    // Reloaders can reset the working model while already holding its lock.
+    void clearModel() {
+        this->clearDerivation();
+        this->lastComputedScene_.clear();
+        backend().backendContext().clear();
+        backend().clearBackendState();
+    }
+
+    void clearBackendState() {}
+
+    static ModuleClassPtr resolveModuleClass(const std::string& name) {
+        return ModuleClassTable::get().getClass(name);
+    }
+
     template<class... Options>
     void readModel(const std::string& filename, Options&&... options) {
         auto& system = backend();
