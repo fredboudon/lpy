@@ -134,30 +134,25 @@ public:
 
     std::size_t size() const override { return module_.size(); }
 
-    void setVector(const TOOLS(Vector3)& vector) override {
-        core::render::writeTurtleVector(size(), vector,
-            [&](const TOOLS(Vector3)& value) { args().emplace_back(value); },
-            [&](const TOOLS(Vector3)& value) {
-                if (!std::holds_alternative<TOOLS(Vector3)>(field(0))) return false;
-                args().at(0) = value;
-                return true;
-            },
-            [&](std::size_t index, double value) {
-                if (!std::isfinite(value) || value != std::trunc(value) ||
-                    value < std::numeric_limits<int>::min() || value > std::numeric_limits<int>::max())
-                    error("This backend can only store integer scalar coordinates");
-                args().at(index) = static_cast<int>(value);
-            });
-    }
-
-    void setFrame(const TOOLS(Vector3)& position, const TOOLS(Vector3)& heading,
-                  const TOOLS(Vector3)& up, const TOOLS(Vector3)& left) override {
-        core::render::writeTurtleFrame(size(), position, heading, up, left,
-            [&](std::size_t index, const TOOLS(Vector3)& value) { args().at(index) = value; },
-            [&](const TOOLS(Vector3)& value) { args().emplace_back(value); });
-    }
-
 protected:
+    void appendQueryVector(const TOOLS(Vector3)& vector) override { args().emplace_back(vector); }
+
+    bool tryWriteQueryVector(std::size_t index, const TOOLS(Vector3)& vector) override {
+        if (!std::holds_alternative<TOOLS(Vector3)>(field(index))) return false;
+        args().at(index) = vector;
+        return true;
+    }
+
+    void writeQueryScalar(std::size_t index, real_t value) override {
+        const double coordinate = value;
+        if (!std::isfinite(coordinate) || coordinate != std::trunc(coordinate) ||
+            coordinate < std::numeric_limits<int>::min() || coordinate > std::numeric_limits<int>::max())
+            error("This backend can only store integer scalar coordinates");
+        args().at(index) = static_cast<int>(coordinate);
+    }
+
+    void replaceQueryVector(std::size_t index, const TOOLS(Vector3)& vector) override { args().at(index) = vector; }
+
     bool readObject(std::size_t index, Object& result, bool checkOnly) const override {
         const auto& argument = field(index);
         return std::visit([&](auto& value) {
@@ -296,6 +291,8 @@ int main()
 
     commands.append(system.makeModule("GetPos", {}));
     commands.append(system.makeModule("GetFrame", {std::string("placeholder")}));
+    commands.append(system.makeModule("GetPos", {TOOLS(Vector3)(0, 0, 0)}));
+    commands.append(system.makeModule("GetFrame", {0, 0, 0, 0, std::string("kept")}));
     const auto position = commands.borrowModule(2);
     const auto emptyQuery = commands.borrowModule(3);
     const auto frameQuery = commands.borrowModule(4);
@@ -307,10 +304,16 @@ int main()
     if (emptyQuery->turtleAdapter() != &turtleAdapter)
         throw std::runtime_error("Expected the fallback adapter to create the query argument storage");
     const Module::ParameterList expectedPosition{0, 0, 3};
+    const Module::ParameterList expectedVector{TOOLS(Vector3)(0, 0, 3)};
     if (position->readArguments<Module::ParameterList>() != expectedPosition ||
-        emptyQuery->readArguments<Module::ParameterList>() != Module::ParameterList{TOOLS(Vector3)(0, 0, 3)})
+        emptyQuery->readArguments<Module::ParameterList>() != expectedVector ||
+        commands[5].readArguments<Module::ParameterList>() != expectedVector)
         throw std::runtime_error("Expected GetPos to write the turtle position in the command tree");
-    if (frameQuery->size() != 4 ||
-        frameQuery->readArguments<Module::ParameterList>().at(0) != Value(TOOLS(Vector3)(0, 0, 3)))
+    Module::ParameterList expectedFrame{TOOLS(Vector3)(0, 0, 3), TOOLS(Vector3)(0, 0, 1),
+                                        TOOLS(Vector3)(1, 0, 0), TOOLS(Vector3)(0, -1, 0)};
+    if (frameQuery->readArguments<Module::ParameterList>() != expectedFrame)
         throw std::runtime_error("Expected GetFrame to fill four frame vectors");
+    expectedFrame.emplace_back(std::string("kept"));
+    if (commands[6].readArguments<Module::ParameterList>() != expectedFrame)
+        throw std::runtime_error("Expected GetFrame to preserve trailing fields");
 }

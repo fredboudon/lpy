@@ -1276,13 +1276,33 @@ void clearModuleClasses()
     ModuleClassTable::get().clear();
 }
 
-void TurtleArguments::setVector(const TOOLS(Vector3)&)
+void TurtleArguments::setVector(const TOOLS(Vector3)& vector)
+{
+    writeTurtleVector(size(), vector,
+        [this](const TOOLS(Vector3)& value) { appendQueryVector(value); },
+        [this](const TOOLS(Vector3)& value) { return tryWriteQueryVector(0, value); },
+        [this](std::size_t index, real_t value) { writeQueryScalar(index, value); });
+}
+
+void TurtleArguments::setFrame(const TOOLS(Vector3)& position, const TOOLS(Vector3)& heading,
+                               const TOOLS(Vector3)& up, const TOOLS(Vector3)& left)
+{
+    writeTurtleFrame(size(), position, heading, up, left,
+        [this](std::size_t index, const TOOLS(Vector3)& value) { replaceQueryVector(index, value); },
+        [this](const TOOLS(Vector3)& value) { appendQueryVector(value); });
+}
+
+void TurtleArguments::appendQueryVector(const TOOLS(Vector3)&)
 {
     unsupportedQueryWrite();
 }
 
-void TurtleArguments::setFrame(const TOOLS(Vector3)&, const TOOLS(Vector3)&,
-                               const TOOLS(Vector3)&, const TOOLS(Vector3)&)
+void TurtleArguments::writeQueryScalar(std::size_t, real_t)
+{
+    unsupportedQueryWrite();
+}
+
+void TurtleArguments::replaceQueryVector(std::size_t, const TOOLS(Vector3)&)
 {
     unsupportedQueryWrite();
 }

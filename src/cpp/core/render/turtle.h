@@ -64,6 +64,12 @@ protected:
     // The core checks the index first. A probe checks convertibility without
     // extracting a value. A required read may propagate a conversion error.
     virtual bool readObject(std::size_t index, Object& value, bool checkOnly) const = 0;
+    virtual LPY_API void appendQueryVector(const TOOLS(Vector3)& vector);
+    // Called for a single existing field. Returning false selects scalar x.
+    virtual bool tryWriteQueryVector(std::size_t, const TOOLS(Vector3)&) { return false; }
+    virtual LPY_API void writeQueryScalar(std::size_t index, real_t value);
+    // Update an existing frame field. A typed backend can retain its field type.
+    virtual LPY_API void replaceQueryVector(std::size_t index, const TOOLS(Vector3)& vector);
     [[noreturn]] LPY_API void invalidArgument(std::size_t index, const char* expected, bool missing = false) const;
     [[noreturn]] LPY_API void unsupportedQueryWrite() const;
 
