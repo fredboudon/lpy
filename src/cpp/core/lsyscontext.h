@@ -287,9 +287,10 @@ protected:
         : LsysContext(other, registration) {}
     using PendingProduction = ProductionBuffer;
 
-    virtual PendingProduction* productionBuffer(bool create) const = 0;
+    virtual PendingProduction* productionBuffer(bool) const { return &pendingProduction_; }
 
 private:
+    mutable PendingProduction pendingProduction_;
     static LPY_API ProductionScope*& activeProductionScope();
     PendingProduction* activeProductionBuffer(bool create) const {
         if (auto* scope = activeProductionScope(); scope && scope->context_ == this)

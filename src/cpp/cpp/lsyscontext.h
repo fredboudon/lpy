@@ -66,8 +66,6 @@ private:
         return {};
     }
 
-    PendingProduction* productionBuffer(bool) const override { return &production_; }
-    mutable PendingProduction production_;
 };
 
 inline void nproduce(const core::AxialTree& production)

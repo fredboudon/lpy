@@ -170,10 +170,8 @@ private:
     void setParsed(const std::string& source, const core::syntax::RulePatternSpans& patterns,
                    std::string definition, core::syntax::RuleBody bodyKind, bool isStatic, std::size_t newlines);
     std::string getCoreCode(const core::syntax::CodeBody& body, const std::string& source, bool successorPrefix);
-    void __precall_function( size_t nbargs = 0 ) const;
-    void __precall_function( size_t nbargs,  const ArgList& obj ) const;
+    void checkArity(const ArgList* arguments) const;
     boost::python::object __call_function( size_t nbargs,  const ArgList& obj ) const;
-    std::optional<core::AxialTree> __postcall_function(boost::python::object result) const;
 
     std::shared_ptr<PglMutex> mutex;
 

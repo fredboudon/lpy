@@ -291,11 +291,9 @@ protected:
   void prepareModuleMetadata(core::ModuleClass& type) override;
 
 #ifdef PRODUCTION_PER_THREAD
-  mutable QThreadStorage<PendingProduction*> pendingProduction_;
-#else
-  mutable PendingProduction pendingProduction_;
-#endif
+  mutable QThreadStorage<PendingProduction*> threadProduction_;
   PendingProduction* productionBuffer(bool create) const override;
+#endif
 
   /// Warn if found sharp module
   bool __warn_with_sharp_module;

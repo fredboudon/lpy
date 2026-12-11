@@ -182,7 +182,7 @@ LsysContext::LsysContext(const boost::python::dict& locals)
 
 LsysContext& LsysContext::operator=(const LsysContext& other)
 {
-    Base::operator=(other);
+    core::LsysContext::operator=(other);
     __warn_with_sharp_module = other.__warn_with_sharp_module;
     turtle_in_interpretation = other.turtle_in_interpretation;
     __nbargs_of_endeach = other.__nbargs_of_endeach;
@@ -792,18 +792,16 @@ LsysContext::check_init_functions()
 
 
 
+#ifdef PRODUCTION_PER_THREAD
 LsysContext::PendingProduction* LsysContext::productionBuffer(bool create) const
 {
-#ifdef PRODUCTION_PER_THREAD
-    if (!pendingProduction_.hasLocalData()) {
+    if (!threadProduction_.hasLocalData()) {
         if (!create) return nullptr;
-        pendingProduction_.setLocalData(new PendingProduction());
+        threadProduction_.setLocalData(new PendingProduction());
     }
-    return pendingProduction_.localData();
-#else
-    return &pendingProduction_;
-#endif
+    return threadProduction_.localData();
 }
+#endif
 
 /*---------------------------------------------------------------------------*/
 

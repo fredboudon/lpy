@@ -4,6 +4,7 @@
 #include "contextquery.h"
 #include "axialtree.h"
 #include "global.h"
+#include "lsyscontext.h"
 #include <algorithm>
 #include <array>
 #include <iterator>
@@ -318,6 +319,20 @@ protected:
 
     virtual void prepareMatch(const MatchLocations&) const {}
     virtual std::optional<Production> execute(const Arguments* arguments) const = 0;
+
+    // Run the language body between reset and collection of nproduce output.
+    // Preserve the single-module fast path and the distinction between declining
+    // and explicitly producing an empty string.
+    template<class Body>
+    std::optional<Production> executeProduction(Body body,
+        LsysContextWithProduction* context = LsysContextWithProduction::currentProductionContext()) const {
+        if (context) context->reset_nproduction();
+        auto production = body();
+        if (!context || !context->hasPendingProduction()) return production;
+        std::optional<String> explicitModules;
+        if (production) explicitModules = std::move(*production).takeString();
+        return Production(context->finishProduction(std::move(explicitModules)).value());
+    }
 
 private:
     struct MatchScope;

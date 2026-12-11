@@ -111,13 +111,7 @@ private:
         const MatchArguments empty;
         const auto& captures = arguments ? *arguments : empty;
         if (captures.size() != nbParameters()) throw std::invalid_argument("Incorrect number of rule arguments");
-        auto* context = core::LsysContextWithProduction::currentProductionContext();
-        if (context) context->reset_nproduction();
-        auto production = body_(captures, currentQuery());
-        if (!context || !context->hasPendingProduction()) return production;
-        std::optional<core::AxialTree> modules;
-        if (production) modules = std::move(*production).takeString();
-        return Production(context->finishProduction(std::move(modules)).value());
+        return executeProduction([&] { return body_(captures, currentQuery()); });
     }
 
     bool parallelizable_ = false;

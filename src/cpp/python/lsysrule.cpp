@@ -35,6 +35,7 @@
 #include "../core/tracker.h"
 #include "argcollector_core.h"
 #include <boost/version.hpp>
+#include <mutex>
 #include <sstream>
 #include <plantgl/tool/util_mutex.h>
 
@@ -188,34 +189,15 @@ void LsysRule::initStaticProduction()
     }
 }
 
-void LsysRule::__precall_function( size_t nbargs ) const
+void LsysRule::checkArity(const ArgList* arguments) const
 {
-  LsysContext::currentContext()->reset_nproduction();
-  if (nbargs != parameterCount_) {
-      std::stringstream res;
-      res << name() << " takes exactly " << parameterCount_ << " argument(s) (" << nbargs << " given).\n";
-      LsysError(res.str());
-    }
+    const auto count = arguments ? len(*arguments) : 0;
+    if (count == parameterCount_) return;
+    std::stringstream message;
+    message << name() << " takes exactly " << parameterCount_ << " argument(s) (" << count << " given).\n";
+    if (arguments) message << bp::extract<std::string>(bp::str(toPyList(*arguments)))();
+    LsysError(message.str());
 }
-void LsysRule::__precall_function( size_t nbargs, const ArgList& args ) const
-{
-  LsysContext::currentContext()->reset_nproduction();
-  if (nbargs != parameterCount_) {
-      std::stringstream res;
-      res << name() << " takes exactly " << parameterCount_ << " argument(s) (" << nbargs << " given).\n"
-		  << bp::extract<std::string>(bp::str(toPyList(args)))();
-      LsysError(res.str());
-    }
-}
-
-
-std::optional<core::AxialTree> LsysRule::__postcall_function(boost::python::object result) const
-{
-    std::optional<core::AxialTree> explicitProduction;
-    if (result != object()) explicitProduction.emplace(axialTreeFromList(extract<boost::python::list>(result)()));
-    return LsysContext::currentContext()->finishProduction(std::move(explicitProduction));
-}
-
 
 boost::python::object LsysRule::__call_function( size_t nbargs, const ArgList& args ) const
 {
@@ -258,19 +240,14 @@ std::optional<LsysRule::Production> LsysRule::execute(const ArgList* arguments) 
     // Separate match()/apply() calls still use the last standalone match.
     const auto storedMatcher = query ? LstringMatcherPtr{} : __lstringmatcher;
     const auto derivedContext = query ? nullptr : derivedContext_;
-    core::ContextQueryScope<Query> matching(*LsysContext::current(),
-        storedMatcher ? &storedMatcher->query() : query);
-    boost::python::object result;
-    if (arguments) {
-        const auto count = len(*arguments);
-        __precall_function(count, *arguments);
-        result = __call_function(count, *arguments);
-    } else {
-        __precall_function();
-        result = __function();
-    }
-    if (auto production = __postcall_function(result)) return Production(std::move(*production));
-    return std::nullopt;
+    auto* context = LsysContext::current();
+    core::ContextQueryScope<Query> matching(*context, storedMatcher ? &storedMatcher->query() : query);
+    return executeProduction([&]() -> std::optional<Production> {
+        checkArity(arguments);
+        const auto result = arguments ? __call_function(len(*arguments), *arguments) : __function();
+        if (result.is_none()) return std::nullopt;
+        return Production(axialTreeFromList(extract<boost::python::list>(result)()));
+    }, context);
 }
 
 void LsysRule::parseParameters()
@@ -340,7 +317,7 @@ bool LsysRule::match(const core::AxialTree& source, core::AxialTree::const_itera
                      ArgList& arguments, core::AxialTree::IteratorMap* map, eDirection direction) const
 {
 #ifdef MULTICORE_ENABLED
-    QMutexLocker lock(mutex.get());
+    const std::lock_guard lock(*mutex);
 #endif
     return Base::match(source, position, destination, end, arguments, map, direction);
 }
