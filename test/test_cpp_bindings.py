@@ -2841,6 +2841,15 @@ endgroup
         system.sceneInterpretation(source)
 
 
+@pytest.mark.parametrize("host_type", [lpy.Lsystem, LsystemCpp])
+@pytest.mark.parametrize("operation", ["renderScene", "applyTurtleQueries"])
+def test_turtle_interpreter_keeps_backend_error_handler(host_type, operation):
+    system = host_type()
+    tree = AxialTree([system.makeModule("["), system.makeModule("F", 1)])
+    with pytest.raises(ValueError, match="Ill-formed string in interpretation: unmatched brackets"):
+        getattr(system, operation)(tree)
+
+
 def test_interpretation_steps_work_with_mixed_tree_storage():
     python, native = lpy.Lsystem(), LsystemCpp()
     for system in (python, native):

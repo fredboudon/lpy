@@ -205,10 +205,7 @@ public:
         return module;
     }
 
-    core::render::TreeInterpreter commandInterpreter(PGL::Turtle& turtle) const {
-        return {turtle, core::render::TurtleAdapter::fromArguments<TurtleValues>(),
-                [](const std::string& error) { throw std::runtime_error(error); }};
-    }
+    const core::render::TurtleAdapter& turtleFallbackAdapter() const { return turtleAdapter; }
 
 private:
     mutable Context context_;
@@ -272,7 +269,11 @@ int main()
     const auto frameQuery = commands.borrowModule(4);
     if (position->turtleAdapter() != &turtleAdapter)
         throw std::runtime_error("Expected the argument layout to supply the turtle adapter");
+    if (emptyQuery->hasArgumentStorage())
+        throw std::runtime_error("Expected a query without storage to use the fallback adapter");
     system.applyTurtleQueries(commands);
+    if (emptyQuery->turtleAdapter() != &turtleAdapter)
+        throw std::runtime_error("Expected the fallback adapter to create the query argument storage");
     const Module::ParameterList expectedPosition{0, 0, 3};
     if (position->readArguments<Module::ParameterList>() != expectedPosition ||
         emptyQuery->readArguments<Module::ParameterList>() != Module::ParameterList{TOOLS(Vector3)(0, 0, 3)})

@@ -450,11 +450,6 @@ Lsystem::PrepareInterpretationArguments Lsystem::prepareInterpretationRuleArgume
     return [turtle](ArgList& args) { args.push_front(turtle); };
 }
 
-core::render::TreeInterpreter Lsystem::commandInterpreter(PGL::Turtle& turtle) const
-{
-    return {turtle, pythonTurtleAdapter, LsysError};
-}
-
 Lsystem::PrepareInterpretationArguments Lsystem::prepareInterpretationRuleArguments(PGL::Turtle& turtle) const
 {
     return prepareTurtleArgument(&turtle == &__context.turtle ? __context.pyturtle() : object(boost::cref(turtle)));

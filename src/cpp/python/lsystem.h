@@ -170,7 +170,8 @@ private:
     PGL::PglTurtle& interpretationTurtle() const { return __context.turtle; }
     PGL::Turtle& productionQueryTurtle() const { return __context.envturtle; }
     LsysContext& backendContext() const { return __context; }
-    core::render::TreeInterpreter commandInterpreter(PGL::Turtle& turtle) const;
+    const core::render::TurtleAdapter& turtleFallbackAdapter() const { return pythonTurtleAdapter; }
+    static core::render::TreeInterpreter::Error turtleErrorHandler() { return LsysError; }
     PrepareInterpretationArguments prepareInterpretationRuleArguments() const;
     PrepareInterpretationArguments prepareInterpretationRuleArguments(PGL::Turtle& turtle) const;
     PrepareInterpretationArguments prepareTurtleArgument(boost::python::object turtle) const;

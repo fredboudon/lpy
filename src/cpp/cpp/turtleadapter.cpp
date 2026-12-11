@@ -163,13 +163,4 @@ Lsystem::Lsystem()
     core::render::initializeModuleClasses();
 }
 
-namespace {
-void nativeTurtleError(const std::string& message) { throw std::invalid_argument(message); }
-}
-
-core::render::TreeInterpreter Lsystem::commandInterpreter(PGL::Turtle& turtle) const
-{
-    return {turtle, nativeTurtleAdapter, nativeTurtleError};
-}
-
 } // namespace lpy::cpp

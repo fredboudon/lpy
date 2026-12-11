@@ -43,7 +43,7 @@ private:
     void clearBackendState() { moduleFactory_ = {}; }
     LPY_CPP_API ParamModule makeBackendModule(const std::string& name, const std::vector<ParameterValue>& values) const;
     LsysContext& backendContext() const { return context_; }
-    LPY_CPP_API core::render::TreeInterpreter commandInterpreter(PGL::Turtle& turtle) const;
+    const core::render::TurtleAdapter& turtleFallbackAdapter() const { return nativeTurtleAdapter; }
     using ModuleFactory = std::function<ParamModule(const std::string&, const std::vector<ParameterValue>&)>;
     ModuleFactory moduleFactory_;
     class SourceBuilder;

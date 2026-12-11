@@ -204,6 +204,15 @@ protected:
     PGL::PglTurtle interpretationTurtle() const { return PGL::PglTurtle(); }
     PGL::Turtle productionQueryTurtle() const { return PGL::Turtle(); }
 
+    static render::TreeInterpreter::Error turtleErrorHandler() {
+        return +[](const std::string& message) { throw std::invalid_argument(message); };
+    }
+
+    render::TreeInterpreter commandInterpreter(PGL::Turtle& turtle) const {
+        const auto& system = backend();
+        return {turtle, system.turtleFallbackAdapter(), system.turtleErrorHandler()};
+    }
+
     AxialTree interpretWorkingTree(AxialTree& source, PGL::Turtle& turtle, bool collect) const {
         const auto& system = backend();
         return runInterpretation(source, collect ? InterpretationMode::Collect : InterpretationMode::Render, [&] {
