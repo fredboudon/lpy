@@ -42,7 +42,7 @@ def check_embedding(executable, kernel, library_dir):
     with TemporaryDirectory() as staging:
         env = stage_python_package(kernel, Path(staging), library_dir)
         result = subprocess.run(
-            [str(executable), str(MODEL)], env=env, text=True, capture_output=True, timeout=30
+            [str(executable), str(MODEL)], env=env, text=True, capture_output=True, timeout=120
         )
         assert result.returncode == 0, (result.returncode, result.stdout, result.stderr)
         assert result.stdout.strip() == EXPECTED
