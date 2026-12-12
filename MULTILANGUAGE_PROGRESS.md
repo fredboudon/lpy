@@ -1,5 +1,7 @@
 # L-Py multilanguage progress
 
+See the [multilanguage roadmap](MULTILANGUAGE_ROADMAP.md) for session scopes and checkpoints. Commit `84ddbd9` records the original session 1 progress report.
+
 ## Baseline
 - `multilanguage` at `bcb40aaf6b4220123b07357dea0a1532ce92cc50`. No tracked changes. Untracked roadmap, `benchmarks/backend-performance/parameter-handle/` and `doc/rapport-factorisation-backends.md` preserved.
 - macOS arm64, Apple Clang 21, C++17 Release `-O2 -DNDEBUG`, CMake 4.1.2, Ninja 1.13.1. Miniforge `plantgl-devel` with Python 3.12.11, PlantGL, Qt5, Boost 1.84. No presets. Followed backend CI in fresh directories, leaving the old Ninja cache untouched.
@@ -36,7 +38,7 @@ python benchmarks/backend-performance/run.py --envdir "$D" --current-only --mode
 - `test/core/lsystem.cpp` and `test/test_model_language.py` cover custom .custom/.alt dispatch, conflicting headers, CRLF offsets, errors and recovery. `test/core/CMakeLists.txt` discovers seven additional native suites. `matching.cpp` checks the existing invalid_argument conversion diagnostic. No matching implementation changes.
 
 ## Verification
-- Session 1 review on 2026-12-12 confirmed that the eight implementation and test files match the scope. The three pre-existing untracked paths remain excluded. Incremental builds were current. Reruns passed 9/9 OFF, 10/10 ON, both installed consumers, the standalone registration check and 42 focused pytest cases. The separate ruleindex failure remains open.
+- Session 1 review on 2026-12-12 confirmed that the eight implementation and test files match the scope. The implementation commits excluded all three pre-existing untracked paths. Incremental builds were current. Reruns passed 9/9 OFF, 10/10 ON, both installed consumers, the standalone registration check and 42 focused pytest cases. The separate ruleindex failure remains open.
 - Logs, scripts and raw samples are temporary under `D=/private/tmp/lpy-s1.5mL8nT`. Used `CONDA_PREFIX=$HOME/Develop/miniforge3/envs/plantgl-devel`, its bin on PATH, `QT_QPA_PLATFORM=offscreen` and `SDKROOT=/Applications/Xcode.app/Contents/Developer/Platforms/MacOSX.platform/Developer/SDKs/MacOSX.sdk`. The default Command Line Tools SDK failed linking on arm64e.x1.
 - For `mode=OFF` and `ON` ran `cmake -S . -B "$D/$mode" -G Ninja -DCMAKE_OSX_SYSROOT="$SDKROOT" -DCMAKE_BUILD_TYPE=Release -DCMAKE_PREFIX_PATH="$CONDA_PREFIX" -DBUILD_TESTING=ON -DLPY_BUILD_PYTHON=$mode`, adding `-DPython3_EXECUTABLE="$CONDA_PREFIX/bin/python"` for ON. Ran `cmake --build "$D/$mode" -j10` and `ctest -j8 --test-dir "$D/$mode" --output-on-failure --no-tests=error`. OFF 9/9, ON 10/10, zero disabled or skipped. Compile commands show -UNDEBUG after -DNDEBUG for assert suites. Minimal backend uses runtime checks.
 - Staged the freshly built kernel with `test/cembedding/test_cembedding.py::stage_python_package`. `PYTHONPATH="$D/python-current" python -m pytest -q test/test_model_language.py test/test_cpp_bindings.py -k 'model_language or preserves_model_on_failed_reload or python_host or mixed or native_rule or cpp_patterns or compile_errors'` passed 42, 252 deselected, one context warning. Full Python suite untested.
