@@ -46,7 +46,8 @@ def main():
             kernel = build / "src" / "wrapper" / ("__lpy_kernel__" + suffix)
             test_env = stage_python_package(kernel, staging, build / "src" / "cpp", env)
             test_env["LPY_TEST_BUILD_DIR"] = str(build)
-            run(sys.executable, "-m", "pytest", "-q", "test", test_env=test_env)
+            # The legacy GUI smoke tests require interactive window and viewer setup.
+            run(sys.executable, "-m", "pytest", "-q", "test", "--ignore=test/test_ui.py", test_env=test_env)
         else:
             sdk = staging / "sdk"
             run("cmake", "--install", build, "--prefix", sdk)

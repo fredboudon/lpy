@@ -5,18 +5,19 @@ from string import ascii_letters
 import pytest
 
 def test_lstring2py():
-	""" Test use of lstring2py """
-	l = LsysContext()
-	l.makeCurrent()
-	declare('tralala,toto')
-	lstr = 'FF[+F]tralala(2)[toto]'
-	l = eval(lstring2py(lstr))
-	print(l)
-	assert len(l) == 10
-	ax = AxialTree(l)
-	assert len(ax) == 10
-	ax = AxialTree(lstr)
-	assert len(ax) == 10
+    """Test conversion while the declared module classes are active."""
+    context = LsysContext()
+    context.makeCurrent()
+    try:
+        declare("tralala,toto")
+        source = "FF[+F]tralala(2)[toto]"
+        modules = eval(lstring2py(source))
+        assert len(modules) == 10
+        assert len(AxialTree(modules)) == 10
+        assert len(AxialTree(source)) == 10
+    finally:
+        context.done()
+
 
 lcode = """
 # produce A

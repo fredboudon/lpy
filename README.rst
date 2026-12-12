@@ -110,7 +110,8 @@ Validation
 
 The Backend CI workflow builds the native SDK and the Python extension with
 CMake on Linux, macOS and Windows. It also checks both CMake targets from an
-installed native SDK. To run the same checks locally, install the Conda
+installed native SDK. The legacy interactive GUI tests are outside the
+backend matrix. To run the same checks locally, install the Conda
 dependencies in ``.github/backend-ci-environment.yml`` and activate ``lpy-ci``.
 
 .. code-block:: shell
