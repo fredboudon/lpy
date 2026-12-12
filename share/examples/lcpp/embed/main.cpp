@@ -13,6 +13,7 @@ int main(int argc, char** argv)
     }
     lpy::core::ModelLoaderRegistry<> loaders;
     loaders.registerBackend<lpy::cpp::Lsystem>();
+    loaders.registerUnavailable("python", {".lpy"});
     const auto model = loaders.load(argv[1]);
     auto& system = dynamic_cast<lpy::cpp::Lsystem&>(*model);
 

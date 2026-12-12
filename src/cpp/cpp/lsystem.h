@@ -17,6 +17,7 @@ class Lsystem : public core::SystemExecution<Lsystem, LsysRule, std::vector<Para
 
 public:
     static constexpr std::string_view modelLanguage = "cpp";
+    static constexpr const char* modelExtensions[] = {".lcpp"};
     static LPY_CPP_API std::unique_ptr<Lsystem> loadModelSource(std::string source, const std::string& filename);
 
     LPY_CPP_API Lsystem();

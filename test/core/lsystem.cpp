@@ -50,32 +50,55 @@ void load_registered_model()
 {
     lpy::core::ModelLoaderRegistry<> registry;
     registry.registerBackend<Lsystem>();
+    registry.registerUnavailable("python", {".lpy"});
     const auto model = registry.loadSource("%language: cpp\nAxiom: F(2)\n", "model.lpy");
     const auto& native = dynamic_cast<const Lsystem&>(*model);
     assert(native.getFilename() == "model.lpy" && value(native.getAxiom()[0]) == 2);
 
-    try {
-        registry.loadSource("%language: python\nAxiom: F\n", "model.lcpp");
-        assert(false);
-    } catch (const std::invalid_argument& error) {
-        assert(std::string(error.what()) == "model.lcpp: line 1: unavailable model backend 'python'");
-    }
+    const auto rejected = [](auto action, const std::string& message) {
+        try {
+            action();
+            assert(false);
+        } catch (const std::invalid_argument& error) {
+            assert(error.what() == message);
+        }
+    };
+    rejected([&] { registry.loadSource("%language: python\nAxiom: F\n", "model.lcpp"); },
+             "model.lcpp: line 1: unavailable model backend 'python'");
+    rejected([&] { registry.loadSource("Axiom: F\n", "model.lpy"); },
+             "model.lpy: unavailable model backend 'python'");
+    rejected([&] { registry.loadSource("\n%language: missing\n", "model.lcpp"); },
+             "model.lcpp: line 2: unknown model backend 'missing'");
 
-    registry.registerLoader("custom", [](std::string source, const std::string& filename) {
-        assert(source.find("%language") == std::string::npos);
-        assert(source.find('\n') == std::string("%language: custom").size());
+    const auto custom = [](std::string source, const std::string& filename) {
+        if (source == "fail") throw std::runtime_error("custom load failed");
+        assert(source == "data" || source == "\r\n" + std::string(sizeof("%language: custom") - 1, ' ') + "\r\ndata");
         auto result = std::make_unique<lpy::core::Lsystem>();
         result->setFilename(filename);
         return result;
-    });
-    assert(registry.loadSource("%language: custom\n", "example")->getFilename() == "example");
+    };
+    registry.registerLoader("custom", custom, {".custom", ".alt"});
+    assert(registry.loadSource("\r\n%language: custom\r\ndata", "example.lcpp")->getFilename() == "example.lcpp");
+    assert(registry.loadSource("data", "example.alt")->getFilename() == "example.alt");
 
+    rejected([&] { registry.registerBackend<Lsystem>(); }, "duplicate model loader for language 'cpp'");
+    rejected([&] { registry.registerLoader("other", custom, {".fresh", ".custom"}); },
+             "duplicate model extension '.custom'");
+    rejected([&] { registry.registerUnavailable("other", {".fresh", ".fresh"}); },
+             "duplicate model extension '.fresh'");
+    rejected([&] { registry.registerLoader("other", custom, {".lpy"}); },
+             "duplicate model extension '.lpy'");
+    registry.registerUnavailable("other", {".fresh"});
+    rejected([&] { registry.loadSource("data", "example.fresh"); },
+             "example.fresh: unavailable model backend 'other'");
     try {
-        registry.registerBackend<Lsystem>();
+        registry.loadSource("fail", "example.custom");
         assert(false);
-    } catch (const std::invalid_argument& error) {
-        assert(std::string(error.what()) == "duplicate model loader for language 'cpp'");
+    } catch (const std::runtime_error& error) {
+        assert(std::string(error.what()) == "custom load failed");
     }
+    assert(registry.loadSource("data", "example.custom")->getFilename() == "example.custom");
+    assert(value(native.getAxiom()[0]) == 2);
 }
 
 void derive_and_decompose()

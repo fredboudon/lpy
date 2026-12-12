@@ -105,3 +105,33 @@ def test_generated_cpp_reads_utf8_source(tmp_path):
         encoding="utf-8",
     )
     assert lpy.load_model(filename).axiom[0].args == [2]
+
+
+@pytest.mark.parametrize(
+    "suffix, language, broken, error",
+    [
+        (".lcpp", "python", "x = )", SyntaxError),
+        (".lpy", "cpp", "int x = missing_identifier;", RuntimeError),
+    ],
+)
+def test_selected_backend_recovers_from_compile_failure(tmp_path, suffix, language, broken, error):
+    filename = tmp_path / ("selected" + suffix)
+    header = f"\n%language: {language}\n"
+    filename.write_text(header + "Axiom: F(3)\n")
+    system = lpy.load_model(filename)
+
+    invalid = tmp_path / ("broken" + suffix)
+    invalid.write_text(header + broken + "\nAxiom: F(9)\n")
+    with pytest.raises(error) as failure:
+        system.read(str(invalid))
+    if language == "python":
+        assert failure.value.lineno == 3
+    else:
+        assert "missing_identifier" in str(failure.value)
+    assert system.filename == str(filename)
+    assert system.derive()[0].args == [3]
+
+    invalid.write_text("\n%language: missing\n")
+    with pytest.raises((ValueError, RuntimeError), match="line 2: unknown model backend 'missing'"):
+        lpy.load_model(invalid)
+    assert lpy.load_model(filename).axiom[0].args == [3]
