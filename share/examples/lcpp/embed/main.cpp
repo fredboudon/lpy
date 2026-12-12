@@ -1,17 +1,20 @@
 #include <lpy/cpp/lsystem.h>
+#include <lpy/core/model_loader.h>
 #include <lpy/core/render/text.h>
 
 #include <cstdlib>
 #include <iostream>
 
-int main()
+int main(int argc, char** argv)
 {
-    lpy::cpp::Lsystem system;
-    system.setCode(R"lcpp(module Seed(int value), Result(int value)
-Axiom: Seed(41)
-production:
-Seed(value) --> Result(value + 1)
-)lcpp");
+    if (argc != 2) {
+        std::cerr << "Usage: lpy_example MODEL\n";
+        return EXIT_FAILURE;
+    }
+    lpy::core::ModelLoaderRegistry<> loaders;
+    loaders.registerBackend<lpy::cpp::Lsystem>();
+    const auto model = loaders.load(argv[1]);
+    auto& system = dynamic_cast<lpy::cpp::Lsystem&>(*model);
 
     const auto result = lpy::core::render::formatTree(system.derive());
     std::cout << result << '\n';

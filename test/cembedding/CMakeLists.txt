@@ -5,4 +5,4 @@ add_dependencies(embeddedlpy __lpy_kernel__)
 
 add_test(NAME embeddedlpy
     COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/test_cembedding.py"
-            "$<TARGET_FILE:embeddedlpy>" "$<TARGET_FILE:__lpy_kernel__>")
+            "$<TARGET_FILE:embeddedlpy>" "$<TARGET_FILE:__lpy_kernel__>" "$<TARGET_FILE_DIR:lpy-python>")

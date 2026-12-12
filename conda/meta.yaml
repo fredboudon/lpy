@@ -56,6 +56,8 @@ app:
 
 test:
   requires:
+    - {{ compiler('cxx') }}
+    - {{ stdlib('c') }}
     - pytest
     # optional: openalea.lpy.tableparameterset (test/lpytest/tableparameters.lpy)
     - pandas
