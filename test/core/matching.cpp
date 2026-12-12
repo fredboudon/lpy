@@ -91,7 +91,9 @@ void matchArgumentErrors()
     try {
         MatchingEngine::module_match(otherLayout, pattern, captures);
         assert(false);
-    } catch (const std::bad_cast&) {}
+    } catch (const std::invalid_argument& error) {
+        assert(std::string(error.what()) == "Cannot convert module argument to a C++ pattern value");
+    }
     assert(captures.size() == 1 && integer(captures.front()) == 7);
 }
 
