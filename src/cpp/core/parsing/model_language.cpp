@@ -3,6 +3,7 @@
 #include "lexical.h"
 #include "lpy_parser.h"
 #include <algorithm>
+#include <iterator>
 #include <stdexcept>
 
 namespace lpy::core::syntax {

@@ -82,7 +82,7 @@ CompiledModel::CompiledModel(const SourceModel& model)
     const bool msvc = name == "cl" || name == "clang-cl";
     const auto includeDirectory = modelIncludeDirectory();
     const QStringList arguments = msvc
-        ? QStringList{"/nologo", "/std:c++17", "/EHsc", "/LD", "/I" + includeDirectory, source, "/Fe:" + target}
+        ? QStringList{"/nologo", "/std:c++17", "/utf-8", "/EHsc", "/LD", "/I" + includeDirectory, source, "/Fe:" + target}
         : QStringList{"-std=c++17", "-shared", "-fPIC", "-fvisibility=hidden", "-I", includeDirectory, source, "-o", target};
     QProcess process;
     process.setWorkingDirectory(directory_.path());

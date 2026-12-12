@@ -96,3 +96,12 @@ def test_load_model_preserves_source_line_numbers(tmp_path):
     filename.write_text("%language: cpp\nAxiom: F\nproduction:\nignore +\n")
     with pytest.raises(RuntimeError, match=r"broken\.lcpp: line 4: Cannot find ':' after ignore"):
         lpy.load_model(filename)
+
+
+def test_generated_cpp_reads_utf8_source(tmp_path):
+    filename = tmp_path / "utf8.lcpp"
+    filename.write_text(
+        '%language: cpp\nconstexpr auto byte_count = sizeof("é") - 1;\nAxiom: F(byte_count)\n',
+        encoding="utf-8",
+    )
+    assert lpy.load_model(filename).axiom[0].args == [2]
