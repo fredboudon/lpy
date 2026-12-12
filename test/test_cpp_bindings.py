@@ -4105,3 +4105,53 @@ def test_end_entry_snapshot_is_published_only_without_an_endeach_scene(system_ty
     system.derive()
     scene = system.getLastComputedScene()
     assert scene is not None and len(scene) == (0 if publish_endeach else 1)
+
+
+def test_python_host_boundaries_inside_and_after_rules():
+    system = lpy.Lsystem()
+    source = '''\
+text = """
+production:
+Axiom: Bad
+"""
+values = (
+    [1, 2]  # )}
+)
+Axiom: A(
+    values[1])
+production:
+A(x):
+    produce B(x + helper())
+def helper():
+    return 3
+'''
+    with pytest.warns(Warning, match="function is declared inside production section"):
+        system.setCode(source)
+    assert [(m.name, m.args) for m in system.derive(1)] == [("B", [5])]
+
+
+def test_cpp_host_boundaries_in_helpers_and_rules():
+    system = LsystemCpp()
+    system.setCode(r'''
+int helper(int x) {
+    if (x) { return x + 3; } // } production:
+    return 0;
+}
+constexpr auto text = R"tag(
+production:
+Axiom: Bad
+)tag";
+Axiom: A(2)
+production:
+A(x):
+    const char* s = "produce Bad\\\"("; /* produce C; */
+    produce B(helper(x));
+''')
+    assert [(m.name, m.args) for m in system.derive(1)] == [("B", [5])]
+
+
+@pytest.mark.parametrize("quote", ['"', '"""'])
+def test_unterminated_python_module_attribute_reports_declaration_line(quote):
+    system = lpy.Lsystem()
+    with pytest.raises(SyntaxError, match=":2:Unterminated module attribute string"):
+        system.setCode(f"\nmodule AttrMod: scale = {quote}bad\nAxiom: AttrMod\n")

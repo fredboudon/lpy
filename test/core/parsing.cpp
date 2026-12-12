@@ -6,8 +6,71 @@
 
 namespace syntax = LPY(core::syntax);
 
+static void characterizeHostSyntax()
+{
+    const std::string source = R"model(int helper() {
+    if (true) {
+production:
+        return 2;
+    }
+}
+auto text = R"tag(
+Axiom: Bad
+)tag";
+/* } */
+Axiom: A(1)
+production:
+L < A(x) > R:
+    obj.InLeftContext(A);
+    auto text = "produce Bad"; // produce Bad
+    produce B(helper() + x); /* tail */
+)model";
+    const auto doc = LPY(cpp::LpyParsing)::parseDocument(source);
+    const auto& nodes = doc.tree.nodes;
+    assert(nodes.size() == 4);
+    assert(std::get<syntax::HostCodeNode>(nodes[0]).source.end == source.find("Axiom: A"));
+    assert(std::get<syntax::DirectiveNode>(nodes[1]).argument.text(source) == "A(1)");
+    assert(std::get<syntax::SectionNode>(nodes[2]).source.line == 12);
+    const auto& rule = std::get<syntax::RuleNode>(nodes[3]);
+    assert(rule.header.line == 13 && rule.patterns.predecessor.text(source) == "A(x)");
+    assert(rule.code.nodes.size() == 3);
+    const auto& operation = std::get<syntax::ProductionNode>(rule.code.nodes[1]);
+    assert(operation.source.line == 16 && operation.source.text(source) == "produce B(helper() + x);");
+    assert(operation.operand.text(source) == "B(helper() + x)");
+
+    // Existing callers can supply raw metadata or an already masked layout.
+    const std::string attributes = "module Leaf: scale = value(\"a,b)\"), base = Root\n";
+    const auto raw = syntax::Parser(attributes, attributes).parse();
+    const auto& metadata = std::get<syntax::ModuleNode>(raw.nodes.at(0)).metadata;
+    assert(metadata.scale == "value(\"a,b)\")" && metadata.bases.at(0) == "Root");
+
+    using DeclarationParser = syntax::ModuleDeclarations (*)(std::string_view, std::string_view,
+                                                              char, bool, syntax::ModuleParameterParser);
+    DeclarationParser parseDeclarations = syntax::parseModuleDeclarations;
+    const std::string names = "Leaf # comment";
+    assert(parseDeclarations(names, names, '\n', false, nullptr).modules.at(0).name == "Leaf");
+
+    const std::string indented = "value = makestring([)\nAxiom: A(\n    2)\nproduction:\n"
+                                 "A(x): produce B(x)\ndef helper():\n    return 3\n";
+    const auto tree = syntax::Parser(indented, indented).parse({syntax::HostSyntax::Indented});
+    assert(tree.nodes.size() == 6);
+    assert(std::get<syntax::DirectiveNode>(tree.nodes[1]).argument.text(indented) == " A(\n    2)");
+    assert(std::get<syntax::RuleNode>(tree.nodes[3]).source.line == 5);
+    const auto& declaration = std::get<syntax::DirectiveNode>(tree.nodes[4]);
+    assert(declaration.kind == syntax::Directive::None && declaration.source.line == 6);
+    assert(std::get<syntax::HostCodeNode>(tree.nodes[5]).source.text(indented) == "    return 3\n");
+
+    try {
+        LPY(cpp::LpyParsing)::parseDocument("production:\nA:\n    // produce (\n    produce (B(1)\n");
+        assert(false);
+    } catch (const syntax::ParseError& error) {
+        assert(error.line == 4 && std::string(error.what()) == "missing ')' at the end of produce");
+    }
+}
+
 int main()
 {
+    characterizeHostSyntax();
     const std::string source = R"lpy(int helper() {
 production:
     return 2;
