@@ -48,9 +48,12 @@ struct ModuleDeclarations {
 // Begins just after 'module' and stops before metadata, a comment or the line delimiter.
 LPY_API ModuleDeclarations parseModuleDeclarations(std::string_view source, char delimiter = '\n',
                                                   bool allowVariadicParameters = false);
+LPY_API ModuleDeclarations parseModuleDeclarations(std::string_view source, std::string_view layout,
+                                                  char delimiter, bool allowVariadicParameters,
+                                                  ModuleParameterParser parseParameters);
 ModuleDeclarations parseModuleDeclarations(std::string_view source, std::string_view layout,
                                            char delimiter, bool allowVariadicParameters,
-                                           ModuleParameterParser parseParameters);
+                                           ModuleParameterParser parseParameters, char comment);
 
 struct ModuleNames {
     std::vector<std::string> modules;
@@ -73,6 +76,10 @@ struct ParsedModuleMetadata {
 // Begins at ':' when metadata is present. A backend can supply masked host tokens.
 LPY_API ParsedModuleMetadata parseModuleMetadata(std::string_view source, std::string_view layout,
                                                  char delimiter = '\n');
+// Return the first byte after a string or the unchanged offset for other tokens.
+using ModuleStringScanner = std::size_t (*)(std::string_view, std::size_t);
+ParsedModuleMetadata parseModuleMetadata(std::string_view source, std::string_view layout,
+                                         char delimiter, char comment, ModuleStringScanner scanString);
 
 struct RuleExtent {
     std::size_t length;

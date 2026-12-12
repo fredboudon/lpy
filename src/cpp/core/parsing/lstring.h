@@ -58,9 +58,10 @@ using ArgumentToken = std::function<std::size_t(std::string_view, std::size_t)>;
 struct LstringOptions {
     char delimiter = '\0';
     // A backend can either mask host tokens in layout or recognize them inside arguments.
-    bool hashComments = false;
+    bool hashComments = false; // Compatibility with existing aggregate initializers.
     ArgumentToken argumentToken;
     bool unpackArguments = false;
+    char comment = 0;
 };
 
 // Names are resolved in source order at the point where a backend lowers the

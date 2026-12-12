@@ -162,10 +162,11 @@ LstringNode parseLstring(std::string_view source, std::string_view layout, Sourc
     const auto spelling = layout.substr(0, span.end);
     Cursor cursor{spelling, span.begin, span.line};
     LstringNode node{span, {}};
+    const auto marker = options.hashComments ? '#' : options.comment;
     while (cursor.offset < span.end && spelling[cursor.offset] != options.delimiter) {
         const auto ch = spelling[cursor.offset];
         if (whitespace.find(ch) != std::string_view::npos) cursor.advance(cursor.offset + 1);
-        else if (options.hashComments && ch == '#') {
+        else if (marker && ch == marker) {
             const auto delimiter = spelling.find(options.delimiter, cursor.offset + 1);
             const auto end = std::min(delimiter, lineEnd(spelling, cursor.offset));
             if (comment) comment({cursor.offset, end, cursor.line});

@@ -68,9 +68,70 @@ L < A(x) > R:
     }
 }
 
+static void customHostSyntax()
+{
+    // Host blocks use angle brackets. A dot on its own line closes a rule.
+    syntax::HostPolicy policy{"<", ">"};
+    policy.comment = '!';
+    policy.declaration = "fn";
+    policy.continuation = '~';
+    policy.terminator = '|';
+    policy.ruleExtent = [](std::string_view text) {
+        const auto close = text.find("\n.\n");
+        if (close == text.npos) throw std::runtime_error("missing rule terminator");
+        const auto length = close + 3;
+        const auto lines = std::count(text.begin(), text.begin() + length, '\n');
+        return syntax::RuleExtent{length, static_cast<std::size_t>(lines), {}};
+    };
+    syntax::ParseOptions options;
+    options.policy = &policy;
+    const auto scan = [](std::string_view source) {
+        std::string layout(source);
+        for (auto pos = layout.find('!'); pos != layout.npos; pos = layout.find('!', pos + 1)) {
+            const auto end = syntax::lineEnd(source, pos);
+            std::fill(layout.begin() + pos + 1, layout.begin() + end, ' ');
+        }
+        return layout;
+    };
+    const auto doc = syntax::parseDocument(
+        "let x = <\nproduction:\n> ! <\nlet y = ~\nAxiom: Hidden\n"
+        "module Leaf: scale = 2 ! ignore\nAxiom: Leaf ! comment\nproduction:\n"
+        "Leaf:\nproduce Leaf| ! produce Bad\n.\nfn helper()\n", scan, options);
+    const auto& nodes = doc.tree.nodes;
+    assert(nodes.size() == 6);
+    assert(std::get<syntax::ModuleNode>(nodes[1]).metadata.scale == "2");
+    assert(std::get<syntax::DirectiveNode>(nodes[2]).argument.text(doc.source) == "Leaf");
+    assert(std::get<syntax::SectionNode>(nodes[3]).source.line == 8);
+    const auto& rule = std::get<syntax::RuleNode>(nodes[4]);
+    const auto& produce = std::get<syntax::ProductionNode>(rule.code.nodes.at(1));
+    assert(produce.operand.text(doc.source) == "Leaf" && produce.source.line == 10);
+    assert(std::get<syntax::DirectiveNode>(nodes[5]).source.line == 12);
+
+    // The host declaration keyword is fn. The Python keyword remains a rule name.
+    const auto arrow = syntax::parseDocument("production:\ndef --> Leaf\n.\n", scan, options);
+    const auto& successor = std::get<syntax::RuleNode>(arrow.tree.nodes.at(1));
+    assert(successor.patterns.predecessor.text(arrow.source) == "def");
+    assert(std::get<syntax::ProductionNode>(successor.code.nodes.at(0)).successor);
+
+    const std::string symbols = "# ! comment\nY";
+    syntax::LstringOptions lstring;
+    lstring.comment = policy.comment;
+    const auto parsed = syntax::parseLstring(symbols, symbols, {0, symbols.size(), 1}, lstring,
+        [](syntax::SourceSpan) { return syntax::ModuleName{1}; });
+    assert(parsed.modules.size() == 2 && parsed.modules[1].source.line == 2);
+
+    try {
+        syntax::parseDocument("production:\nLeaf:\nproduce Leaf|\n", scan, options);
+        assert(false);
+    } catch (const syntax::ParseError& error) {
+        assert(error.line == 2 && std::string(error.what()) == "missing rule terminator");
+    }
+}
+
 int main()
 {
     characterizeHostSyntax();
+    customHostSyntax();
     const std::string source = R"lpy(int helper() {
 production:
     return 2;

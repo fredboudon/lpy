@@ -137,11 +137,37 @@ struct SyntaxTree {
 enum class HostSyntax { Braced, Indented };
 enum class CodeScope { Rule, Host };
 
+// The layout scanner masks strings and comments, preserving offsets and newlines.
+// It can leave a single comment marker for directives and L-string boundaries.
+struct HostPolicy {
+    std::string_view openers;
+    std::string_view closers;
+    char comment = 0;
+    char continuation = 0;
+    std::string_view declaration;
+    bool skipEmbeddedOperands = false;
+
+    // A nonzero terminator selects line-oriented production statements.
+    char terminator = 0;
+    bool (*qualified)(std::string_view layout, std::size_t position) = nullptr;
+    bool inlineRules = true; // Allow code on the same line as the rule header.
+    bool extendedDirectives = false; // Multiline axioms/modules, imports and optional section colons.
+    // The default L-system rule consists of its header and indented lines.
+    RuleExtent (*ruleExtent)(std::string_view layout) = nullptr;
+    // Some syntaxes accept a separate trailing comment on module declarations.
+    char moduleComment = 0;
+    // Raw declarations preserve tokens that the document scanner masks.
+    bool rawModules = false;
+    ModuleStringScanner moduleString = nullptr;
+};
+
 struct ParseOptions {
     HostSyntax host = HostSyntax::Braced;
     bool allowVariadicParameters = false;
     std::optional<std::size_t> initialisation;
     ModuleParameterParser moduleParameterParser = nullptr;
+    // Overrides the legacy host preset when supplied.
+    const HostPolicy* policy = nullptr;
 };
 
 struct SourceDocument {
@@ -175,13 +201,16 @@ public:
     ModuleNode moduleDeclaration(SourceSpan input, std::size_t argumentsBegin,
                                  bool allowVariadicParameters = false, char delimiter = '\n') const;
     RuleNode rule(std::size_t start, std::size_t line, HostSyntax host = HostSyntax::Braced) const;
+    RuleNode rule(std::size_t start, std::size_t line, const HostPolicy& policy) const;
     RulePatternSpans rulePatterns(SourceSpan header) const;
     CodeBody code(SourceSpan span, HostSyntax host, CodeScope scope) const;
+    CodeBody code(SourceSpan span, const HostPolicy& policy, CodeScope scope) const;
 
 private:
     ModuleNode moduleDeclaration(SourceSpan input, std::size_t argumentsBegin,
                                  bool allowVariadicParameters, char delimiter,
-                                 ModuleParameterParser parseParameters) const;
+                                 ModuleParameterParser parseParameters, char comment,
+                                 ModuleStringScanner scanString) const;
     std::string_view source_;
     std::string_view layout_;
 };

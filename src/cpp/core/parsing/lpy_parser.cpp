@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <array>
 #include "lexical.h"
+#include "legacy_syntax.h"
 
 namespace lpy::core::syntax {
 namespace {
@@ -117,9 +118,16 @@ ModuleDeclarations parseModuleDeclarations(std::string_view source, std::string_
                                            char delimiter, bool allowVariadicParameters,
                                            ModuleParameterParser parseParameters)
 {
+    return parseModuleDeclarations(source, layout, delimiter, allowVariadicParameters, parseParameters, '#');
+}
+
+ModuleDeclarations parseModuleDeclarations(std::string_view source, std::string_view layout,
+                                           char delimiter, bool allowVariadicParameters,
+                                           ModuleParameterParser parseParameters, char comment)
+{
     const auto atEnd = [&](std::size_t pos) {
         return pos == layout.size() || layout[pos] == delimiter || layout[pos] == '\n' ||
-               layout[pos] == ':' || layout[pos] == '#';
+               layout[pos] == ':' || (comment && layout[pos] == comment);
     };
     std::vector<ModuleDeclaration> modules;
     std::size_t pos = 0;
@@ -181,22 +189,21 @@ std::vector<std::string> parseBaseNames(std::string_view value)
     return bases;
 }
 
-std::size_t metadataValueEnd(std::string_view layout, std::size_t position, char delimiter)
+std::size_t metadataValueEnd(std::string_view layout, std::size_t position, char delimiter, char comment,
+                             ModuleStringScanner scanString)
 {
     std::vector<char> ends;
     while (position < layout.size()) {
         const char ch = layout[position];
-        if (ends.empty() && (ch == ',' || ch == delimiter || ch == '\n' || ch == '#')) break;
-        if (ch == '"' || ch == '\'') {
-            const auto open = position++;
-            const bool triple = layout.substr(open, 3) == std::string(3, ch);
-            const auto quote = layout.substr(open, triple ? 3 : 1);
-            position = open + quote.size();
-            while (position < layout.size() && layout.substr(position, quote.size()) != quote)
-                position += layout[position] == '\\' && position + 1 < layout.size() ? 2 : 1;
-            if (position == layout.size()) throw std::runtime_error("Unterminated module attribute string");
-            position += quote.size();
-            continue;
+        if (ends.empty() && (ch == ',' || ch == delimiter || ch == '\n' || (comment && ch == comment))) break;
+        if (scanString) {
+            const auto next = scanString(layout, position);
+            if (next < position || next > layout.size())
+                throw std::invalid_argument("Invalid module string boundary");
+            if (next != position) {
+                position = next;
+                continue;
+            }
         }
         switch (ch) {
         case '(': ends.push_back(')'); break;
@@ -218,6 +225,12 @@ std::size_t metadataValueEnd(std::string_view layout, std::size_t position, char
 
 ParsedModuleMetadata parseModuleMetadata(std::string_view source, std::string_view layout, char delimiter)
 {
+    return parseModuleMetadata(source, layout, delimiter, '#', legacy::quotedAttributeEnd);
+}
+
+ParsedModuleMetadata parseModuleMetadata(std::string_view source, std::string_view layout,
+                                         char delimiter, char comment, ModuleStringScanner scanString)
+{
     ParsedModuleMetadata result{{}, 0};
     if (layout.empty() || layout.front() != ':') return result;
     auto& pos = result.end;
@@ -230,7 +243,7 @@ ParsedModuleMetadata parseModuleMetadata(std::string_view source, std::string_vi
         if (key.empty() || pos == layout.size() || layout[pos] != '=')
             throw std::runtime_error("Invalid module attribute in module declaration ('=' missing).");
         const auto valueStart = pos + 1;
-        pos = metadataValueEnd(layout, valueStart, delimiter);
+        pos = metadataValueEnd(layout, valueStart, delimiter, comment, scanString);
         const auto value = trim(source.substr(valueStart, pos - valueStart));
         if (key == "scale") result.metadata.scale = value;
         else if (key == "base") result.metadata.bases = parseBaseNames(layout.substr(valueStart, pos - valueStart));

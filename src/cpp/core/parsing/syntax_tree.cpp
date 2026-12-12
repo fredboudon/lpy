@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #include "syntax_tree.h"
 #include "model_language.h"
+#include "legacy_syntax.h"
 
 #include <filesystem>
 #include <fstream>
@@ -49,33 +50,19 @@ std::optional<NumericSetting> numericSetting(Directive kind, std::optional<RuleS
     return {};
 }
 
-bool isPythonDirective(Directive kind, bool inRules)
-{
-    switch (kind) {
-    case Directive::EndLsystem:
-        return true;
-    case Directive::Axiom:
-    case Directive::Undeclare:
-    case Directive::LpyImport:
-        return !inRules;
-    default:
-        return false;
-    }
-}
-
-std::size_t axiomEnd(std::string_view layout, std::size_t begin)
+std::size_t unwrappedOperandEnd(std::string_view layout, std::size_t begin, char terminator = 0)
 {
     std::size_t parentheses = 0;
     for (auto pos = begin; pos < layout.size(); ++pos) {
         const auto ch = layout[pos];
         if (ch == '(') ++parentheses;
         else if (ch == ')' && parentheses) --parentheses;
-        else if (ch == '\n' && !parentheses) return pos;
+        else if (!parentheses && (ch == '\n' || (terminator && ch == terminator))) return pos;
     }
     return layout.size();
 }
 
-std::size_t pythonLpyOperandEnd(std::string_view layout, std::size_t position)
+std::size_t embeddedOperandEnd(std::string_view layout, std::size_t position, char terminator)
 {
     std::string_view keyword;
     if (const auto command = productionCommandAt(layout, position)) {
@@ -89,7 +76,7 @@ std::size_t pythonLpyOperandEnd(std::string_view layout, std::size_t position)
     if (keyword.empty()) return position;
     const auto start = skipHorizontalSpace(layout, position + keyword.size(), layout.size());
     if (start == layout.size()) return start;
-    if (layout[start] != '(') return axiomEnd(layout, start);
+    if (layout[start] != '(') return unwrappedOperandEnd(layout, start, terminator);
     const auto close = readModuleArguments(layout, start).close;
     return close < layout.size() ? close + 1 : close;
 }
@@ -106,29 +93,22 @@ void appendFragment(SyntaxTree& tree, SourceSpan source, bool trivia)
     tree.nodes.emplace_back(HostCodeNode{source, trivia});
 }
 
-bool isUnqualified(std::string_view layout, std::size_t position)
-{
-    while (position && (layout[position - 1] == ' ' || layout[position - 1] == '\t')) --position;
-    if (position && layout[position - 1] == '.') return false;
-    return position < 2 || (layout.substr(position - 2, 2) != "::" && layout.substr(position - 2, 2) != "->");
-}
-
 std::optional<ProductionNode> productionNode(std::string_view layout, std::size_t start, std::size_t line,
-                                             HostSyntax host, CodeScope scope, bool explicitSuccessor = false)
+                                             const HostPolicy& policy, CodeScope scope, bool explicitSuccessor = false)
 {
-    const bool semicolon = host == HostSyntax::Braced && !explicitSuccessor;
+    const char terminator = explicitSuccessor ? 0 : policy.terminator;
     const bool staticArrow = layout.substr(start, 9) == "-static->";
-    const bool successor = !semicolon && scope == CodeScope::Rule &&
+    const bool successor = !terminator && scope == CodeScope::Rule &&
                            (layout.substr(start, 3) == "-->" || staticArrow);
     auto command = successor ? std::optional{ProductionCommand::Produce} : productionCommandAt(layout, start);
     if (!command) return std::nullopt;
     const bool expression = *command == ProductionCommand::MakeString;
-    if (semicolon && !expression) {
+    if (terminator && !expression) {
         if (scope != CodeScope::Rule) return std::nullopt;
         const auto open = start ? layout.rfind('\n', start - 1) : std::string_view::npos;
         const auto lineStart = open == std::string_view::npos ? 0 : open + 1;
         if (!trim(layout.substr(lineStart, start - lineStart)).empty()) return std::nullopt;
-    } else if (semicolon && !isUnqualified(layout, start)) {
+    } else if (!successor && policy.qualified && policy.qualified(layout, start)) {
         return std::nullopt;
     }
 
@@ -137,9 +117,9 @@ std::optional<ProductionNode> productionNode(std::string_view layout, std::size_
     const auto afterKeyword = start + keyword.size();
     const auto first = skipHorizontalSpace(layout, afterKeyword, layout.size());
     const bool wrapped = !successor && first < layout.size() && layout[first] == '(';
-    if (semicolon && expression && !wrapped) return std::nullopt;
-    if (semicolon && !wrapped && first == afterKeyword && first < layout.size() &&
-        layout[first] != '\n' && layout[first] != ';') return std::nullopt;
+    if (terminator && expression && !wrapped) return std::nullopt;
+    if (terminator && !wrapped && first == afterKeyword && first < layout.size() &&
+        layout[first] != '\n' && layout[first] != terminator) return std::nullopt;
 
     const auto operandStart = wrapped ? first + 1 : first;
     auto operandEnd = operandStart;
@@ -148,24 +128,19 @@ std::optional<ProductionNode> productionNode(std::string_view layout, std::size_
         if (operandEnd == layout.size())
             throw std::runtime_error("missing ')' at the end of " + std::string(keyword));
     } else {
-        std::size_t depth = 0;
-        for (; operandEnd < layout.size(); ++operandEnd) {
-            const auto ch = layout[operandEnd];
-            if (!depth && (ch == '\n' || (semicolon && ch == ';'))) break;
-            if (ch == '(') ++depth;
-            else if (ch == ')' && depth) --depth;
-        }
+        operandEnd = unwrappedOperandEnd(layout, operandStart, terminator);
     }
 
     auto end = wrapped ? operandEnd + 1 : operandEnd;
-    if (semicolon && !expression) {
+    if (terminator && !expression) {
         const auto lineLimit = lineEnd(layout, end);
         const auto next = skipHorizontalSpace(layout, end, lineLimit);
         const auto last = layout.substr(operandStart, operandEnd - operandStart).find_last_not_of(" \t\r\n");
         operandEnd = last == std::string_view::npos ? operandStart : operandStart + last + 1;
-        if (next < lineLimit && layout[next] == ';') end = next + 1;
+        if (next < lineLimit && layout[next] == terminator) end = next + 1;
         else if (!wrapped) end = last == std::string_view::npos ? afterKeyword : operandEnd;
-        if (skipHorizontalSpace(layout, end, lineLimit) != lineLimit)
+        const auto trailing = skipHorizontalSpace(layout, end, lineLimit);
+        if (trailing != lineLimit && (!policy.comment || layout[trailing] != policy.comment))
             throw std::runtime_error("expected end of line after " + std::string(keyword));
     }
     return ProductionNode{{start, end, line}, {operandStart, operandEnd, line}, *command, successor, wrapped};
@@ -204,25 +179,31 @@ std::optional<ContextQueryNode> contextQueryNode(std::string_view source, std::s
 ModuleNode Parser::moduleDeclaration(SourceSpan input, std::size_t argumentsBegin,
                                      bool allowVariadicParameters, char delimiter) const
 {
-    return moduleDeclaration(input, argumentsBegin, allowVariadicParameters, delimiter, nullptr);
+    return moduleDeclaration(input, argumentsBegin, allowVariadicParameters, delimiter, nullptr, '#', legacy::quotedAttributeEnd);
 }
 
 ModuleNode Parser::moduleDeclaration(SourceSpan input, std::size_t argumentsBegin, bool allowVariadicParameters,
-                                     char delimiter, ModuleParameterParser parseParameters) const
+                                     char delimiter, ModuleParameterParser parseParameters, char comment,
+                                     ModuleStringScanner scanString) const
 {
     const auto length = input.end - argumentsBegin;
     auto declarations = parseModuleDeclarations(source_.substr(argumentsBegin, length),
                                                  layout_.substr(argumentsBegin, length), delimiter,
-                                                 allowVariadicParameters, parseParameters);
+                                                 allowVariadicParameters, parseParameters, comment);
     const auto metadataStart = argumentsBegin + declarations.end;
     const auto remaining = input.end - metadataStart;
     auto parsed = parseModuleMetadata(source_.substr(metadataStart, remaining),
-                                      layout_.substr(metadataStart, remaining), delimiter);
+                                      layout_.substr(metadataStart, remaining), delimiter, comment, scanString);
     return {{input.begin, metadataStart + parsed.end, input.line},
             std::move(declarations.modules), std::move(parsed.metadata)};
 }
 
 CodeBody Parser::code(SourceSpan span, HostSyntax host, CodeScope scope) const
+{
+    return code(span, legacy::policyFor(host), scope);
+}
+
+CodeBody Parser::code(SourceSpan span, const HostPolicy& policy, CodeScope scope) const
 {
     CodeBody body{span, {}};
     const auto source = source_.substr(0, span.end);
@@ -236,7 +217,7 @@ CodeBody Parser::code(SourceSpan span, HostSyntax host, CodeScope scope) const
     };
     for (auto pos = layout.find_first_of("Imnp-", copied); pos != std::string_view::npos;
          pos = layout.find_first_of("Imnp-", pos + 1)) {
-        if (host == HostSyntax::Braced && layout[pos] == 'I' && !isUnqualified(layout, pos))
+        if (layout[pos] == 'I' && policy.qualified && policy.qualified(layout, pos))
             continue;
         // The layout keeps the comment marker for file parsing, but its contents are masked.
         line += std::count(layout.begin() + scanned, layout.begin() + pos, '\n');
@@ -245,7 +226,7 @@ CodeBody Parser::code(SourceSpan span, HostSyntax host, CodeScope scope) const
         try {
             if (layout[pos] == 'I') {
                 if (auto query = contextQueryNode(source, layout, pos, line)) node = std::move(*query);
-            } else if (auto production = productionNode(layout, pos, line, host, scope)) {
+            } else if (auto production = productionNode(layout, pos, line, policy, scope)) {
                 node = std::move(*production);
             }
         } catch (const std::runtime_error& error) {
@@ -325,23 +306,31 @@ RulePatternSpans Parser::rulePatterns(SourceSpan header) const
 
 RuleNode Parser::rule(std::size_t start, std::size_t line, HostSyntax host) const
 {
-    auto extent = readRule(layout_.substr(start));
-    const auto firstLineEnd = lineEnd(layout_, start);
+    return rule(start, line, legacy::policyFor(host));
+}
+
+RuleNode Parser::rule(std::size_t start, std::size_t line, const HostPolicy& policy) const
+{
+    const auto remaining = layout_.substr(start);
+    auto extent = policy.ruleExtent ? policy.ruleExtent(remaining) : readRule(remaining);
+    if (!extent.length || extent.length > remaining.size())
+        throw ParseError("Invalid rule extent", line);
     const auto end = start + extent.length;
-    const auto header = splitRule(layout_.substr(start, (host == HostSyntax::Braced ? firstLineEnd : end) - start));
+    const auto firstLineEnd = std::min(lineEnd(layout_, start), end);
+    const auto header = splitRule(remaining.substr(0, policy.inlineRules ? extent.length : firstLineEnd - start));
     const SourceSpan head{start, start + header.end, line};
     auto bodyStart = start + (header.kind == RuleBody::Successor ? header.end : header.body);
     auto bodyLine = line + std::count(layout_.begin() + start, layout_.begin() + bodyStart, '\n');
-    if (host == HostSyntax::Braced && header.kind == RuleBody::Code && firstLineEnd < end) {
+    if (!policy.inlineRules && header.kind == RuleBody::Code && firstLineEnd < end) {
         bodyStart = firstLineEnd + 1;
         bodyLine = line + 1;
     }
     const SourceSpan bodySpan{bodyStart, end, bodyLine};
     CodeBody body;
-    if (host == HostSyntax::Braced && header.kind == RuleBody::Successor) {
-        body = {bodySpan, {*productionNode(layout_.substr(0, end), bodyStart, bodyLine, host, CodeScope::Rule, true)}};
+    if (header.kind == RuleBody::Successor && (!policy.inlineRules || policy.terminator)) {
+        body = {bodySpan, {*productionNode(layout_.substr(0, end), bodyStart, bodyLine, policy, CodeScope::Rule, true)}};
     } else {
-        body = code(bodySpan, host, CodeScope::Rule);
+        body = code(bodySpan, policy, CodeScope::Rule);
     }
     return {{start, end, line}, head, rulePatterns(head),
             {start + header.body, end, line}, header.kind, header.isStatic,
@@ -352,12 +341,16 @@ RuleNode Parser::rule(std::size_t start, std::size_t line, HostSyntax host) cons
 SyntaxTree Parser::parse(ParseOptions options) const
 {
     SyntaxTree tree;
-    const bool indented = options.host == HostSyntax::Indented;
+    const auto policy = options.policy ? *options.policy : legacy::policyFor(options.host);
+    const bool extended = policy.extendedDirectives;
+    const auto stripComment = [&](std::string_view text) {
+        return policy.comment ? text.substr(0, text.find(policy.comment)) : text;
+    };
     const auto limit = options.initialisation.value_or(layout_.size());
     if (limit > layout_.size()) throw std::invalid_argument("Invalid initialisation offset");
     const auto program = layout_.substr(0, limit);
     const Parser main(source_.substr(0, limit), program);
-    const Parser unmasked(source_.substr(0, limit), source_.substr(0, limit));
+    const Parser moduleParser(main.source_, policy.rawModules ? main.source_ : program);
     std::optional<RuleSection> section;
     std::optional<std::size_t> activeFilter;
     std::size_t filterCount = 0;
@@ -376,17 +369,17 @@ SyntaxTree Parser::parse(ParseOptions options) const
             if (!hostContinuation && isModelLanguageDirective(visible))
                 throw ParseError("%language must appear before the model code", line);
             auto token = hostContinuation ? DirectiveToken{} : readDirective(visible);
-            if (indented && token.length < visible.size() && visible[token.length] == '_') token = {};
+            if (extended && token.length < visible.size() && visible[token.length] == '_') token = {};
             const auto tail = visible.substr(token.length);
-            const auto beforeComment = tail.substr(0, tail.find('#'));
-            const auto value = trim(indented ? beforeComment : tail);
+            const auto beforeComment = stripComment(tail);
+            const auto value = trim(beforeComment);
             const bool colon = !value.empty() && value.front() == ':';
             const bool inRules = section.has_value();
             const SourceSpan span{start, next, line};
             const auto nextSection = ruleSection(token.kind);
             const auto setting = numericSetting(token.kind, section);
             const bool filter = (token.kind == Directive::Consider || token.kind == Directive::Ignore) &&
-                                (indented || colon || (inRules && (tail.empty() || isIndented(tail))));
+                                (extended || colon || (inRules && (tail.empty() || isIndented(tail))));
 
             if (filter) {
                 const auto method = token.kind == Directive::Consider ? eConsider : eIgnore;
@@ -400,7 +393,7 @@ SyntaxTree Parser::parse(ParseOptions options) const
             } else if (inRules && token.kind == Directive::Group) {
                 // The final colon is outside the host expression, which can itself contain colons.
                 const auto separator = !value.empty() && value.back() == ':' ? value.size() - 1
-                                     : indented ? value.find(':') : std::string_view::npos;
+                                     : extended ? value.find(':') : std::string_view::npos;
                 if (separator == std::string_view::npos || separator == 0)
                     throw ParseError("Cannot find value and ':' after group", line);
                 const auto expressionEnd = static_cast<std::size_t>(value.data() - program.data()) + separator;
@@ -409,90 +402,90 @@ SyntaxTree Parser::parse(ParseOptions options) const
                 tree.nodes.emplace_back(GroupNode{span, {begin, begin + expression.size(), line}});
                 activeGroup = groupCount++;
             } else if (inRules && token.kind == Directive::EndGroup &&
-                       (indented || value.empty() || value == ":")) {
+                       (extended || value.empty() || value == ":")) {
                 tree.nodes.emplace_back(EndGroupNode{span});
                 activeGroup.reset();
             } else if (nextSection && (value == ":" ||
-                       (indented && (inRules || *nextSection == RuleSection::Production)))) {
+                       (extended && (inRules || *nextSection == RuleSection::Production)))) {
                 tree.nodes.emplace_back(SectionNode{span, *nextSection, colon});
                 section = nextSection;
-            } else if (setting && (indented || colon || (inRules && (tail.empty() || isIndented(tail))))) {
+            } else if (setting && (extended || colon || (inRules && (tail.empty() || isIndented(tail))))) {
                 const std::string name(numericDirectiveName(*setting));
                 if (!colon) throw ParseError("Cannot find ':' after " + name, line);
                 // Layout masks strings. Keep the entire expression from the source.
                 const auto expressionStart = static_cast<std::size_t>(value.data() - program.data()) + 1;
-                const auto expressionEnd = indented ? start + token.length + beforeComment.size() : end;
+                const auto expressionEnd = start + token.length + beforeComment.size();
                 if (trim(source_.substr(expressionStart, expressionEnd - expressionStart)).empty())
                     throw ParseError("Cannot find value for " + name, line);
                 tree.nodes.emplace_back(NumericDirectiveNode{span, *setting, {expressionStart, expressionEnd, line}});
             } else if (!inRules && token.kind == Directive::Module &&
-                (visible.size() == token.length || isIndented(tail))) {
-                const auto& moduleParser = indented ? unmasked : main;
-                auto declaration = moduleParser.moduleDeclaration({start, indented ? limit : end, line},
-                                                                   start + token.length, options.allowVariadicParameters,
-                                                                   '\n', options.moduleParameterParser);
-                if (indented) {
+                       (visible.size() == token.length || isIndented(tail))) {
+                auto declaration = moduleParser.moduleDeclaration({start, extended ? limit : end, line},
+                    start + token.length, options.allowVariadicParameters, '\n', options.moduleParameterParser,
+                    policy.moduleComment ? policy.moduleComment : policy.comment, policy.moduleString);
+                if (extended) {
                     end = lineEnd(program, declaration.source.end);
                     next = end < limit ? end + 1 : end;
                 }
                 declaration.source.end = next;
                 tree.nodes.emplace_back(std::move(declaration));
-            } else if (indented && isPythonDirective(token.kind, inRules)) {
-                auto argument = start + token.length;
-                auto argumentEnd = end;
+            } else if (!inRules && token.kind == Directive::Axiom && (extended || colon)) {
                 const auto separator = beforeComment.find(':');
                 const bool hasColon = separator != std::string_view::npos;
+                auto argument = start + token.length + (hasColon ? separator + 1 : 0);
+                auto argumentEnd = end;
                 bool block = false;
-                if (hasColon && token.kind != Directive::Undeclare && token.kind != Directive::LpyImport) {
-                    argument += separator + 1;
-                }
-                if (token.kind == Directive::Axiom && hasColon) {
-                    end = axiomEnd(program, argument);
+                if (extended && hasColon) {
+                    end = unwrappedOperandEnd(program, argument);
                     next = end < limit ? end + 1 : end;
                     argumentEnd = end;
                     const auto axiom = program.substr(argument, end - argument);
-                    block = trim(axiom.substr(0, axiom.find('#'))).empty() && isIndented(program.substr(next));
+                    block = trim(stripComment(axiom)).empty() && isIndented(program.substr(next));
+                } else if (!extended) {
+                    const auto axiom = trim(value.substr(1));
+                    argument = static_cast<std::size_t>(axiom.data() - program.data());
+                    argumentEnd = argument + axiom.size();
                 }
                 tree.nodes.emplace_back(DirectiveNode{{start, next, line}, token.kind,
-                                                       {argument, argumentEnd, line}, block, hasColon});
-                if (token.kind == Directive::EndLsystem) {
-                    if (!inRules) throw ParseError("endlsystem found before production statement.", line);
-                    section.reset();
-                }
-            } else if (!indented && colon && !inRules && token.kind == Directive::Axiom) {
-                const auto argument = trim(value.substr(1));
-                const auto begin = static_cast<std::size_t>(argument.data() - program.data());
-                tree.nodes.emplace_back(DirectiveNode{span, token.kind, {begin, begin + argument.size(), line}});
-            } else if (!indented && token.kind == Directive::EndLsystem && value.empty()) {
-                tree.nodes.emplace_back(DirectiveNode{span, token.kind, {end, end, line}});
+                                                      {argument, argumentEnd, line}, block, hasColon});
+            } else if (token.kind == Directive::EndLsystem && (extended || value.empty())) {
+                if (extended && !inRules) throw ParseError("endlsystem found before production statement.", line);
+                const auto separator = beforeComment.find(':');
+                const bool hasColon = separator != std::string_view::npos;
+                const auto argument = extended ? start + token.length + (hasColon ? separator + 1 : 0) : end;
+                tree.nodes.emplace_back(DirectiveNode{span, token.kind, {argument, end, line}, false, !extended || hasColon});
                 section.reset();
-            } else if (indented && inRules && matchKeyword(visible, 0, "def") == "def") {
+            } else if (extended && !inRules &&
+                       (token.kind == Directive::Undeclare || token.kind == Directive::LpyImport)) {
+                tree.nodes.emplace_back(DirectiveNode{span, token.kind, {start + token.length, end, line},
+                                                      false, beforeComment.find(':') != std::string_view::npos});
+            } else if (inRules && !matchKeyword(visible, 0, policy.declaration).empty()) {
                 tree.nodes.emplace_back(DirectiveNode{span, Directive::None, {end, end, line}});
                 section.reset();
             } else if (!inRules) {
                 appendFragment(tree, span, false);
                 for (auto pos = std::max(start, operandEnd); pos < end;) {
                     const char ch = program[pos];
-                    if (ch == '#' && indented) break;
-                    if (indented && (ch == 'm' || ch == 'n' || ch == 'p' || ch == 'I')) {
+                    if (policy.comment && ch == policy.comment) break;
+                    if (policy.skipEmbeddedOperands && (ch == 'm' || ch == 'n' || ch == 'p' || ch == 'I')) {
                         // L-string brackets belong to the operand, even when it emits only one side of a branch.
-                        operandEnd = pythonLpyOperandEnd(program, pos);
+                        operandEnd = embeddedOperandEnd(program, pos, policy.terminator);
                         if (operandEnd > pos) {
                             pos = operandEnd;
                             continue;
                         }
                     }
-                    if (ch == '{' || (indented && (ch == '(' || ch == '['))) ++hostDelimiters;
-                    else if ((ch == '}' || (indented && (ch == ')' || ch == ']'))) && hostDelimiters)
+                    if (policy.openers.find(ch) != std::string_view::npos) ++hostDelimiters;
+                    else if (hostDelimiters && policy.closers.find(ch) != std::string_view::npos)
                         --hostDelimiters;
                     ++pos;
                 }
-                continued = indented && !value.empty() && value.back() == '\\';
-            } else if (trim(visible).empty() || (indented && visible.front() == '#')) {
+                continued = policy.continuation && !value.empty() && value.back() == policy.continuation;
+            } else if (trim(visible).empty() || (policy.comment && visible.front() == policy.comment)) {
                 appendFragment(tree, span, true);
             } else {
                 if (isIndented(visible)) throw std::runtime_error("unexpected indentation before rule");
-                auto node = main.rule(start, line, options.host);
+                auto node = main.rule(start, line, policy);
                 node.filter = activeFilter;
                 node.group = activeGroup;
                 node.section = *section;
