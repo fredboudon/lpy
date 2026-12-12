@@ -83,8 +83,9 @@ LPy and the application.
     find_package(LPy CONFIG REQUIRED)
     target_link_libraries(my_app PRIVATE LPy::cpp)
 
-The standalone example in ``share/examples/lcpp/embed`` compiles and runs
-a model directly from C++. It is also installed under ``share/lpy/examples``.
+The standalone example in ``share/examples/lcpp/embed`` loads a model with
+a ``%language: cpp`` header through the registry. It is also installed under
+``share/lpy/examples``.
 
 .. code-block:: shell
 
@@ -96,12 +97,26 @@ a model directly from C++. It is also installed under ``share/lpy/examples``.
     ctest --test-dir build-example -C Release --output-on-failure
 
 Loading a ``.lcpp`` model requires a C++17 compiler at runtime. Use
-``CXX`` to select the compiler if needed.
+``CXX`` to select the compiler executable if needed. On Windows, run from
+an MSVC Developer Command Prompt when using ``cl.exe``.
 
 The default build also provides ``lpy-python`` and the Python extension
 ``__lpy_kernel__``. The CMake target ``lpy`` links the enabled backends.
 Applications that previously linked the monolithic shared library by
 filename must be relinked against the new libraries.
+
+Validation
+----------
+
+The Backend CI workflow builds the native SDK and the Python extension with
+CMake on Linux, macOS and Windows. It also checks both CMake targets from an
+installed native SDK. To run the same checks locally, install the Conda
+dependencies in ``.github/backend-ci-environment.yml`` and activate ``lpy-ci``.
+
+.. code-block:: shell
+
+    python test/run_backend_ci.py native
+    python test/run_backend_ci.py python
 
 =============
 Documentation

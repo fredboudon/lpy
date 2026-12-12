@@ -12,7 +12,6 @@ release = meta.get("version")
 version = ".".join(release.split('.')[:3])
 author = meta['Author'].split(' <')[0]
 desc = meta['Summary']
-urls = {k:v for k,v in [item.split(',') for item in meta.get_all('Project-URL')]}
 
 
 # If extensions (or modules to document with autodoc) are in another directory,
@@ -82,7 +81,7 @@ html_theme_options = {
   "icon_links": [
     {
         "name": "GitHub",
-        "url": "https://github.com/openalea/lpy", # do not want urls['Repository']
+        "url": "https://github.com/openalea/lpy",
         "icon": "fa-brands fa-github",
     },
     ],

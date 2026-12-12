@@ -28,6 +28,11 @@ Both backends accept a model containing just an axiom, for example
 ``Axiom: F``. If loading via ``read`` or ``setCode`` fails, the previously
 loaded model remains available.
 
+.. _selecting_model_language:
+
+Selecting the model language
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
 Use ``load_model(path)`` to select the backend from a file.
 
 .. code-block:: python
@@ -49,7 +54,9 @@ declaration takes precedence over the extension. Without a declaration,
 ``.lpy`` selects Python and ``.lcpp`` selects C++. ``load_model()`` returns
 an instance of the selected class. The explicit ``Lsystem`` and
 ``LsystemCpp`` classes keep their backend and report a language conflict
-before changing the current model.
+before changing the current model. A malformed or repeated declaration
+reports its line number. The declaration occupies one source line so that
+later diagnostics keep the original numbering.
 
 To configure the creation of an Lsystems by setting predefined variables, it is possible to pass as an argument a dictionnary of variables.
 
@@ -60,7 +67,7 @@ To configure the creation of an Lsystems by setting predefined variables, it is 
 
 In such case, the variables contained in the dictionnary may overwrite graphically defined variables if they have similar names or variable in the model defined using the ``extern`` command. 
 
-The ``extern`` command can be used to set variables that are defined with default value in the Lsystem but can be redefined externally. For instance, in the following example, the ``VAR1``is redefined externally.
+The ``extern`` command can be used to set variables that are defined with default value in the Lsystem but can be redefined externally. For instance, in the following example, the ``VAR1`` is redefined externally.
 
 .. code-block:: python
 
@@ -505,7 +512,7 @@ models from Python, use ``LsystemCpp`` and opt in the compiled rules as
 shown above.
 
 Axiom and rule groups
---------------------
+---------------------
 
 Assign ``system.axiom`` in Python or call ``system.setAxiom(tree)`` in C++.
 Both backends honor the context's axiom decomposition option. When enabled,
@@ -659,6 +666,8 @@ When a frame is rendered from the working tree, turtle queries such as
 frame drawn from a cached scene skips this interpretation and keeps the
 query values present in the tree after the step.
 
+.. _compiled_cpp_models:
+
 Running a C++ model from Python
 -------------------------------
 
@@ -733,7 +742,10 @@ Consumer projects can use its installed CMake package.
 Add the LPy installation prefix to the consumer's ``CMAKE_PREFIX_PATH``
 if it is not already on CMake's search path. The
 :download:`minimal example <../../share/examples/lcpp/embed/main.cpp>` uses
-``<lpy/cpp/lsystem.h>` to load and derive a C++ model.
+``<lpy/core/model_loader.h>`` and ``<lpy/cpp/lsystem.h>`` to load and derive
+a :download:`model with an explicit C++ header <../../share/examples/lcpp/embed/model.lpy>`.
+The example uses a ``.lpy`` filename to show that the header determines the
+backend.
 
 Minimal backend using the core SDK
 ----------------------------------
