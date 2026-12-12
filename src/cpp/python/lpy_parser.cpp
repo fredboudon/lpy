@@ -110,16 +110,15 @@ float LpyParsing::getFormatVersion(std::string::const_iterator& it, std::string:
 
 using SourceIterator = std::string::const_iterator;
 
-static std::size_t pythonStringEnd(std::string_view source, std::size_t start)
+static std::size_t pythonStringEnd(std::string_view source, std::size_t start, bool attribute = false)
 {
     const char quote = source[start];
+    if (quote != '"' && quote != '\'') return start;
     const bool triple = start + 2 < source.size() && source[start + 1] == quote && source[start + 2] == quote;
     const auto delimiter = source.substr(start, triple ? 3 : 1);
-    for (auto pos = start + delimiter.size(); pos < source.size(); ++pos) {
-        if (source[pos] == '\\' && pos + 1 < source.size()) ++pos;
-        else if (source.substr(pos, delimiter.size()) == delimiter) return pos + delimiter.size();
-        else if (!triple && source[pos] == '\n') return pos;
-    }
+    const auto end = syntax::quotedTokenEnd(source, start, delimiter, '\\', triple || attribute);
+    if (end != source.npos) return end;
+    if (attribute) throw std::runtime_error("Unterminated module attribute string");
     return source.size();
 }
 
@@ -133,12 +132,26 @@ static void checkLstringComment(std::string_view source, std::size_t pos, int li
     }
 }
 
+static constexpr auto pythonSyntax = [] {
+    syntax::HostPolicy policy{"{([", "})]"};
+    policy.comment = '#';
+    policy.continuation = '\\';
+    policy.declaration = "def";
+    policy.skipEmbeddedOperands = true;
+    policy.extendedDirectives = true;
+    policy.rawModules = true;
+    policy.moduleString = [](std::string_view source, std::size_t pos) {
+        return pythonStringEnd(source, pos, true);
+    };
+    return policy;
+}();
+
 std::string pythonLayout(std::string_view source)
 {
     std::string layout(source);
     for (std::size_t pos = 0; pos < source.size();) {
-        if (source[pos] == '#' || source[pos] == '"' || source[pos] == '\'') {
-            const bool comment = source[pos] == '#';
+        if (source[pos] == pythonSyntax.comment || source[pos] == '"' || source[pos] == '\'') {
+            const bool comment = source[pos] == pythonSyntax.comment;
             const auto end = comment ? syntax::lineEnd(source, pos) : pythonStringEnd(source, pos);
             if (comment) ++pos; // Keep the boundary of an unindented Python comment.
             while (pos < end) {
@@ -154,7 +167,9 @@ std::string pythonLayout(std::string_view source)
 
 syntax::SourceDocument LpyParsing::parseDocument(std::string source, bool allowVariadicParameters)
 {
-    syntax::ParseOptions options{syntax::HostSyntax::Indented, allowVariadicParameters, {}};
+    syntax::ParseOptions options;
+    options.policy = &pythonSyntax;
+    options.allowVariadicParameters = allowVariadicParameters;
     const auto initialisation = source.find(InitialisationBeginTag);
     if (initialisation != std::string::npos) options.initialisation = initialisation;
     return syntax::parseDocument(std::move(source), pythonLayout, options);
@@ -167,7 +182,7 @@ syntax::SourceDocument LpyParsing::readDocument(const std::string& filename, boo
 
 static std::size_t pythonArgumentToken(std::string_view source, std::size_t pos)
 {
-    if (source[pos] == '#') return syntax::lineEnd(source, pos);
+    if (source[pos] == pythonSyntax.comment) return syntax::lineEnd(source, pos);
     if (source[pos] == '"' || source[pos] == '\'') return pythonStringEnd(source, pos);
     return pos;
 }
@@ -226,11 +241,21 @@ static syntax::LstringComment pythonLstringComment(std::string_view source, int 
     };
 }
 
+static syntax::LstringOptions pythonLstringOptions(char delimiter, bool production)
+{
+    syntax::LstringOptions options;
+    options.delimiter = delimiter;
+    options.argumentToken = pythonArgumentToken;
+    options.unpackArguments = production;
+    options.comment = pythonSyntax.comment;
+    return options;
+}
+
 syntax::LstringNode readPythonLstring(std::string_view source, syntax::SourceSpan span,
                                             SourceIterator origin, char delimiter, bool production, int lineno)
 {
     try {
-        return syntax::parseLstring(source, source, span, {delimiter, true, pythonArgumentToken, production},
+        return syntax::parseLstring(source, source, span, pythonLstringOptions(delimiter, production),
                                     pythonModuleResolver(origin, production),
                                     pythonLstringComment(source.substr(0, span.end), lineno));
     } catch (const syntax::ParseError& error) {
@@ -302,7 +327,7 @@ std::vector<ParsedModule> materializePythonLstring(const syntax::LstringNode& no
 
 static syntax::PatternParser pythonPatternParser(const std::string& source, int lineno)
 {
-    return {source, source, {'\n', true, pythonArgumentToken}, pythonModuleResolver(source.cbegin(), false),
+    return {source, source, pythonLstringOptions('\n', false), pythonModuleResolver(source.cbegin(), false),
             [&source](syntax::SourceSpan name) {
                 return core::ModuleClassTable::get().getClass(std::string(name.text(source)))->kind();
             }, {false, MatchingEngine::getModuleMatchingMethod() == MatchingEngine::eMWithStarNValueConstraint},
@@ -429,7 +454,7 @@ syntax::CodeBody parsePythonBody(const std::string& source, std::string_view lay
                                        syntax::SourceSpan span, syntax::CodeScope scope, bool knownLines)
 {
     try {
-        return syntax::Parser(source, layout).code(span, syntax::HostSyntax::Indented, scope);
+        return syntax::Parser(source, layout).code(span, pythonSyntax, scope);
     } catch (const syntax::ParseError& error) {
         LsysSyntaxError(error.what(), "", knownLines ? static_cast<int>(error.line) : -1);
     }

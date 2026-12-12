@@ -58,6 +58,17 @@ std::size_t logicalLineEnd(Text source, std::size_t pos)
     return end;
 }
 
+constexpr auto cppSyntax = [] {
+    syntax::HostPolicy policy{"{", "}"};
+    policy.terminator = ';';
+    policy.moduleComment = '#';
+    policy.inlineRules = false;
+    policy.qualified = [](Text layout, std::size_t pos) {
+        return syntax::followsOperator(layout, pos, {".", "::", "->"});
+    };
+    return policy;
+}();
+
 std::string cppLayout(Text source)
 {
     std::string layout(source);
@@ -343,7 +354,7 @@ std::string lowerCppBody(Text source, Text layout, const syntax::CodeBody& body,
                 std::string arguments;
                 const auto lower = [&](syntax::SourceSpan argument) {
                     const auto nested = syntax::Parser(source, layout).code(argument,
-                        syntax::HostSyntax::Braced, syntax::CodeScope::Host);
+                        cppSyntax, syntax::CodeScope::Host);
                     return lowerCppBody(source, layout, nested, line, model);
                 };
                 if (module.insertion) {
@@ -529,7 +540,7 @@ public:
             line = host.firstLine;
             const auto hostLayout = cppLayout(host.code);
             const auto code = syntax::Parser(host.code, hostLayout).code(
-                {0, host.code.size(), line}, syntax::HostSyntax::Braced, syntax::CodeScope::Host);
+                {0, host.code.size(), line}, cppSyntax, syntax::CodeScope::Host);
             host.code = lowerCppBody(host.code, hostLayout, code, line, model);
         }
         return std::move(model);
@@ -569,9 +580,11 @@ SourceModel lowerModel(std::string_view source, std::string_view layout, const s
 
 core::syntax::SourceDocument cpp::LpyParsing::parseDocument(std::string source, bool allowVariadicParameters)
 {
-    return core::syntax::parseDocument(std::move(source), detail::cppLayout,
-                                       {core::syntax::HostSyntax::Braced, allowVariadicParameters, {},
-                                        detail::parseCppModuleParameters});
+    core::syntax::ParseOptions options;
+    options.policy = &detail::cppSyntax;
+    options.allowVariadicParameters = allowVariadicParameters;
+    options.moduleParameterParser = detail::parseCppModuleParameters;
+    return core::syntax::parseDocument(std::move(source), detail::cppLayout, options);
 }
 
 core::syntax::SourceDocument cpp::LpyParsing::readDocument(const std::string& filename, bool allowVariadicParameters)
