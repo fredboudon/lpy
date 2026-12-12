@@ -8,10 +8,11 @@
 #include "render/interpretation.h"
 #include <functional>
 #include <tuple>
+#include <type_traits>
 
 namespace lpy::core {
 
-// Host API for a typed backend. The backend supplies its context and may adapt hooks.
+// Host API for a typed backend. See doc/backend-execution-contract.md for the hooks.
 template<class Backend, class Rule, class ModuleArguments = std::tuple<>>
 class SystemExecution : public RuleExecution<Rule>,
                         public render::FrameExecution<Backend>,
@@ -32,12 +33,14 @@ public:
 
     ParamModule makeModule(const std::string& name, const ModuleArguments& values) const {
         const auto& system = backend();
-        ContextMaintainer scope(&system.backendContext());
+        ContextMaintainer scope(&checkedBackendContext());
+        static_assert(std::is_convertible_v<decltype(system.makeBackendModule(name, values)), ParamModule>,
+                      "SystemExecution: makeBackendModule(name, values) const must return a ParamModule");
         return system.makeBackendModule(name, values);
     }
 
-    auto* context() { return &backend().backendContext(); }
-    const auto* context() const { return &backend().backendContext(); }
+    auto* context() { return &checkedBackendContext(); }
+    const auto* context() const { return &checkedBackendContext(); }
     LsysContext& executionContext() { return *context(); }
     const LsysContext& executionContext() const { return *context(); }
 
@@ -55,7 +58,7 @@ public:
 
     void setAxiom(const AxialTree& source) {
         [[maybe_unused]] auto lock = backend().acquireExecutionLock();
-        this->setAxiomInContext(source, backend().backendContext());
+        this->setAxiomInContext(source, checkedBackendContext());
     }
 
     AxialTree derive() { return deriveStandalone(nullptr, 0, std::nullopt, false); }
@@ -73,12 +76,12 @@ public:
 
     AxialTree partial_derivation(const AxialTree& source, std::size_t offset, std::size_t length) const {
         const auto lock = backend().acquireExecutionLock();
-        return this->partialRewrite(backend().backendContext(), source, offset, length);
+        return this->partialRewrite(checkedBackendContext(), source, offset, length);
     }
 
     AxialTree decompose(const AxialTree& source) const {
         [[maybe_unused]] auto lock = backend().acquireExecutionLock();
-        auto& context = backend().backendContext();
+        auto& context = checkedBackendContext();
         const typename Base::ScopedStopReset stopReset(context);
         ContextMaintainer scope(&context);
         return decomposeWorkingTree(source);
@@ -87,7 +90,7 @@ public:
     AxialTree applyInterpretationRules(const AxialTree& source) const {
         const auto& system = backend();
         [[maybe_unused]] auto lock = system.acquireExecutionLock();
-        auto& context = system.backendContext();
+        auto& context = checkedBackendContext();
         ContextMaintainer scope(&context);
         const auto rules = this->selectInterpretationRules(context.getGroup());
         if (source.empty() || rules.empty()) return source;
@@ -109,7 +112,7 @@ protected:
     void clearModel() {
         this->clearDerivation();
         this->lastComputedScene_.clear();
-        backend().backendContext().clear();
+        checkedBackendContext().clear();
         backend().clearBackendState();
     }
 
@@ -210,6 +213,8 @@ protected:
 
     render::TreeInterpreter commandInterpreter(PGL::Turtle& turtle) const {
         const auto& system = backend();
+        static_assert(std::is_convertible_v<decltype(system.turtleFallbackAdapter()), const render::TurtleAdapter&>,
+                      "SystemExecution: turtleFallbackAdapter() const must supply a TurtleAdapter");
         return {turtle, system.turtleFallbackAdapter(), system.turtleErrorHandler()};
     }
 
@@ -226,7 +231,7 @@ protected:
 
     template<class MakeInterpreter>
     AxialTree runInterpretation(AxialTree& source, InterpretationMode mode, MakeInterpreter makeInterpreter) const {
-        auto& context = backend().backendContext();
+        auto& context = checkedBackendContext();
         const bool stepped = mode == InterpretationMode::Stepped;
         const bool activateForCommands = backend().activateContextForDirectInterpretation();
         ContextMaintainer directContext(&context, activateForCommands);
@@ -292,7 +297,7 @@ protected:
     }
 
     void postDraw(const AxialTree& tree) const {
-        auto& context = backend().backendContext();
+        auto& context = checkedBackendContext();
         ContextMaintainer scope(&context);
         context.invokeHook({DerivationHook::PostDraw, tree});
     }
@@ -325,13 +330,21 @@ private:
         system.interpretWorkingTree(source, turtle, false);
     }
 
+    // These checks run in member bodies, once the CRTP backend is complete.
+    decltype(auto) checkedBackendContext() const {
+        using Context = decltype(backend().backendContext());
+        static_assert(std::is_lvalue_reference_v<Context> && std::is_convertible_v<Context, LsysContext&>,
+                      "SystemExecution: backendContext() const must return a mutable LsysContext reference");
+        return backend().backendContext();
+    }
+
     Backend& backend() { return static_cast<Backend&>(*this); }
     const Backend& backend() const { return static_cast<const Backend&>(*this); }
 
     AxialTree deriveTree(const AxialTree& source, std::size_t start, std::size_t count,
                          bool previouslyInterpreted, Run run) {
         auto& system = backend();
-        return this->runDerivation(system.backendContext(), source, start, count, previouslyInterpreted, run,
+        return this->runDerivation(checkedBackendContext(), source, start, count, previouslyInterpreted, run,
             [&](DerivationHook hook, AxialTree& tree) { return system.dispatchDerivationHook(hook, tree); },
             [&](AxialTree& tree) { system.beforeDerivationStep(tree); },
             [&](AxialTree& tree) { system.afterDerivationStep(tree); },

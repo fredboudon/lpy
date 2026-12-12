@@ -9,7 +9,7 @@ RuleGroup::RuleGroup(const RuleGroup& source)
         auto& target = sections_.at(type);
         const auto& original = source.getGroup(type);
         target.reserve(original.size());
-        for (const auto& rule : original) target.push_back(rule->clone());
+        for (const auto& rule : original) add(type, rule->clone());
     }
 }
 

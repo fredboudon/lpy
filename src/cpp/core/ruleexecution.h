@@ -13,6 +13,8 @@ namespace lpy::core {
 template<class Rule>
 class RuleExecution : public Lsystem {
     friend class Lsystem;
+    static_assert(std::is_base_of_v<LsysRule, Rule>,
+                  "RuleExecution: Rule must derive from core::LsysRule");
 public:
     using Arguments = typename Rule::Arguments;
     using RuleMap = RulePtrMap<Rule>;
@@ -144,10 +146,7 @@ protected:
     }
 
     Rule& registerRule(const Rule& rule, eRuleType type, std::size_t group) {
-        auto owned = rule.clone();
-        Rule& registered = backendRule(*owned);
-        storeRule(std::move(owned), type, group);
-        return registered;
+        return storeTypedRuleCopy(rule, type, group);
     }
 
     RuleMap selectRules(eRuleType type, std::size_t group, eDirection direction, bool* hasQuery = nullptr) const {

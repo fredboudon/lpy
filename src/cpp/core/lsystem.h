@@ -252,6 +252,15 @@ protected:
         return *stored;
     }
 
+    template<class Rule>
+    Rule& storeTypedRuleCopy(const Rule& rule, eRuleType type, std::size_t group) {
+        auto owned = rule.clone();
+        auto* typed = dynamic_cast<Rule*>(owned.get());
+        if (!typed) throw std::invalid_argument("Rule clone must preserve its backend type");
+        storeRule(std::move(owned), type, group);
+        return *typed;
+    }
+
     void validateRuleBackends(const Lsystem& source) const {
         for (const auto& group : source.rules_)
             for (auto type : {eProduction, eDecomposition, eInterpretation})

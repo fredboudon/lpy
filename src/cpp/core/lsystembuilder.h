@@ -73,7 +73,7 @@ public:
         const char prefix = type == eDecomposition ? 'd' : type == eInterpretation ? 'h' : 'p';
         auto rule = prepare(system_.nbRules(type, group), group, prefix);
         rule.consider(filter);
-        return dynamic_cast<Rule&>(system_.storeRule(rule.clone(), type, group));
+        return system_.storeTypedRuleCopy(rule, type, group);
     }
 
 private:
