@@ -4076,6 +4076,8 @@ def test_python_subsystem_context_import_is_explicit():
     assert target.context().get("subsystem_value", None) is None
     target.importSubLsystem(source)
     assert target.context().get("subsystem_value", None) == 3
+    target.derivationLength = 8
+    assert target.context()["__lsystem__"].derivationLength == 8
 
 
 @pytest.mark.parametrize(("system_type", "end_each", "end"), [
@@ -4155,3 +4157,82 @@ def test_unterminated_python_module_attribute_reports_declaration_line(quote):
     system = lpy.Lsystem()
     with pytest.raises(SyntaxError, match=":2:Unterminated module attribute string"):
         system.setCode(f"\nmodule AttrMod: scale = {quote}bad\nAxiom: AttrMod\n")
+
+
+@pytest.mark.parametrize("release_source", ["clear", "reload", "destroy"])
+def test_copied_python_rules_keep_successor_templates(release_source):
+    source, target = lpy.Lsystem(), lpy.Lsystem()
+    source.setCode("""\
+Axiom: B(2)
+production:
+B(x):
+    nproduce C(x)
+    produce D(x + 1)
+""")
+    target.setCode("Axiom: B(4)\n")
+    target.addRulesFrom(source)
+    if release_source == "clear":
+        source.clear()
+    elif release_source == "reload":
+        source.setCode("Axiom: B(9)\nproduction:\nB(x) --> E(x)\n")
+        assert str(source.derive(1)) == "E(9)"
+    del source
+    assert str(target.derive(1)) == "C(4)D(5)"
+
+
+def test_copied_python_rule_keeps_its_globals_after_source_destruction():
+    target = lpy.Lsystem()
+    target.setCode("Axiom: A(4)\n")
+    source = lpy.Lsystem()
+    source.setCode("""\
+delta = 3
+def emit(x):
+    assert "__lsystem__" not in globals()
+    nproduce B(x + delta)
+Axiom: A(1)
+production:
+A(x):
+    emit(x)
+""")
+    target.addRulesFrom(source)
+    del source
+    assert str(target.derive(1)) == "B(7)"
+
+
+@pytest.mark.parametrize(("code", "error", "message"), [
+    ("module Broken(x): value = 'unterminated\nAxiom: Broken\n",
+     SyntaxError, "<string>:1:Unterminated module attribute string"),
+    ("raise RuntimeError('host code failed')\n", RuntimeError, "host code failed"),
+])
+def test_python_temporary_lsystem_preserves_exception(code, error, message):
+    with pytest.raises(error, match=message):
+        lpy.Lsystem().setCode(code)
+
+
+def test_python_axial_tree_owns_objects_across_copy_slice_and_replacement():
+    import weakref
+
+    class Value:
+        pass
+
+    system = lpy.Lsystem()
+    value = Value()
+    reference = weakref.ref(value)
+    module = system.makeModule("OwnedValue", value)
+    tree = AxialTree(["A[", AxialTree([module, "[B]"]), "]"])
+    sliced = tree[2:3]
+    assert sliced[0][0] is value
+    replaced = AxialTree("C").replace("C", sliced)
+    held = replaced[0]
+    sliced[0][0] = Value()
+    assert tree[2][0] is held[0] is value
+
+    native = LsystemCpp()
+    native.setCode("Axiom: OwnedValue(1)\nproduction:\nOwnedValue(x) --> B(x)\n")
+    with pytest.raises(TypeError):
+        native.derive(replaced, 1)
+    assert held[0] is value and str(native.derive(1)) == "B(1)"
+    del value, module, tree, sliced, replaced, system
+    assert reference() is held[0]
+    del held
+    assert reference() is None

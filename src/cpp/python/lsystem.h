@@ -160,6 +160,7 @@ protected:
  void __turtle_interpretation(core::AxialTree& workstring, PGL::Turtle& t, boost::python::object pyturtle = boost::python::object());
 
   mutable LocalContext __context;
+  boost::python::object selfReference_;
 
 
   std::size_t requestedProductionThreadCount() const override;

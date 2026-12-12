@@ -157,6 +157,7 @@ protected:
 	void initStaticProduction();
 
     std::string __definition;
+    std::shared_ptr<const ParametricProductionList> productionTemplates_;
     boost::python::object __function;
     uint32_t __codelength;
     mutable LstringMatcherPtr __lstringmatcher;

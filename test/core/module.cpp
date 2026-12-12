@@ -1,16 +1,134 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #include "core/axialtree.h"
+#include "core/axialtree_manip.h"
 #include "core/parameterrecord.h"
 #include "cpp/patternmodule.h"
 
 #include <cassert>
 #include <cstdint>
+#include <memory>
 #include <string>
 #include <type_traits>
 #include <variant>
 
+namespace {
+
+using namespace lpy;
+using core::AxialTree;
+using core::ParamModule;
+
+void checkTreeOperations()
+{
+    const AxialTree empty;
+    assert(empty.getRange<AxialTree>(0, 0).empty());
+    assert(empty.replaceMatches(empty, [](auto, auto&) { return true; }).empty());
+
+    auto a = cpp::ParamModule("A");
+    a.append(2.0);
+    const ParamModule open("["), close("]"), b("B"), c("C");
+    const AxialTree branch{open, a, open, b, close, close};
+    assert(core::endBracket(branch.cbegin(), branch.cend(), false) == branch.cend() - 1);
+    assert(core::beginBracket(branch.cend() - 1, branch.cbegin(), branch.cend(), false) == branch.cbegin());
+    const auto [first, stop] = branch.iterators(1, -1);
+    const AxialTree sliced(first, stop);
+    assert((sliced == AxialTree{a, open, b, close}));
+
+    AxialTree combined = branch;
+    combined.appendInDirection(a, core::eForward);
+    combined.appendInDirection(c, core::eBackward);
+    combined.appendInDirection(sliced, core::eBackward);
+    assert((combined == AxialTree{a, open, b, close, c, open, a, open, b, close, close, a}));
+    combined = branch;
+    combined.appendInDirection(branch, core::eForward);
+    assert(combined.size() == 2 * branch.size());
+    assert(combined.getRange<AxialTree>(branch.size(), combined.size()) == branch);
+
+    const auto replaced = branch.replaceMatches(AxialTree{c, a}, [&](auto pos, auto& next) {
+        if (*pos != a) return false;
+        next = pos + 1;
+        return true;
+    });
+    assert((replaced == AxialTree{open, c, a, open, b, close, close}));
+    assert(branch[1] == a);
+}
+
+void checkTreeOwnership()
+{
+    using Token = std::shared_ptr<std::string>;
+    using Module = core::ParamModuleWithArguments<Token>;
+    std::weak_ptr<std::string> lifetime;
+    std::shared_ptr<ParamModule> borrowed;
+    {
+        auto token = std::make_shared<std::string>("leaf");
+        lifetime = token;
+        Module module("Owned");
+        module.append(token);
+        AxialTree tree{module};
+        auto copy = tree;
+        borrowed = tree.borrowModule(0);
+        const auto snapshot = tree;
+        borrowed->editArguments<Module::ParameterList>().at(0) = std::make_shared<std::string>("other");
+        assert(tree != copy && copy == snapshot);
+        AxialTree moved = std::move(copy);
+        assert(moved == snapshot);
+        tree.clear();
+        assert(*borrowed->readArguments<Module::ParameterList>().front() == "other");
+        std::string converted = "untouched";
+        assert(!moved[0].convertArgument(0, converted) && converted == "untouched");
+        try {
+            moved[0].readArguments<cpp::NativeArguments>();
+            assert(false);
+        } catch (const std::bad_cast&) {}
+        borrowed = moved.borrowModule(0);
+    }
+    assert(!lifetime.expired());
+    borrowed.reset();
+    assert(lifetime.expired());
+}
+
+void checkAdoptedRecord()
+{
+    struct Record {
+        std::weak_ptr<int> library;
+        int* destructions;
+        std::string text;
+        ~Record() {
+            assert(!library.expired());
+            ++*destructions;
+        }
+    };
+    struct Descriptor {
+        void (*destroy)(void*) = [](void* value) { delete static_cast<Record*>(value); };
+        std::shared_ptr<void> clone(const void* value) const {
+            return std::make_shared<Record>(*static_cast<const Record*>(value));
+        }
+    } descriptor;
+    int destructions = 0;
+    auto library = std::make_shared<int>();
+    const std::weak_ptr<int> pin = library;
+    using ParameterRecord = core::ParameterRecord<Descriptor>;
+    auto record = ParameterRecord::adopt(descriptor, new Record{pin, &destructions, "original"}, library);
+    library.reset();
+    auto copy = record;
+    auto field = std::shared_ptr<const std::string>(record.owner(), &static_cast<const Record*>(record.data())->text);
+    static_cast<Record*>(copy.writable())->text = "copy";
+    assert(*field == "original");
+    record = {};
+    assert(destructions == 0);
+    copy = {};
+    assert(destructions == 1 && !pin.expired());
+    field.reset();
+    assert(destructions == 2 && pin.expired());
+}
+
+} // namespace
+
 int main()
 {
+    checkTreeOperations();
+    checkTreeOwnership();
+    checkAdoptedRecord();
+
     struct Record { double length; std::string label; };
     struct Descriptor {
         std::shared_ptr<void> clone(const void* value) const {

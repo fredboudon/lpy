@@ -54,7 +54,8 @@ void RuleBackend::append_captures(Arguments& destination, Arguments&& captures)
 }
 
 LsysRule::LsysRule(const LsysRule& other)
-    : Base(other), lineno(other.lineno), __definition(other.__definition), __function(other.__function),
+    : Base(other), lineno(other.lineno), __definition(other.__definition),
+      productionTemplates_(other.productionTemplates_), __function(other.__function),
       __codelength(other.__codelength)
 {
     IncTracker(LsysRule)
@@ -76,6 +77,7 @@ void LsysRule::clear()
     clearRule();
     __definition.clear();
     __function = object();
+    productionTemplates_.reset();
     lineno = -1;
     __codelength = 0;
     __lstringmatcher = LstringMatcherPtr();
@@ -156,7 +158,10 @@ void LsysRule::compile(){
 
 void LsysRule::recompile(){
 	std::string fname = (parameterCount_<=MAX_LRULE_DIRECT_ARITY?functionName():callerFunctionName());
-	  __function = LsysContext::currentContext()->compile(fname,getCode());
+    auto* context = LsysContext::currentContext();
+    const auto code = getCode();
+    __function = context->compile(fname, code);
+    productionTemplates_ = context->__paramproductions;
       // LsysContext::currentContext()->getObject(fname);
 	  if (!isCompiled()) LsysError("Compilation failed.");
 	// __function = LsysContext::currentContext()->compile(functionName(),getCode());
@@ -165,7 +170,9 @@ void LsysRule::recompile(){
 
 void LsysRule::importPyFunction(){
 	if (!isCompiled()){
-      __function = LsysContext::currentContext()->getObject(parameterCount_<=MAX_LRULE_DIRECT_ARITY?functionName():callerFunctionName());
+      auto* context = LsysContext::currentContext();
+      __function = context->getObject(parameterCount_<=MAX_LRULE_DIRECT_ARITY?functionName():callerFunctionName());
+      productionTemplates_ = context->__paramproductions;
       if(!isCompiled()) LsysError("Compilation failed.");
       // __function = LsysContext::currentContext()->getObject(functionName());
 	  initStaticProduction();

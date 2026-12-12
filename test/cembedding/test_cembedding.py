@@ -38,14 +38,14 @@ def stage_python_package(kernel, staging, library_dir, base_env=os.environ):
     return env
 
 
-def check_embedding(executable, kernel, library_dir):
+def check_embedding(executable, kernel, library_dir, ruleindex=False):
     with TemporaryDirectory() as staging:
         env = stage_python_package(kernel, Path(staging), library_dir)
-        result = subprocess.run(
-            [str(executable), str(MODEL)], env=env, text=True, capture_output=True, timeout=120
-        )
+        command = [str(executable)] if ruleindex else [str(executable), str(MODEL)]
+        result = subprocess.run(command, env=env, text=True, capture_output=True, timeout=120)
         assert result.returncode == 0, (result.returncode, result.stdout, result.stderr)
-        assert result.stdout.strip() == EXPECTED
+        if not ruleindex:
+            assert result.stdout.strip() == EXPECTED
 
 
 def test_embeddedlpy():
@@ -61,5 +61,5 @@ def test_embeddedlpy():
 
 
 if __name__ == "__main__":
-    executable, kernel, library_dir = (Path(arg).resolve() for arg in sys.argv[1:])
-    check_embedding(executable, kernel, library_dir)
+    executable, kernel, library_dir = (Path(arg).resolve() for arg in sys.argv[1:4])
+    check_embedding(executable, kernel, library_dir, ruleindex=sys.argv[4:] == ["--ruleindex"])

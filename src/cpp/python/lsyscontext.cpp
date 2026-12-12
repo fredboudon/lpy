@@ -273,7 +273,7 @@ void LsysContext::resetBackendState()
 
 void LsysContext::clearBackendResources()
 {
-  __paramproductions.clear();
+  __paramproductions.reset();
   clearNamespace();
   pyturtle().attr("clear_parameters")();
 }

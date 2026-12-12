@@ -2,6 +2,7 @@
 #include "core/rulemap.h"
 #include "core/rulegroup.h"
 #include "cpp/lsysrule.h"
+#include "python/axialtree_io.h"
 #include "python/lpyrun.h"
 #include "python/lsystem.h"
 #include <cassert>
@@ -49,20 +50,45 @@ void copy_python_subsystem()
 {
     using namespace lpy;
     python::Lsystem target;
-    target.set("Axiom: AB\nproduction:\nA --> F\n");
+    target.set("Axiom: AB(4)\nproduction:\nA --> F\n");
     const auto* original = &target.productionRule(0, 0);
     {
         python::Lsystem source;
-        source.set("Axiom: A\nproduction:\nA --> C\nB: produce D\n");
+        source.set("delta = 3\nAxiom: A\nproduction:\nA --> C\nB(x): produce D(x + delta)\n");
         target.addSubLsystem(source);
         assert(&target.productionRule(1, 0) != &source.productionRule(0, 0));
     }
-    target.addSubLsystem(target);
-    assert(target.nbProductionRules(0) == 6);
+    assert(target.nbProductionRules(0) == 3);
     assert(&target.productionRule(0, 0) == original);
-    assert(&target.productionRule(3, 0) != original);
     const auto result = target.derive(1);
-    assert(result.size() == 2 && result.front().name() == "F" && result.back().name() == "D");
+    assert(python::axialTreeString(result) == "FD(7)");
+}
+
+void copy_python_rules_from_self()
+{
+    using namespace lpy;
+    python::Lsystem system;
+    system.set("Axiom: B(4)\nproduction:\nB(x): produce D(x + 1)\n");
+    const auto* original = &system.productionRule(0, 0);
+
+    system.addSubLsystem(system);
+
+    assert(system.nbProductionRules(0) == 2);
+    assert(&system.productionRule(0, 0) == original);
+    assert(&system.productionRule(1, 0) != original);
+    assert(python::axialTreeString(system.derive(1)) == "D(5)");
+}
+void reject_released_production_id()
+{
+    using namespace lpy;
+    const auto id = python::ParametricProduction::create()->pid();
+    try {
+        python::ParametricProduction::get(id);
+        assert(false);
+    } catch (const boost::python::error_already_set&) {
+        assert(PyErr_ExceptionMatches(PyExc_ValueError));
+        PyErr_Clear();
+    }
 }
 } // namespace
 
@@ -71,5 +97,7 @@ int main()
     lpy::python::Lpy_Initialize();
     index_mixed_rules();
     copy_python_subsystem();
+    copy_python_rules_from_self();
+    reject_released_production_id();
     lpy::python::Lpy_Finalize();
 }

@@ -88,17 +88,27 @@ Lsystem& Lsystem::operator=(const Lsystem& other)
 
 Lsystem::~Lsystem()
 {
- DecTracker(Lsystem)
- clear();
- if(isCurrent())done();
- clearDebugger();
+    DecTracker(Lsystem)
+    // Context teardown detaches it from the stack. Avoid the model reset and
+    // its Python callbacks, especially while a Python exception is pending.
+    if (!selfReference_.is_none()) {
+        // Copied functions may still own this namespace. Remove its borrowed
+        // system binding without clearing the functions' other globals.
+        PyObject *type, *value, *traceback;
+        PyErr_Fetch(&type, &value, &traceback);
+        auto* locals = __context.__locals.ptr();
+        if (PyDict_GetItemString(locals, "__lsystem__") == selfReference_.ptr())
+            PyDict_DelItemString(locals, "__lsystem__");
+        PyErr_Restore(type, value, traceback);
+    }
+    clearDebugger();
 }
 
 void Lsystem::clearBackendState()
 {
     reference_existing_object::apply<Lsystem*>::type converter;
-    PyObject* obj = converter(this);
-    __context.setObject("__lsystem__", object(handle<>(obj)));
+    selfReference_ = object(handle<>(converter(this)));
+    __context.setObject("__lsystem__", selfReference_);
 }
 
 core::ParamModule Lsystem::makeBackendModule(const std::string& name, const boost::python::tuple& values) const
@@ -183,7 +193,7 @@ Lsystem::compile(){
 void
 Lsystem::__importPyFunctions(){
   ContextMaintainer m(&__context);
-  forEachBackendRule([](LsysRule& rule) { rule.importPyFunction(); });
+  forEachBackendRule([](LsysRule& rule) { if (!rule.isCompiled()) rule.importPyFunction(); });
 }
 
 void Lsystem::read(const std::string& filename, const boost::python::dict& parameters)
@@ -224,7 +234,7 @@ void Lsystem::reloadModel(const std::string& input, const std::string& filename,
     auto settings = std::tie(context.__warn_with_sharp_module,
         context.__nbargs_of_starteach, context.__nbargs_of_start,
         context.__nbargs_of_endeach, context.__nbargs_of_end, context.__paramproductions,
-        context.__multicore, context.turtle_in_interpretation);
+        context.__multicore, context.turtle_in_interpretation, selfReference_);
     auto previousSettings = std::apply([](const auto&... values) { return std::make_tuple(values...); }, settings);
 
     auto& turtle = context.turtle;
@@ -352,8 +362,12 @@ void Lsystem::importSubLsystem(const std::string& lfile)
 
 void Lsystem::importSubLsystem(const Lsystem& subsystem)
 {
-    if (this != &subsystem) context()->importContext(*subsystem.context());
     addRulesFrom(subsystem);
+    if (this != &subsystem) {
+        context()->importContext(*subsystem.context());
+        if (selfReference_.is_none()) clearBackendState();
+        else __context.setObject("__lsystem__", selfReference_);
+    }
 }
 
 pgl_hash_map_string<std::string> Lsystem::get_rule_fonction_table() const

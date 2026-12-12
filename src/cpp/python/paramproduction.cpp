@@ -31,6 +31,7 @@
 #include "paramproduction.h"
 
 #include <plantgl/tool/util_string.h>
+#include <stdexcept>
 
 namespace lpy::python {
 using namespace boost::python;
@@ -69,7 +70,7 @@ ParamProductionManager::ParamProductionManager():
 
 ParametricProductionPtr ParamProductionManager::get_production(size_t pid)
 {
-	if (pid < __productions.size())
+	if (pid < __productions.size() && __productions[pid])
 	{
 		return ParametricProductionPtr(__productions[pid]);
 	}
@@ -78,7 +79,7 @@ ParametricProductionPtr ParamProductionManager::get_production(size_t pid)
 		std::string msg("Cannot find parametric production ");
 		msg += TOOLS(number(pid));
 		LsysError(msg);
-		return ParametricProductionPtr();
+		throw std::out_of_range(msg);
 	}
 }
 

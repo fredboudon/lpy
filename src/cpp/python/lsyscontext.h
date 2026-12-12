@@ -180,13 +180,23 @@ public:
 
   /** parametric production */
   inline void add_pproduction(const ParametricProductionPtr pprod)
-  { __paramproductions.push_back(pprod); }
+  {
+    if (!__paramproductions) __paramproductions = std::make_shared<ParametricProductionList>();
+    __paramproductions->push_back(pprod);
+  }
 
   inline void add_pproductions(const ParametricProductionList& pprod)
-  { __paramproductions.insert(__paramproductions.end(),pprod.begin(),pprod.end()); }
+  {
+    if (pprod.empty() || &pprod == __paramproductions.get()) return;
+    if (!__paramproductions) __paramproductions = std::make_shared<ParametricProductionList>();
+    __paramproductions->insert(__paramproductions->end(), pprod.begin(), pprod.end());
+  }
 
   inline const ParametricProductionList& get_pproductions() const
-  { return __paramproductions; }
+  {
+    static const ParametricProductionList empty;
+    return __paramproductions ? *__paramproductions : empty;
+  }
 
 
   inline core::AxialTree generate(size_t pprod_id, const bp::list& args)
@@ -295,7 +305,8 @@ protected:
   size_t __nbargs_of_end;
 
   // list of parametric production
-  ParametricProductionList __paramproductions;
+  // Rules share the templates for their compilation. Clearing the context starts a new list.
+  std::shared_ptr<ParametricProductionList> __paramproductions;
 
   // The explicitly registered matcher is retained for legacy C++ calls.
   QThreadStorage<LstringMatcher * *> __lstringmatcher;
