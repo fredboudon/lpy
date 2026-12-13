@@ -140,8 +140,8 @@ struct ModuleConverter {
         constexpr bool nativeTarget = std::is_same_v<ModuleType, native::ParamModule>;
         if (nativeSource == nativeTarget) new (space) ModuleType(stored);
         else {
-            auto converted = [&]() {
-                if constexpr (nativeTarget) return ModuleType(stored.getClass());
+            auto converted = [&stored]() {
+                if constexpr (std::is_same_v<ModuleType, native::ParamModule>) return ModuleType(stored.getClass());
                 else return ModuleType(stored.getClass(), tuple());
             }();
             BoundModule source(stored);
