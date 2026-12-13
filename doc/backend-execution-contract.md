@@ -28,6 +28,10 @@ specific return type can pass a wrapper to registration. An explicit leading
 header against the chosen backend when a caller invokes `read` or
 `setCode` on a concrete system.
 
+`resolveLanguage(source, filename)` uses the same lookup as `loadSource`
+without invoking a loader. A caller can supply a registered fallback language
+for source with no declaration and no recognized suffix.
+
 | Hook | Contract |
 | --- | --- |
 | `Context& backendContext() const` | Return a stable mutable lvalue derived from `LsysContext`, owned by the system or otherwise valid throughout every operation. Use `LsysContextWithProduction` for `nproduce`. Scoped operations activate it and restore the previous context on return or exception. |

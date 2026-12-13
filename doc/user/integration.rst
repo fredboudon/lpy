@@ -41,6 +41,12 @@ before changing the current model. A malformed or repeated declaration
 reports its line number. The declaration occupies one source line so that
 later diagnostics keep the original numbering.
 
+An editor can call ``resolve_model_language(source, filename)`` on a source
+buffer to obtain the language identifier without loading the model. The
+filename supplies the extension and the diagnostic path. An optional
+``fallback`` supplies a registered language for buffers with neither a
+declaration nor a recognized extension.
+
 Parallel C++ production
 =======================
 
