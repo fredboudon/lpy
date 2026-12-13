@@ -33,7 +33,6 @@
 
 #include <vector>
 #include "module.h"
-#include "patternmodule.h"
 #include "../core/axialtree.h"
 #include "../core/global.h"
 
