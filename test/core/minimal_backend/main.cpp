@@ -314,13 +314,7 @@ public:
 
     void lower(const syntax::SectionNode&) {}
     void lower(const syntax::HostCodeNode& node) {
-        auto text = node.source.text(document_.layout);
-        while (!text.empty()) {
-            const auto end = syntax::lineEnd(text, 0);
-            const auto line = syntax::trim(text.substr(0, end));
-            if (!line.empty() && line.front() != commentMarker) unsupported(node.source);
-            text.remove_prefix(std::min(end + 1, text.size()));
-        }
+        requireTrivia(node.source);
     }
     template<class Node> void lower(const Node& node) const { unsupported(node.source); }
 
@@ -331,6 +325,10 @@ public:
             unsupported(node.source);
         const auto* successor = std::get_if<syntax::ProductionNode>(&node.code.nodes.front());
         if (!successor || !successor->successor) unsupported(node.source);
+        // The shared rule extent includes subsequent indented lines.
+        const auto operand = successor->operand.text(document_.layout);
+        const auto lines = std::count(operand.begin(), operand.end(), '\n');
+        requireTrivia({successor->operand.end, node.source.end, successor->operand.line + lines});
 
         const auto parsed = syntax::PatternParser(document_.source, document_.layout, lstringOptions(),
             resolver(), [this](auto span) { return moduleClass(span)->kind(); }).parse(patterns.predecessor);
@@ -350,6 +348,17 @@ public:
 private:
     [[noreturn]] static void unsupported(syntax::SourceSpan span) {
         throw syntax::ParseError("unsupported minimal model syntax", span.line);
+    }
+
+    void requireTrivia(syntax::SourceSpan span) const {
+        auto text = span.text(document_.layout);
+        while (!text.empty()) {
+            const auto end = syntax::lineEnd(text, 0);
+            const auto line = syntax::trim(text.substr(0, end));
+            if (!line.empty() && line.front() != commentMarker) unsupported(span);
+            text.remove_prefix(std::min(end + 1, text.size()));
+            ++span.line;
+        }
     }
 
     static syntax::LstringOptions lstringOptions() {
@@ -488,6 +497,11 @@ void checkModelLoading(const std::filesystem::path& directory) {
     const auto invalidExpression = invalid + ": line 8: expected an integer in minimal expression";
     checkDiagnostic([&] { registry.load(invalid); }, invalidExpression);
     checkDiagnostic([&] { system.read(invalid); }, invalidExpression);
+    checkDiagnostic([&] { system.setCode("! comment\n\nBAD\n"); },
+                    byExtension + ": line 3: unsupported minimal model syntax");
+    checkDiagnostic([&] {
+        system.setCode("module A(x)\nproduction:\nA(x) --> A(\n    [[x]])\n    ! comment\n    BAD\n");
+    }, byExtension + ": line 6: unsupported minimal model syntax");
     const auto invalidSymbol = byExtension + ": line 4: Invalid symbol '$' in AxialTree.";
     checkDiagnostic([&] { system.setCode("module A(x)\nAxiom: A(1)\nproduction:\nA(x) --> $(x)\n"); }, invalidSymbol);
     if (system.getFilename() != byExtension || !system.context()->isDeclared("B") || describe(system.derive(3)) != "B(5)")
