@@ -138,16 +138,14 @@ using NativeMatching = MatchingBackend;
 
 } // namespace lpy::cpp
 
-namespace lpy::core {
+namespace lpy::core::detail {
 
 // The native SDK and Python bindings use the defaults owned by lpy-cpp.
 template<>
-LPY_CPP_API std::atomic<MatchingModes::eModuleMatchingMethod>
-    MatchingEngine<cpp::detail::MatchingBackend>::moduleMethod_;
-template<>
-LPY_CPP_API std::atomic<MatchingModes::eStringMatchingMethod>
-    MatchingEngine<cpp::detail::MatchingBackend>::stringMethod_;
-template<>
-LPY_CPP_API std::atomic<bool> MatchingEngine<cpp::detail::MatchingBackend>::inheritance_;
+struct MatchingDefaults<cpp::detail::MatchingBackend> {
+    static LPY_CPP_API std::atomic<MatchingModes::eModuleMatchingMethod> moduleMethod;
+    static LPY_CPP_API std::atomic<MatchingModes::eStringMatchingMethod> stringMethod;
+    static LPY_CPP_API std::atomic<bool> inheritance;
+};
 
-} // namespace lpy::core
+} // namespace lpy::core::detail

@@ -78,6 +78,13 @@ private:
 };
 
 namespace detail {
+template<class Backend>
+struct MatchingDefaults {
+    inline static std::atomic<MatchingModes::eModuleMatchingMethod> moduleMethod{MatchingModes::eDefaultModuleMatching};
+    inline static std::atomic<MatchingModes::eStringMatchingMethod> stringMethod{MatchingModes::eDefaultStringMatching};
+    inline static std::atomic<bool> inheritance{false};
+};
+
 template<class Backend, class = void>
 inline constexpr bool usesMatchingPackBuilders = false;
 
@@ -112,6 +119,8 @@ void reserveMatchingCaptures(Captures& captures, std::size_t count) {
 // Traversal, arity, argument positions and capture ordering are shared.
 template<class Backend>
 class MatchingEngine : public MatchingModes {
+    using Defaults = detail::MatchingDefaults<Backend>;
+
 public:
     using Module = core::ParamModule;
     using PatternString = typename Backend::PatternString;
@@ -128,17 +137,20 @@ public:
         Backend::append_args(destination, std::forward<Captures>(captures));
     }
 
-    static void setModuleMatchingMethod(eModuleMatchingMethod method) { moduleMethod_ = method; }
+    static void setModuleMatchingMethod(eModuleMatchingMethod method) { Defaults::moduleMethod = method; }
     static eModuleMatchingMethod getModuleMatchingMethod() {
-        return static_cast<eModuleMatchingMethod>(MatchingOverrides::effective(MatchingOverrides::Module, moduleMethod_.load(std::memory_order_relaxed)));
+        return static_cast<eModuleMatchingMethod>(MatchingOverrides::effective(
+            MatchingOverrides::Module, Defaults::moduleMethod.load(std::memory_order_relaxed)));
     }
-    static void setStringMatchingMethod(eStringMatchingMethod method) { stringMethod_ = method; }
+    static void setStringMatchingMethod(eStringMatchingMethod method) { Defaults::stringMethod = method; }
     static eStringMatchingMethod getStringMatchingMethod() {
-        return static_cast<eStringMatchingMethod>(MatchingOverrides::effective(MatchingOverrides::String, stringMethod_.load(std::memory_order_relaxed)));
+        return static_cast<eStringMatchingMethod>(MatchingOverrides::effective(
+            MatchingOverrides::String, Defaults::stringMethod.load(std::memory_order_relaxed)));
     }
-    static void setInheritanceModuleMatchingActivated(bool enabled) { inheritance_ = enabled; }
+    static void setInheritanceModuleMatchingActivated(bool enabled) { Defaults::inheritance = enabled; }
     static bool isInheritanceModuleMatchingActivated() {
-        return MatchingOverrides::effective(MatchingOverrides::Inheritance, inheritance_.load(std::memory_order_relaxed)) != 0;
+        return MatchingOverrides::effective(
+            MatchingOverrides::Inheritance, Defaults::inheritance.load(std::memory_order_relaxed)) != 0;
     }
 
     static bool compatible_classes(const ModuleClassPtr& module, const ModuleClassPtr& pattern) {
@@ -273,10 +285,6 @@ public:
     }
 
 private:
-    inline static std::atomic<eModuleMatchingMethod> moduleMethod_ = eDefaultModuleMatching;
-    inline static std::atomic<eStringMatchingMethod> stringMethod_ = eDefaultStringMatching;
-    inline static std::atomic<bool> inheritance_ = false;
-
     using Variable = typename PatternModule::ParameterType;
 
     static auto positional_pack(const Module& module, std::size_t fixed, std::size_t firstNamed,

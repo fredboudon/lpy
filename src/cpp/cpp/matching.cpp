@@ -1,15 +1,12 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #include "matching.h"
 
-namespace lpy::core {
+namespace lpy::core::detail {
 
-template<>
-std::atomic<MatchingModes::eModuleMatchingMethod>
-    MatchingEngine<cpp::detail::MatchingBackend>::moduleMethod_{MatchingModes::eDefaultModuleMatching};
-template<>
-std::atomic<MatchingModes::eStringMatchingMethod>
-    MatchingEngine<cpp::detail::MatchingBackend>::stringMethod_{MatchingModes::eDefaultStringMatching};
-template<>
-std::atomic<bool> MatchingEngine<cpp::detail::MatchingBackend>::inheritance_{false};
+using NativeDefaults = MatchingDefaults<cpp::detail::MatchingBackend>;
 
-} // namespace lpy::core
+std::atomic<MatchingModes::eModuleMatchingMethod> NativeDefaults::moduleMethod{MatchingModes::eDefaultModuleMatching};
+std::atomic<MatchingModes::eStringMatchingMethod> NativeDefaults::stringMethod{MatchingModes::eDefaultStringMatching};
+std::atomic<bool> NativeDefaults::inheritance{false};
+
+} // namespace lpy::core::detail
