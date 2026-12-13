@@ -5,6 +5,8 @@ A backend translates its language into rules the shared engine can run.
 Read the execution contract for required interfaces, then build the small
 standalone consumer and change one rule at a time.
 
+See :doc:`/api/cpp/core` for the public tree and registry interfaces.
+
 .. toctree::
    :maxdepth: 1
 

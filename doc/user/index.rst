@@ -5,6 +5,9 @@ Start with a short model, inspect the tree it produces, then give that tree
 a geometric interpretation. The model language determines which expressions
 can appear inside rules. The application you use to run it is a separate choice.
 
+Look up method signatures in the :doc:`/api/python/index` or the
+:doc:`/api/cpp/index`.
+
 .. toctree::
    :caption: First model
    :maxdepth: 1

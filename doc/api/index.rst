@@ -6,6 +6,12 @@ choose the installed native runtime. A language implementer can instead
 link the generic core alone.
 
 .. toctree::
-   :maxdepth: 1
+   :maxdepth: 2
+
+   python/index
+   cpp/index
+
+.. toctree::
+   :hidden:
 
    /user/autosum

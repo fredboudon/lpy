@@ -210,3 +210,4 @@ request during a step takes effect after its image is processed.
 Rendering from the working tree updates query arguments such as ``GetPos``
 for the next step. A hidden frame or a cached scene bypasses that
 interpretation, so the query values from the step remain unchanged.
+See :py:func:`openalea.lpy.registerPlotter` for the required callbacks.

@@ -8,9 +8,12 @@ dependencies:
   - openalea.lpy
   - openalea.widgets
   - graphviz
+  - doxygen >=1.14
   - pip
   - pip:
     - sphinx>=8,<9
+    - breathe>=5,<6
+    - beautifulsoup4
     - sphinx-copybutton
     - nbsphinx
     - pydata-sphinx-theme

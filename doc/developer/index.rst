@@ -16,3 +16,8 @@ For a public entry point, see the :doc:`/api/index`.
    data-and-lifetimes
    parsing-and-loading
    execution-and-rendering
+   documentation
+
+Compare :cpp:class:`lpy::core::AxialTree` with its Python binding
+:py:class:`openalea.lpy.AxialTree`. For native model callbacks, see
+:cpp:struct:`lpy::model::DerivationEvent`.

@@ -1,25 +1,8 @@
 .. _lpy_reference:
 
-Reference guide
-###############
-.. contents::
+L-Py reference
+##############
 
-Class Inheritance diagram
-=========================
-.. .. inheritance-diagram:: openalea.lpy.__lpy_kernel__
-
-.. currentmodule:: openalea.lpy.__lpy_kernel__
-
-:mod:`openalea.lpy.gui.simulation` module
-=========================================
-
-.. Download the source file :download:`../../src/openalea/lpy`.
-
-
-.. automodule:: openalea.lpy.__lpy_kernel__
-    :members:
-    :undoc-members:
-    :inherited-members:
-    :show-inheritance:
-    :synopsis: synopsis to be provided
-
+- :doc:`../api/python/index` covers the public Python package, including
+  both simulation backends, contexts and tree data.
+- :doc:`../api/cpp/index` covers the installed C++ SDK and model headers.

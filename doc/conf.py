@@ -18,7 +18,6 @@ extensions = [
     'sphinx.ext.graphviz',
     'sphinx.ext.mathjax',  # support for math equations
     'sphinx.ext.ifconfig',  # support for conditional content
-    'sphinx.ext.viewcode',  # support for links to source code
     'sphinx.ext.coverage',  # includes doc coverage stats in the documentation
     'sphinx.ext.todo',      # support for todo items
     'sphinx.ext.napoleon',  # support for numpy and google style docstrings
@@ -30,7 +29,7 @@ extensions = [
 # Add any paths that contain templates here, relative to this directory.
 templates_path = ['_templates']
 autosummary_generate = True
-exclude_patterns = ['build', '_build', '_templates']
+exclude_patterns = ['build', '_build', '_templates', 'rapport-lsyscontext.md']
 # The suffix(es) of source filenames.
 # You can specify multiple suffix as a list of string:
 source_suffix = {
@@ -74,10 +73,10 @@ html_theme_options = {
     "footer_start": ["copyright"],
     "footer_center": ["sphinx-version"],
     "secondary_sidebar_items": {
-        "**/*": ["page-toc", "edit-this-page", "sourcelink"],
+        "**/*": ["page-toc", "sourcelink"],
         "examples/no-sidebar": [],
     },
-    "use_edit_page_button": True,
+    "use_edit_page_button": False,
   }
 # Add any paths that contain custom static files (such as style sheets) here,
 # relative to this directory. They are copied after the builtin static files,
@@ -133,6 +132,26 @@ texinfo_documents = [
      author, project, desc,
      'Miscellaneous'),
 ]
-# Example configuration for intersphinx: refer to the Python standard library.
 
 graphviz_output_format = 'svg'
+
+# Keep generated SDK XML outside the published site.
+extensions.append('breathe')
+breathe_default_project = 'LPy'
+# Breathe emits links for namespace prefixes, which have no C++ domain targets.
+nitpick_ignore = [('cpp:identifier', name) for name in
+                  ('lpy', 'lpy::core', 'lpy::cpp', 'lpy::model')]
+
+
+def generate_sdk_reference(app, config):
+    import subprocess
+    output = Path(app.doctreedir).resolve() / 'doxygen'
+    output.mkdir(parents=True, exist_ok=True)
+    settings = (root / 'doc/api/cpp/Doxyfile').read_text(encoding='utf-8')
+    subprocess.run(['doxygen', '-'], cwd=root, check=True, text=True,
+                   input=settings + f'\nOUTPUT_DIRECTORY = "{output.as_posix()}"\n')
+    config.breathe_projects = {'LPy': str(output / 'xml')}
+
+
+def setup(app):
+    app.connect('config-inited', generate_sdk_reference)

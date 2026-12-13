@@ -38,7 +38,7 @@ For more details on Lsystems, see also:
 
   *  F. Boudon, T. Cokelaer, C. Pradal and C. Godin, L-Py, an open L-systems framework in Python, FSPM 2010
 
-L-Py was inspired by `Lstudio/cpfg-lpfg <https://algorithmicbotany.org/lstudio/>`__ defined by P. Prusinkiewicz et al. See also
+L-Py was inspired by L-studio and the modelling languages cpfg and lpfg developed by P. Prusinkiewicz and colleagues. See also
 
   *  P. Prusinkiewicz et al., 89, The algorithmic Beauty of Plants, Springer-Verlag.
   *  P. Prusinkiewicz. Graphical applications of L-systems. Proceedings of Graphics Interface '86, pp. 247-253.
