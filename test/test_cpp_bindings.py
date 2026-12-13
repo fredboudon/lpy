@@ -4236,3 +4236,23 @@ def test_python_axial_tree_owns_objects_across_copy_slice_and_replacement():
     assert reference() is held[0]
     del held
     assert reference() is None
+
+
+@pytest.mark.parametrize("release", ["destroy", "clear", "reload", "rebind"])
+def test_python_helper_keeps_its_production_template(release):
+    source = lpy.Lsystem()
+    source.setCode("def emit(x):\n    nproduce F(x)\nAxiom: A(1)\n")
+    emit = source.context()["emit"]
+    if release == "clear":
+        source.clear()
+    elif release == "reload":
+        source.setCode("Axiom: A(2)\n")
+    elif release == "rebind":
+        source.setCode("Axiom: A(2)\nproduction:\nA(x) --> H(x)\n", {"emit": emit})
+    del source
+    # A new compilation can reuse a released production ID.
+    other = lpy.Lsystem()
+    other.setCode("Axiom: A(1)\nproduction:\nA(x) --> G(x)\n")
+    target = lpy.Lsystem()
+    target.setCode("Axiom: A(4)\nproduction:\nA(x):\n    emit(x)\n", {"emit": emit})
+    assert str(target.derive(1)) == "F(4)"

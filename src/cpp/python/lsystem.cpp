@@ -194,6 +194,33 @@ void
 Lsystem::__importPyFunctions(){
   ContextMaintainer m(&__context);
   forEachBackendRule([](LsysRule& rule) { if (!rule.isCompiled()) rule.importPyFunction(); });
+
+  // Host functions can escape independently of their rules and globals can
+  // be cleared in place. Keep their numeric pproduce IDs alive on the function.
+  if (!__context.__paramproductions) return;
+  using Owner = std::shared_ptr<const ParametricProductionList>;
+  object owner;
+  const boost::python::str productionName("pproduce");
+  Py_ssize_t pos = 0;
+  PyObject *key, *function;
+  while (PyDict_Next(__context.globals(), &pos, &key, &function)) {
+      if (!PyFunction_Check(function) || PyFunction_GetGlobals(function) != __context.globals()) continue;
+      // A reload may pass a previous helper back as a model parameter.
+      if (PyObject_HasAttrString(function, "__lpy_productions__")) continue;
+      object code(handle<>(borrowed(PyFunction_GetCode(function))));
+      const auto usesProduction = PySequence_Contains(object(code.attr("co_names")).ptr(), productionName.ptr());
+      if (usesProduction < 0) throw_error_already_set();
+      if (!usesProduction) continue;
+      if (owner.is_none()) {
+          auto templates = std::make_unique<Owner>(__context.__paramproductions);
+          owner = object(handle<>(PyCapsule_New(templates.get(), "lpy.productions", [](PyObject* capsule) {
+              delete static_cast<Owner*>(PyCapsule_GetPointer(capsule, "lpy.productions"));
+          })));
+          templates.release();
+      }
+      if (PyObject_SetAttrString(function, "__lpy_productions__", owner.ptr()) < 0)
+          throw_error_already_set();
+  }
 }
 
 void Lsystem::read(const std::string& filename, const boost::python::dict& parameters)
