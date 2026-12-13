@@ -87,6 +87,12 @@ static uint_t pyCustomWaitSelection(const std::string& txt)
 	else return UINT32_MAX;
 }
 
+static void pyCustomDisplayMessage(const std::string& text)
+{
+    const object handler = getattr(*MyPlotter, "showMessage", object());
+    if (!handler.is_none()) handler(text);
+}
+
 void pyRegisterPlotter(boost::python::object plotter)
 {
 	if (MyPlotter)delete MyPlotter;
@@ -95,9 +101,11 @@ void pyRegisterPlotter(boost::python::object plotter)
     registerGetSelectionFunction(pyCustomSelect);
     registerWaitSelectionFunction(pyCustomWaitSelection);
     registerSaveImageFunction(pyCustomSave);
+    registerDisplayMessageFunction(pyCustomDisplayMessage);
 }
 
 void pyCleanPlotter(){
+    cleanDisplayMessageFunction();
 	if (MyPlotter)delete MyPlotter;
 	MyPlotter = NULL;
 	cleanPglPlotFunction();

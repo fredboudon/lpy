@@ -5,11 +5,12 @@
 namespace lpy::core::render {
 PGL_USING_NAMESPACE
 namespace {
-PlotFunction display = &PGLViewerApplication::display;
+constexpr PlotFunction defaultPlot = &PGLViewerApplication::display;
+PlotFunction display = defaultPlot;
 }
 
 void registerPglPlotFunction(PlotFunction function) { display = function; }
-void cleanPglPlotFunction() { display = &PGLViewerApplication::display; }
+void cleanPglPlotFunction() { display = defaultPlot; }
 void plot(const PGL::ScenePtr& scene) { display(scene); }
 
 static GetSelectFunction __GETSELECT = &ViewerApplication::getSelection;
@@ -59,7 +60,9 @@ uint_t waitSelection(const std::string& txt)
 
 
 
-static void DEFAULTDISPLAYMESSAGE(const std::string& txt) { ViewerApplication::showMessage(txt); }
+static void DEFAULTDISPLAYMESSAGE(const std::string& txt) {
+    if (display == defaultPlot) ViewerApplication::showMessage(txt);
+}
 
 static DisplayMessageFunction __DISPLAYMESSAGE = &DEFAULTDISPLAYMESSAGE;
 

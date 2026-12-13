@@ -67,6 +67,8 @@ class LpyPlotter:
         self.parent = parent
     def plot(self,scene):
         self.parent.plotScene(scene)
+    def showMessage(self, text):
+        self.parent.plotterMessage.emit(text)
     def selection(self):
         return Viewer.selection
     def waitSelection(self,txt):
@@ -82,6 +84,7 @@ class LPyWindow(QMainWindow, lsmw.Ui_MainWindow, ComputationTaskManager) :
 
     endTask = Signal('PyQt_PyObject')
     killedTask = Signal('PyQt_PyObject')
+    plotterMessage = Signal(str)
 
     instances = []
 
@@ -163,6 +166,7 @@ class LPyWindow(QMainWindow, lsmw.Ui_MainWindow, ComputationTaskManager) :
         self.debugMode = False
         self.debugger = LpyVisualDebugger(self)
         st = self.statusBar()
+        self.plotterMessage.connect(st.showMessage)
         self.materialed.statusBar = st
         self.panelmanager = ObjectPanelManager(self)
         #self.documentNames.setShape(QTabBar.TriangularNorth)

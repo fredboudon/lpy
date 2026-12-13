@@ -182,7 +182,9 @@ Plotter callbacks
    Install a process-wide plotter object. Supply ``plot(scene)`` for
    display, ``selection()`` and ``waitSelection(message)`` for viewer
    selection, and ``save(filename, format)`` for frame export when your
-   application uses those operations.
+   application uses those operations. The optional ``showMessage(text)``
+   callback receives status updates during stepped interpretation. An empty
+   string clears the message.
 
 .. py:function:: cleanPlotter()
 

@@ -3222,7 +3222,11 @@ AdaptedProbe(length):
     assert tree[-1].args == pytest.approx([0, 0, 3])
 
 
-def test_python_step_interpretation_stops_before_the_next_rule():
+@pytest.mark.parametrize("with_status", [False, True], ids=["plot-only", "with-status"])
+def test_python_step_interpretation_stops_before_the_next_rule(with_status):
+    from openalea.plantgl.gui import QApplication
+
+    app = QApplication.instance()
     system = lpy.Lsystem()
     system.setCode('''\
 visits = []
@@ -3247,17 +3251,22 @@ AdaptedStep(length):
     context = system.context()
     context.animation_timestep = 0
     frames = []
+    messages = []
 
     class Plotter:
         def plot(self, scene):
             frames.append(len(scene))
 
-    lpy.registerPlotter(Plotter())
+    plotter = Plotter()
+    if with_status:
+        plotter.showMessage = messages.append
+    lpy.registerPlotter(plotter)
     try:
         with context:
             context.stop()
             system.stepInterpretation(system.axiom)
         assert frames == []
+        assert messages == []
         assert context["visits"] == [("start", 0), ("rule", 1), ("end", 1)]
         assert len(context.turtle.getScene()) == 0
 
@@ -3267,6 +3276,8 @@ AdaptedStep(length):
             system.stepInterpretation(system.axiom)
         assert context["visits"] == [("start", 0), ("rule", 1), ("rule", 2), ("end", 3)]
         assert frames == [2]
+        assert messages == ([""] if with_status else [])
+        assert QApplication.instance() is app
     finally:
         lpy.cleanPlotter()
 
