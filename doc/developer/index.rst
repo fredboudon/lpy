@@ -8,3 +8,11 @@ to applications.
 
 To implement a new language, start with the :doc:`/extension/index`.
 For a public entry point, see the :doc:`/api/index`.
+
+.. toctree::
+   :maxdepth: 1
+
+   architecture
+   data-and-lifetimes
+   parsing-and-loading
+   execution-and-rendering
