@@ -271,10 +271,14 @@ register C++ alone.
 
     lpy::core::ModelLoaderRegistry<> loaders;
     loaders.registerBackend<lpy::cpp::Lsystem>();
+    loaders.registerUnavailable("python", {".lpy"});
     auto model = loaders.load("myfile.lcpp");
 
 A new backend supplies its ``modelLanguage`` identifier and
-``loadModelSource(source, filename)``. The registry reads the file once
+``loadModelSource(source, filename)``. Supply ``modelExtensions`` for suffix
+dispatch. Explicit language headers take precedence. Reserve a known but
+unlinked backend with ``registerUnavailable`` to distinguish it from an unknown
+language. The registry reads the file once
 and passes its source and original name to the selected backend. Bindings
 can specify their own result type and provide a wrapper when registering
 a backend to preserve the concrete host object.
@@ -771,7 +775,11 @@ turtle. The matching checks cover named and ignored fields, and the default
 diagnostics for a positional pack and an alternative subpattern.
 The view implements conversion and field writes, and the system supplies
 ``turtleFallbackAdapter()`` to the common interpreter.
-It constructs the axiom and rules in memory. Its test checks that ``nproduce``
+Follow :doc:`minimal_backend` to load models from the fixture directory.
+Keep ``parameters.lmin``, ``parameters.lcpp`` and ``malformed.lcpp`` alongside
+the CMake project. CTest passes that directory to the executable.
+
+The example also constructs an axiom and rules in memory. It checks that ``nproduce``
 emits a parameterized marker before the explicit production, that the
 interpretation rule preserves an integer argument, and that the core uses
 ``F`` to create a PlantGL scene and ``GetPos`` to write either a vector or

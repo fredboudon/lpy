@@ -30,7 +30,7 @@ python benchmarks/backend-performance/run.py --envdir "$D" --current-only --mode
 | 2 | Reviewed | Characterization `d0d08b3`, shared parser and fixture `3a02b76`, backend policies `1489fb2` |
 | 3 | Reviewed | CRTP contract, parameter ownership regressions and both Python crashes fixed |
 | 4 | Complete | Installed-core fixture, source diagnostics and repeat measurements |
-| 5 | Pending | Review and documentation |
+| 5 | Reviewed | Three defects fixed, installed-core tutorial and Koch comparison below |
 
 ## Decisions and changed files
 - `src/cpp/core/model_loader.h` stores a canonical identifier, case-sensitive final suffixes and a callable. Explicit declarations win. An empty callable is reserved for `registerUnavailable`. Duplicate names or suffixes reject the whole registration. No alias callers found. The existing header scanner already blanks the declaration in place.
@@ -161,10 +161,45 @@ python benchmarks/backend-performance/run.py --envdir "$bench_env" --cpp-only \
 - The Python harness measured slower C++ interpretation for seven-step Koch in all seven paired runs against `bcb40aa`, including four focused repeats with alternating order. The median paired increase was 4.24% (range 0.30–11.69%). Fingerprints still matched. A direct C++ probe on the same model with 20 timed calls per process and three rotated runs measured 10.929 ms at `bcb40aa`, 10.791 ms at `597ffef` and 10.700 ms at `ea9dcc8` (medians of process medians). The slowdown reproduced in the Python harness. The direct probe did not reproduce it, and the measurements do not identify a cause. The session 4 changes are confined to the fixture and this log.
 - Session 4 logs, the repeat script and the raw measurements are under `/private/tmp/lpy-s4.pOvflb`. The final standalone rebuild and dependency audit are under `/private/tmp/lpy-s4-final.mOE9ic`. The final review reused the pytest and benchmark results after confirming that the engine, bindings, Python package and benchmark harness still match the tested inputs.
 
-### Remaining verification
+### Session 5 review
 
-- The standalone build and focused tests cover macOS arm64 with the session 1 dependency environment. A prefix without Python installed, Linux and Windows, and the full Python suite remain untested. The cause of the seven-step Koch interpretation difference in the Python harness remains open.
+Reviewed `git diff bcb40aa 63866a3` on `multilanguage` (43 files). The session started at `63866a3` with no tracked edits. The untracked parameter-handle benchmark and French report were left alone. No core, native backend, wrapper or benchmark changes in this session. The core tree remains `47735c5703d5c640a1fef428aca170d4c9a009b6`.
+
+| Confirmed defect at 63866a3 | Impact and reproducer | Correction and regression |
+| --- | --- | --- |
+| `src/cpp/python/lsystem.cpp`, `__importPyFunctions` (194) | Keep `emit = source.context()["emit"]` from a model defining `def emit(x):` with `nproduce F(x)`. Destroy, clear or reload the source, compile `A(x) --> G(x)`, then call the saved helper from a rule on `A(4)`. A recycled production ID silently emitted `G(4)` instead of `F(4)`. A vacant slot instead triggers the existing missing-production check. | Rules already owned their templates. Model functions directly referencing `pproduce` now share a capsule retaining the compilation's templates. Preserve the owner when passing an old helper back as a reload parameter. See `test/test_cpp_bindings.py::test_python_helper_keeps_its_production_template` (four cases). |
+| `test/core/minimal_backend/main.cpp`, `SourceBuilder::lower(HostCodeNode)` (316) | `! comment\n\nBAD\n` reported the start of a merged host fragment, line 1, instead of line 3. | `requireTrivia` counts lines and rejects the first unsupported statement. |
+| Same file, `SourceBuilder::prepareRule` (327) | Indent `BAD` on the next line after a valid arrow successor. The rule extent included the extra line but lowering silently discarded it. | Check the tail after the operand, allowing comments and whitespace. `checkModelLoading` verifies lines 3 and 6, including a multiline operand, and the previous model after failure. |
+
+### Session 5 validation
+
+- Release on macOS arm64, session 1 environment. Rebuilt with `cmake --build "$D/$mode" -j6` and ran `ctest -j6 --test-dir "$D/$mode" --output-on-failure --no-tests=error`. OFF 9/9, ON 11/11, no disabled or skipped tests. Staged the ON kernel as in session 4. Temporary commands, reproductions, logs and samples are in `/private/tmp/lpy-s5.oaddof`.
+- Release pytest passed 425 cases with 80 warnings, no skips. This includes historical models, mixed rules, reload diagnostics, ownership and native/Python parity. The final focused run passed 37 (272 deselected). Reproduce the wider selection in zsh with the staged package on `PYTHONPATH` using `python -m pytest -q -rs test/test_{model_language,cpp_bindings,backend_contract,native_interpretation_hooks,lpytest,simple_lsystem,lsystemiterator,parsing,module_core,axialtree,lsystem_as_module,execcontext,execution_context}.py`.
+- The [tutorial](doc/user/minimal_backend.rst) contains the executed CMake commands. Reused the OFF cache, installed into a fresh SDK and built the standalone consumer from scratch. CTest 1/1 and direct execution reproduced both session 4 trees, one shape and both expected errors. The installed target exposes PlantGL. Ninja dependencies (OFF and consumer), the link line, `otool -L` and `DYLD_PRINT_LIBRARIES=1` confirm installed core headers and library, no Python or Boost.Python dependency and no native backend in the consumer. Python discovery was disabled for the consumer and CMake reported the switch unused. Package discovery still requires Qt Core and Boost headers. Python was present in the prefix.
+- Sphinx 9.1.1 built HTML offline in a temporary source copy with external inventories and notebook execution disabled. 36 warnings elsewhere, none on the tutorial, integration guide or execution contract. `doc/index.rst` links the tutorial and contract. `doc/user/integration.rst` documents suffixes, unavailable hosts and fixture files. `doc/backend-execution-contract.md` clarifies filter and ownership requirements.
+
+Before committing, both Release builds were up to date. CTest passed again (9/9 OFF, 11/11 ON, installed consumer 1/1). A freshly staged ON package passed the same 37 focused tests (272 deselected) and the helper collection probe. The offline Sphinx rebuild again had 36 warnings outside the three backend pages. See `commit-*.log` and `release.py` in the session directory. The wider 425-test run used the same code. Koch statistics were recomputed from the saved samples without rerunning the benchmark.
+
+### Koch at seven iterations
+
+Before edits, repeated the session 4 `--cpp-only` command and the saved direct C++ probe in four pairs, alternating reference/current order. Used the saved `bcb40aa` and session 4 builds with the same model and unchanged engine at `63866a3`. Medians of process medians in ms, with the median and range of within-pair changes:
+
+| Path | Reference | Current | Paired change |
+| --- | ---: | ---: | ---: |
+| Python harness, C++ backend | 13.309 | 13.362 | +0.41% [−0.21%, +0.62%] |
+| Direct C++ | 11.470 | 11.677 | +0.32% [−2.56%, +7.27%] |
+
+The earlier seven harness pairs showed +4.24% while the direct probe did not. The new pairs did not reproduce a consistent 4% shift. All harness fingerprints matched (32,769 modules). The wrapper in `src/wrapper/cpp/export_lsystem.cpp` extracts an AxialTree reference and returns the interpreted tree to Python. `run.py` times seven single calls here, collecting garbage before each timed batch. The direct probe checks equality, then measures consecutive C++ calls including result destruction, discarding the first of 21. These protocols do not isolate wrapper cost or identify a cause. No performance changes. See `bench.sh` and `stats.py` in the session directory.
+
+### Limits and local commits
+
+- The evidence covers the tested models and platforms only. A host without Python installed, Windows, Linux, the full Python suite, binary compatibility and a new sanitizer run remain unverified. Rebuild consumers after the parser option and Python class layout changes. The session 3 Boost.Python alignment issue remains open. Preserve the legacy parser defaults and header scanner limitations described above.
+- The Python fix covers Python functions visible in model globals at compilation with a direct `pproduce` reference. Arbitrary nested or decorated callables and Cython were not validated. A retained function can keep the compilation's whole template list until garbage collection. A separate probe confirmed that collecting the last helper released its production ID. Shared globals still change on explicit clear or reload. Python teardown requires the GIL and a live interpreter.
+- Session 5 commits in order
+  1. `b0dd71d` Keep production templates alive for saved Python model helpers
+  2. `63c2d5d` Reject trailing minimal backend code and report the offending line
+  3. Document and verify the L-Py backend extension workflow (this report and the documentation)
 
 ## Resume here
 
-- Stop at the session 4 checkpoint. On request, start session 5 with the independent review and backend tutorial.
+Session 5 is complete locally on `multilanguage`. No push or master integration performed.

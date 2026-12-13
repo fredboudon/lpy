@@ -30,6 +30,8 @@ Documentation
     ./user/subtelties.rst
     ./user/helpcard.rst
     ./user/integration.rst
+    ./user/minimal_backend.rst
+    ./backend-execution-contract
 
 Modules and objects included in Lpy are also described in :ref:`lpy_reference`.
 

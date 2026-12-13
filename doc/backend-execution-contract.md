@@ -9,7 +9,8 @@ decomposition and interpretation, debugger callbacks and optional parallel
 production. `core::SystemExecution<Backend, Rule, ModuleArguments>` connects
 these algorithms to a host. Its frame and interpretation mixins reuse the same
 engine. The existing `test/core/minimal_backend/main.cpp` uses this interface
-with manual rule registration.
+for both manual rule registration and model loading. See the
+[standalone tutorial](user/minimal_backend.rst).
 
 Derive the host from its own `SystemExecution` specialization. Private hooks
 can grant friendship to the base and to the frame and interpretation mixins,
@@ -99,7 +100,8 @@ Parallel execution also requires eligible rules and a production context with
 no pending output.
 
 `LsystemBuilder<Rule>` resolves common AST structure, rule groups, filters
-and declaration order. A builder backend provides
+and declaration order. The builder calls `Rule::consider(Filter)` even for
+an empty filter. A builder backend provides
 `moduleDeclarations()`, `evaluateScale(const ModuleNode&)`,
 `missingBase(name, line)`, `resolveFilter(const FilterNode&)`,
 `evaluateGroup(const GroupNode&)`, `evaluateNumeric(const NumericDirectiveNode&)`,
@@ -148,8 +150,11 @@ Destroy C++ objects carrying Python values while the original interpreter
 is active and with the GIL held. Compiled Python rules share the successor
 templates from their compilation, so copying rules retains those templates
 after clearing, reloading or destroying the source system. Python callables
-retain their globals after source destruction. The borrowed `__lsystem__`
-binding is removed when its system is destroyed. Explicitly clearing or
+retain their globals after source destruction. Python functions in the
+model namespace that directly reference `pproduce` also retain the templates
+through a shared capsule on the function (`__lpy_productions__`). This covers
+a host helper saved separately from its rules. Keep this attribute intact.
+The borrowed `__lsystem__` binding is removed when its system is destroyed. Explicitly clearing or
 reloading a source still changes its live Python namespace, so a copied
 callable that depends on those globals observes the source namespace changes.
 Rule-only import leaves declarations and lifecycle hooks in the source.
