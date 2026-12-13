@@ -1,5 +1,5 @@
-Tropism in L-Py: ``Elasticity`` and ``ElasticityPerLengthUnit``
-===============================================================
+Turtle tropism
+==============
 
 Overview
 --------
@@ -11,18 +11,22 @@ In L-Py, a turtle draws a plant structure by interpreting an L-system string. Th
 -  ``Elasticity(e)`` applies a correction **at each ``F`` instruction**, independently of its length.
 -  ``ElasticityPerLengthUnit(k)`` applies a correction **continuously along the distance traveled** by ``F``.
 
-The examples below assume that the turtle’s tropism direction is configured as the upward vertical, that the initial heading is :math:`120^\circ` from that direction, and that positive coefficients cause the heading to approach the tropism. They describe the integrated ``ElasticityPerLengthUnit`` behavior developed in this implementation; availability and exact behavior depend on the installed L-Py/PlantGL version.
+The examples explicitly set ``Tropism(0,0,1)`` for the upward vertical and
+turn the initial heading :math:`120^\circ` from it. Both commands accept
+a coefficient from 0 to 1. See :doc:`turtleAdvanced` for related
+commands and queries. The :download:`tropism model <../_downloads/tropism.lpy>`
+shows an inclined tropism direction on one branch.
 
 1. A branch built from a series of segments
 -------------------------------------------
 
 Consider a branch of total length :math:`L=10`, represented by :math:`n` successive ``F`` modules, each of length :math:`\Delta s=L/n`. The following L-Py production generates those segments:
 
-.. code:: python
+.. code:: text
 
    module Stem
 
-   Axiom: [ +(120) Elasticity(0.1) Stem(10, 10) ]
+   Axiom: [ Tropism(0,0,1) +(120) Elasticity(0.1) Stem(10, 10) ]
 
    derivation length: 1
 
@@ -36,9 +40,9 @@ Here, ``Stem(10,10)`` generates one ``F(10)``. Changing it to ``Stem(10,1)`` gen
 
 To use the continuous mode, **only change the elasticity module**:
 
-.. code:: python
+.. code:: text
 
-   Axiom: [ +(120) ElasticityPerLengthUnit(0.1) Stem(10, 1) ]
+   Axiom: [ Tropism(0,0,1) +(120) ElasticityPerLengthUnit(0.1) Stem(10, 1) ]
 
 This makes it straightforward to compare the same L-system geometry under the two tropism models.
 
@@ -65,15 +69,15 @@ After :math:`n` segments,
 
 **The result depends on the number of ``F`` modules, not just the total length.** For example:
 
-.. code:: python
+.. code:: text
 
    # One correction, one straight segment
-   Axiom: [ +(120) Elasticity(0.1) Stem(10, 10) ]
+   Axiom: [ Tropism(0,0,1) +(120) Elasticity(0.1) Stem(10, 10) ]
 
-.. code:: python
+.. code:: text
 
    # Ten corrections, ten straight segments
-   Axiom: [ +(120) Elasticity(0.1) Stem(10, 1) ]
+   Axiom: [ Tropism(0,0,1) +(120) Elasticity(0.1) Stem(10, 1) ]
 
 With :math:`\theta_0=120^\circ` and :math:`e=0.1`, the first version ends at :math:`108^\circ` from the tropism; the second ends at approximately :math:`41.84^\circ`. Subdividing the same branch therefore changes both its shape and final orientation.
 
@@ -96,19 +100,19 @@ After a total curvilinear length :math:`L`,
 
    \boxed{\theta_L=\theta_0e^{-kL}.}
 
-The dimensionless quantity :math:`kL` measures the accumulated tropic response. The characteristic reorientation length is :math:`1/k`: after traveling this distance, the angular deviation is reduced by a factor of :math:`e\approx2.718` (Euler’s number, not the discrete elasticity coefficient).
+The dimensionless quantity :math:`kL` measures the accumulated tropic response. The characteristic reorientation length is :math:`1/k`: after traveling this distance, the angular deviation is reduced by a factor of :math:`e\approx2.718` (Euler’s number).
 
 For example:
 
-.. code:: python
+.. code:: text
 
    # One segment representing a continuously bending trajectory
-   Axiom: [ +(120) ElasticityPerLengthUnit(0.1) Stem(10, 10) ]
+   Axiom: [ Tropism(0,0,1) +(120) ElasticityPerLengthUnit(0.1) Stem(10, 10) ]
 
-.. code:: python
+.. code:: text
 
    # Ten segments approximating the same trajectory
-   Axiom: [ +(120) ElasticityPerLengthUnit(0.1) Stem(10, 1) ]
+   Axiom: [ Tropism(0,0,1) +(120) ElasticityPerLengthUnit(0.1) Stem(10, 1) ]
 
 Both end at the same angle,
 
@@ -193,15 +197,15 @@ This matches the orientations at segment boundaries, but does **not** make the s
 
 The following example creates four branches: two using discrete tropism and two using continuous tropism. Each pair has the same total curvilinear length but a different number of ``F`` modules.
 
-.. code:: python
+.. code:: text
 
    module Stem
 
    Axiom:
-       nproduce [ @M(-6,0,0) +(120) Elasticity(0.1) Stem(10,10) ]
-       nproduce [ @M(-2,0,0) +(120) Elasticity(0.1) Stem(10,1) ]
-       nproduce [ @M( 2,0,0) +(120) ElasticityPerLengthUnit(0.1) Stem(10,10) ]
-       nproduce [ @M( 6,0,0) +(120) ElasticityPerLengthUnit(0.1) Stem(10,1) ]
+       nproduce [ @M(-6,0,0) Tropism(0,0,1) +(120) Elasticity(0.1) Stem(10,10) ]
+       nproduce [ @M(-2,0,0) Tropism(0,0,1) +(120) Elasticity(0.1) Stem(10,1) ]
+       nproduce [ @M( 2,0,0) Tropism(0,0,1) +(120) ElasticityPerLengthUnit(0.1) Stem(10,10) ]
+       nproduce [ @M( 6,0,0) Tropism(0,0,1) +(120) ElasticityPerLengthUnit(0.1) Stem(10,1) ]
 
    derivation length: 1
 
@@ -211,7 +215,29 @@ The following example creates four branches: two using discrete tropism and two 
        for i in range(int(round(length / dl))):
            nproduce F(dl)
 
-Configure the turtle’s tropism direction to point upward before running the example. The four branches illustrate the key difference: **with ``Elasticity``, changing the number of segments changes the total bending; with ``ElasticityPerLengthUnit``, it changes only the polygonal approximation of the same continuously bent trajectory.**
+The four branches illustrate the key difference: **with ``Elasticity``, changing the number of segments changes the total bending; with ``ElasticityPerLengthUnit``, it changes only the polygonal approximation of the same continuously bent trajectory.**
+
+
+Check the heading without opening a viewer by executing a command tree
+with a trailing ``GetHead`` query. Since the tropism is vertical, the
+heading's third coordinate is the cosine of the final angle.
+
+.. doctest:: tropism
+
+   >>> from math import acos, degrees
+   >>> from openalea.lpy import Lsystem
+   >>> def sample(mode, count):
+   ...     system = Lsystem()
+   ...     segments = " ".join([f"F({10 / count})"] * count)
+   ...     source = f"Axiom: Tropism(0,0,1) +(120) {mode}(0.1) {segments} GetHead(0.,0.,0.)"
+   ...     system.setCode(source)
+   ...     commands = system.axiom
+   ...     system.applyTurtleQueries(commands)
+   ...     return round(degrees(acos(commands[-1].args[2])), 2)
+   >>> [sample("Elasticity", n) for n in (1, 10)]
+   [108.0, 41.84]
+   >>> [sample("ElasticityPerLengthUnit", n) for n in (1, 10)]
+   [44.15, 44.15]
 
 Summary
 -------

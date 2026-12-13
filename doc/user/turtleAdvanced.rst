@@ -1,64 +1,57 @@
-L-Py Turtle advanced primitives
-###############################
+Advanced turtle commands
+########################
 
-Using PlantGL primitives
-~~~~~~~~~~~~~~~~~~~~~~~~
+Turtle state and argument types
+===============================
+
+Both built-in backends interpret the registered turtle commands. The
+backend supplies the argument adapter. Python models can pass compatible
+PlantGL objects directly. Native models can pass numbers and, for vector
+commands, supported typed values or a model type with coordinate
+conversion. A documented command name alone does not establish support
+for every argument form in both backends.
 
 Drawing PlantGL shapes
 ======================
 
-In order to draw more complex but predifined shapes, certain methods use PlantGL primitives  These methods are **~** and **@g**.
-**@g** draws the PlantGL shape in argument. **~** is more complicated, it takes in argument a geometric shape saved in the Turtle.
-A special primitive is already predifined : **~l**. It draws a leaf.
+In Python models, ``@g`` (``PglShape``) accepts PlantGL geometry, shapes
+and scenes. Use ``surface(name, scale)`` to draw from the turtle's surface
+catalog. For example, ``~l`` draws its predefined leaf.
 
-.. code-block:: python
+.. code-block:: text
 
-	Axiom: ~l 			#(Fig. A)
+    Axiom: @g(Sphere(radius=3))
 
-	Axiom: @g(Sphere(radius=3)) 	#(Fig. B)
+To add a named surface to a Python model's turtle, use
+``execContext().turtle.setSurface(name, geometry)`` before interpretation.
 
-	execContext().turtle.setSurface('t',Sphere(radius=3))
-	Axiom: ~t(5) 			#(Fig. C)
+.. image:: ../_images/leaf.png
+   :alt: Predefined turtle leaf
 
-+--------------------------------+--------------------------------+--------------------------------+
-| .. image:: ../_images/leaf.png |                                |                                |
-+--------------------------------+--------------------------------+--------------------------------+
-
-Miscellaneous
-~~~~~~~~~~~~~
-
-In this section, several less common tools can be found.
-
-Elasticity and Tropism
+Elasticity and tropism
 ======================
 
-One can add an elasticity property to a branch using **@Ts** or **Elasticity**. The value in argument should be between 0. and 1.
+``Tropism(x, y, z)`` (``@Tp``) sets the direction. Use ``Elasticity(e)``
+(``@Ts``) to bend once per drawing step or
+``ElasticityPerLengthUnit(k)`` (``@Te``) to bend in proportion to
+distance along the trajectory. The turtle accepts coefficients between
+0 and 1 for both commands. See :doc:`tropism` for the effect of segment
+length and a comparison model.
 
-.. code-block:: python
+Section resolution
+==================
 
-	Axiom: FF[Elasticity(0.5)+F+F]F[-F]F 	#(Fig. A)
+Use ``SectionResolution(count)`` to set the number of segments around
+a circular cross section. The following examples compare a square
+cross section with a finer approximation of a circle.
 
-A particular tropism can be setted using **@Tp** or **Tropism**. It takes a vector in argument.
-
-.. code-block:: python
-
-	import numpy as np
-	v = np.array([0,1,2])
-	Axiom: FF[Tropism(v)+F+F]F[-F]F 	#(Fig. B)
-
-
-SectionResolution
-=================
-
-**SectionResolution** allows to change the resolution of all following shapes. **Be careful !** If the resolution is too low, the program may not work properly.
-
-.. code-block:: python
+.. code-block:: text
 
 	Axiom: F SectionResolution(4) +F@O(0.5) 	#(Fig. A)
 
 	Axiom: F SectionResolution(60) +F@O(0.5) 	#(Fig. B)
 
-Download the example : :download:`resolution.lpy <../_downloads/resolution.lpy>`
+Download :download:`resolution.lpy <../_downloads/resolution.lpy>`
 
 +---------------------------------------+---------------------------------------+
 | .. image:: ../_images/resolution1.png | .. image:: ../_images/resolution2.png |
@@ -71,11 +64,11 @@ ScreenProjection
 After using **@2D** (or **StartScreenProjection**), the following shapes will be drawn on the screen coordinates system (in two dimensions).
 The examples below belong to the same axiom, only the camera's orientation is different. It confirms that the shape is in the screen system.
 
-.. code-block:: python
+.. code-block:: text
 
 	Axiom: Frame @2DF(0.6)@O(0.2)
 
-Download the example : :download:`screen.lpy <../_downloads/screen.lpy>`
+Download :download:`screen.lpy <../_downloads/screen.lpy>`
 
 +-------------------------------+-------------------------------+
 | .. image:: ../_images/2D1.png | .. image:: ../_images/2D2.png |
@@ -87,11 +80,11 @@ To switch back to the original coordinates system, **@3D** (or **EndScreenProjec
 InterpolateColors
 =================
 
-There is an other way to color shapes using **InterpolateColors**. This method mixes up two colors in one.
-There are three arguments, the first and the second are the index of materials and the last (optional) sets a priority to the first or the second color in order to make the final color.
-There are two examples below.
+Use ``InterpolateColors(first, second, weight)`` to mix two palette
+entries. The first two arguments are material indices, and the optional
+weight controls how much of the second material to use.
 
-.. code-block:: python
+.. code-block:: text
 
 	Step = 20
 	DIncr = 1.0 / Step
@@ -115,7 +108,7 @@ There are two examples below.
 	    d += DIncr
 	  produce ;(1) @O(0.15)
 
-Download the example : :download:`InterpolateColors.lpy <../_downloads/InterpolateColors.lpy>`
+Download :download:`InterpolateColors.lpy <../_downloads/InterpolateColors.lpy>`
 
 +---------------------------------------------+----------------------------------------------+
 | .. image:: ../_images/interpolateColors.png | .. image:: ../_images/interpolateColors2.png | 
@@ -125,11 +118,10 @@ Download the example : :download:`InterpolateColors.lpy <../_downloads/Interpola
 Advanced rotation primitives
 ============================
 
-There are other primitives that can be used to rotate the Turtle.
+``TurnAround`` (``|``) rotates the heading by 180 degrees around the up
+vector, like ``+(180)``.
 
-**TurnAround** or **|**, turn the Turtle for 180° around the Up vector. It produce the same result as **+(180)** or **(-180)**
-
-.. code-block:: python
+.. code-block:: text
 
 	Axiom: Frame(2) | Frame(2)
 
@@ -137,32 +129,53 @@ There are other primitives that can be used to rotate the Turtle.
 | .. image:: ../_images/turnAround.png |
 +--------------------------------------+
 
-Requests
-========
+Turtle queries
+==============
 
-These methods allow to get some informations about the Turtle and store it in variables in order to use it after. Except **GetFrame**, 
-it all can take three floats or one vector in arguments. If done, arguments are filled with values requested.
+Query modules store the turtle state at the point where they are
+interpreted. The following names and aliases are available.
 
-- **GetPos** or **?P**, collect the Turtle's Position vector informations.
+.. list-table::
+   :header-rows: 1
 
-- **GetHead** or **?H**, collect the Turtle's Head vector informations.
+   * - Command
+     - Alias
+     - Value
+   * - ``GetPos``
+     - ``?P``
+     - Position
+   * - ``GetHead``
+     - ``?H``
+     - Heading
+   * - ``GetUp``
+     - ``?U``
+     - Up vector
+   * - ``GetLeft``
+     - ``?L``
+     - Left vector
+   * - ``GetRight``
+     - ``?R``
+     - Right vector
+   * - ``GetFrame``
+     - ``?F``
+     - Position, heading, up vector and left vector in that order
 
-- **GetUp** or **?U**, collect the Turtle's Head vector informations.
+A vector query such as ``GetPos`` can write one vector field or three
+coordinate fields. ``GetFrame`` writes up to four vector fields. In C++
+models, provide a coordinate setter for a custom type used as a query
+output. In Python models, a mutable list passed as a vector can be
+updated in place. Use numeric fields when you need independent values in
+the command tree.
 
-- **GetLeft** or **?L**, collect the Turtle's Left vector informations.
+For an explicit query pass, call ``system.applyInterpretationRules(tree)``
+to obtain commands and then ``system.applyTurtleQueries(commands)`` to
+populate them. If your tree already contains turtle commands, pass it
+directly to ``applyTurtleQueries``. See the headless example in
+:doc:`execution`.
 
-- **GetRight** or **?R**, collect the Turtle's Right vector informations.
-
-**GetFrame** or **?F**, collect the Turtle's Frame vector informations. 
-It can take four vectors in arguments and fill it with the Position vector, the Head vector, the Up vector and the Left vector.
-
-Rewriting shapes
-~~~~~~~~~~~~~~~~
-
-To clear the viewer, the primitive **None** can be written in the Axiom part.
-
-.. code-block:: python
-
-	Axiom: None
-
-*Work in progress*
+When a production rule uses a turtle query in its pattern, derivation can
+run interpretation to populate the query in the working tree before
+matching. This allows rules to read values such as the position at a
+branch tip. To supply an already populated tree, pass
+``previouslyinterpreted=True`` to the four-argument Python ``derive``
+overload and include the starting iteration and step count.

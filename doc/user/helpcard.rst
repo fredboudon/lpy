@@ -1,375 +1,340 @@
+L-Py help card
+##############
 
-L-Py Helpcard
-#############
-L-Py is based on the specification of Lstudio/cpfg-lpfg defined by P. Prusinkiewicz et al. (http://algorithmicbotany.org/lstudio).
-
-Predefined Symbols
+Predefined symbols
 ==================
-Here is a recap of the predefined symbol used in L-Py with their turtle interpretation:
 
-+-+------+-------------+
-| | None | None Module.|
-+-+------+-------------+
+Use this list to look up a registered module name or alias. See
+:doc:`turtleBasic` and :doc:`turtleAdvanced` for drawing examples and
+argument types. Run ``from openalea.lpy import helpTurtle`` followed by
+``print(helpTurtle())`` to query the registration in your installation.
 
 Structure
 ---------
 
-+--+----+--------------------------------------------------------------------+
-|[ | SB | Push the state in the stack.                                       |
-+--+----+--------------------------------------------------------------------+
-|] | EB | Pop last state from turtle stack and make it the its current state.|
-+--+----+--------------------------------------------------------------------+
+.. list-table::
+   :header-rows: 1
+
+   * - Module and aliases
+     - Effect
+   * - ``None``
+     - Empty module.
+   * - ``[``, ``SB``
+     - Push the current turtle state onto the branch stack.
+   * - ``]``, ``EB``
+     - Pop and restore the last saved turtle state.
 
 Rotation
 --------
 
-+------------------+------------------+------------------------------------------------------------------------------------------------------------------------------------+
-|Pinpoint          |                  | Orient turtle toward (x,y,z) . Params : 'x, y, z' or 'v' (optionals, default = 0).                                                 |
-+------------------+------------------+------------------------------------------------------------------------------------------------------------------------------------+
-|PinpointRel       |                  | Orient turtle toward pos+(x,y,z) . Params : 'x, y, z' or 'v' (optionals, default = 0).                                             |
-+------------------+------------------+------------------------------------------------------------------------------------------------------------------------------------+
-|@R                | SetHead          | Set the turtle Heading and Up vector. Params: 'hx, hy, hz, ux, uy, uz' or 'h,v' (optionals, default=0,0,1, 1,0,0).                 |
-+------------------+------------------+------------------------------------------------------------------------------------------------------------------------------------+
-|EulerAngles       |                  | Set the orientation of the turtle from the absolute euler angles. Params: 'azimuth, elevation, roll' (optionals, default=180,90,0).|
-+------------------+------------------+------------------------------------------------------------------------------------------------------------------------------------+
-|+                 | Left             | Turn left  around Up vector. Params : 'angle' (optional, in degrees).                                                              |
-+------------------+------------------+------------------------------------------------------------------------------------------------------------------------------------+
-|-                 | Right            | Turn right around Up vector. Params : 'angle' (optional, in degrees).                                                              |
-+------------------+------------------+------------------------------------------------------------------------------------------------------------------------------------+
-|^                 | Up               | Pitch up around Left vector. Params : 'angle' (optional, in degrees).                                                              |
-+------------------+------------------+------------------------------------------------------------------------------------------------------------------------------------+
-|&                 | Down             | Pitch down around Left vector. Params : 'angle' (optional, in degrees).                                                            |
-+------------------+------------------+------------------------------------------------------------------------------------------------------------------------------------+
-|/                 | RollL            | Roll left  around Heading vector. Params : 'angle' (optional, in degrees).                                                         |
-+------------------+------------------+------------------------------------------------------------------------------------------------------------------------------------+
-|\                 | RollR            | Roll right  around Heading vector. Params : 'angle' (optional, in degrees).                                                        |
-+------------------+------------------+------------------------------------------------------------------------------------------------------------------------------------+
-|iRollL            |                  | Roll left intrinsically around Heading vector. Params : 'angle' (optional, in degrees).                                            |
-+------------------+------------------+------------------------------------------------------------------------------------------------------------------------------------+
-|iRollR            |                  | Roll right intrinsically around Heading vector. Params : 'angle' (optional, in degrees).                                           |
-+------------------+------------------+------------------------------------------------------------------------------------------------------------------------------------+
-||                 | TurnAround       | Turn around 180deg the Up vector.                                                                                                  |
-+------------------+------------------+------------------------------------------------------------------------------------------------------------------------------------+
-|@v                | RollToVert       | Roll to Vertical : Roll the turtle around the H axis so that H and U lie in a common vertical plane with U closest to up           |
-+------------------+------------------+------------------------------------------------------------------------------------------------------------------------------------+
-|@h                | RollToHorizontal | Roll to Horizontal : Roll the turtle so that H lie in the horizontal plane                                                         |
-+------------------+------------------+------------------------------------------------------------------------------------------------------------------------------------+
-|LeftReflection    |                  | The turtle change the left vector to have a symmetric behavior.                                                                    |
-+------------------+------------------+------------------------------------------------------------------------------------------------------------------------------------+
-|UpReflection      |                  | The turtle change the up vector to have a symmetric behavior.                                                                      |
-+------------------+------------------+------------------------------------------------------------------------------------------------------------------------------------+
-|HeadingReflection |                  | The turtle change the heading vector to have a symmetric behavior.                                                                 |
-+------------------+------------------+------------------------------------------------------------------------------------------------------------------------------------+
+.. list-table::
+   :header-rows: 1
+
+   * - Module and aliases
+     - Effect
+   * - ``Pinpoint``
+     - Aim at the world point given by a vector or coordinates.
+   * - ``PinpointRel``
+     - Aim along an offset given by a vector or coordinates.
+   * - ``@R``, ``SetHead``
+     - Set the heading and up vectors from vectors or six coordinates.
+   * - ``EulerAngles``
+     - Set the absolute orientation with azimuth, elevation and roll, in degrees.
+   * - ``+``, ``Left``
+     - Turn left around the up vector. The optional angle is in degrees.
+   * - ``-``, ``Right``
+     - Turn right around the up vector. The optional angle is in degrees.
+   * - ``^``, ``Up``
+     - Pitch up around the left vector. The optional angle is in degrees.
+   * - ``&``, ``Down``
+     - Pitch down around the left vector. The optional angle is in degrees.
+   * - ``/``, ``RollL``
+     - Roll left around the heading. The optional angle is in degrees.
+   * - ``\``, ``RollR``
+     - Roll right around the heading. The optional angle is in degrees.
+   * - ``iRollL``
+     - Roll left intrinsically around the heading. The optional angle is in degrees.
+   * - ``iRollR``
+     - Roll right intrinsically around the heading. The optional angle is in degrees.
+   * - ``|``, ``TurnAround``
+     - Turn 180 degrees around the up vector.
+   * - ``@v``, ``RollToVert``
+     - Roll until the heading and up directions lie in a vertical plane.
+   * - ``@h``, ``RollToHorizontal``
+     - Reorient the frame so its heading lies in the horizontal plane.
+   * - ``LeftReflection``
+     - Reflect the left vector.
+   * - ``UpReflection``
+     - Reflect the up vector.
+   * - ``HeadingReflection``
+     - Reflect the heading vector.
 
 Position
 --------
 
-+--------+-----------------------+----------------------------------------------------------------------------------------------------------------------+
-|@M      | MoveTo                | Set the turtle position. Params : 'x, y, z' or 'v' (optionals, default = None for not changing specific coordinates).|
-+--------+-----------------------+----------------------------------------------------------------------------------------------------------------------+
-|MoveRel |                       | Move relatively from current the turtle position. Params : 'x, y, z' or 'v'(optionals, default = 0).                 |
-+--------+-----------------------+----------------------------------------------------------------------------------------------------------------------+
-|@2D     | StartScreenProjection | The turtle will create geometry in the screen coordinates system.                                                    |
-+--------+-----------------------+----------------------------------------------------------------------------------------------------------------------+
-|@3D     | EndScreenProjection   | The turtle will create geometry in the world system (default behaviour).                                             |
-+--------+-----------------------+----------------------------------------------------------------------------------------------------------------------+
+.. list-table::
+   :header-rows: 1
+
+   * - Module and aliases
+     - Effect
+   * - ``@M``, ``MoveTo``
+     - Move to a world position. Omitted coordinates keep their current values.
+   * - ``MoveRel``
+     - Move by a vector or coordinate offset.
+   * - ``@2D``, ``StartScreenProjection``
+     - Switch drawing to screen coordinates.
+   * - ``@3D``, ``EndScreenProjection``
+     - Switch drawing to world coordinates.
 
 Scale
 -----
 
-+----+-----------+----------------------------------------------------------------------------------------------------------+
-|@Dd | DivScale  | Divides the current turtle scale by a scale factor, Params : 'scale_factor' (optional, default = 1.0).   |
-+----+-----------+----------------------------------------------------------------------------------------------------------+
-|@Di | MultScale | Multiplies the current turtle scale by a scale factor, Params : 'scale_factor' (optional, default = 1.0).|
-+----+-----------+----------------------------------------------------------------------------------------------------------+
-|@D  | SetScale  | Set the current turtle scale, Params : 'scale' (optional, default = 1.0).                                |
-+----+-----------+----------------------------------------------------------------------------------------------------------+
+.. list-table::
+   :header-rows: 1
+
+   * - Module and aliases
+     - Effect
+   * - ``@Dd``, ``DivScale``
+     - Divide the current scale by the given factor.
+   * - ``@Di``, ``MultScale``
+     - Multiply the current scale by the given factor.
+   * - ``@D``, ``SetScale``
+     - Set the turtle scale.
 
 Primitive
 ---------
 
-+------------------+----------+---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------+
-|F                 |          | Move forward and draw. Params: 'length , topradius'.                                                                                                                                        |
-+------------------+----------+---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------+
-|f                 |          | Move forward and without draw. Params: 'length'.                                                                                                                                            |
-+------------------+----------+---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------+
-|nF                |          | Produce a n steps path of a given length and varying radius. Params : 'length, dlength [, radius = 1, radiusvariation = None]'.                                                             |
-+------------------+----------+---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------+
-|@Gc               | StartGC  | Start a new generalized cylinder.                                                                                                                                                           |
-+------------------+----------+---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------+
-|@Ge               | EndGC    | Pop generalized cylinder from the stack and render it.                                                                                                                                      |
-+------------------+----------+---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------+
-|{                 | BP       | Start a new polygon.                                                                                                                                                                        |
-+------------------+----------+---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------+
-|}                 | EP       | Pop a polygon from the stack and render it. Params : concavetest (default=False).                                                                                                           |
-+------------------+----------+---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------+
-|.                 | PP       | Add a point for polygon.                                                                                                                                                                    |
-+------------------+----------+---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------+
-|LineTo            |          | Trace line to (x,y,z) without changing the orientation. Params : 'x, y, z, topdiameter' or 'v, topdiameter' (optionals, default = 0).                                                       |
-+------------------+----------+---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------+
-|OLineTo           |          | Trace line toward (x,y,z) and change the orientation. Params : 'x, y, z, topdiameter' or 'v, topdiameter' (optionals, default = 0).                                                         |
-+------------------+----------+---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------+
-|LineRel           |          | Trace line to pos+(x,y,z) without changing the orientation. Params : 'x, y, z, topdiameter' or 'v, topdiameter'(optionals, default = 0).                                                    |
-+------------------+----------+---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------+
-|OLineRel          |          | Trace line toward pos+(x,y,z) and change the orientation. Params : 'x, y, z, topdiameter' or 'v, topdiameter' (optionals, default = 0).                                                     |
-+------------------+----------+---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------+
-|@O                | Sphere   | Draw a sphere. Params : 'radius' (optional, should be positive, default = line width).                                                                                                      |
-+------------------+----------+---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------+
-|@B                | Box      | Draw a box. Params : 'length','topradius'.                                                                                                                                                  |
-+------------------+----------+---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------+
-|@b                | Quad     | Draw a quad. Params : 'length','topradius'.                                                                                                                                                 |
-+------------------+----------+---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------+
-|@o                | Circle   | Draw a circle. Params : 'radius' (optional, should be positive, default = line width).                                                                                                      |
-+------------------+----------+---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------+
-|@L                | Label    | Draw a text label. Params : 'text','size'.                                                                                                                                                  |
-+------------------+----------+---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------+
-|surface           |          | Draw the predefined surface at the turtle's current location and orientation. Params : 'surface_name' (by default, 'l' exists), 'scale_factor' (optional, default= 1.0, should be positive).|
-+------------------+----------+---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------+
-|~                 |          | Draw the predefined surface at the turtle's current location and orientation. Params : 'surface_name' (by default, 'l' exists), 'scale_factor' (optional, default= 1.0, should be positive).|
-+------------------+----------+---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------+
-|@g                | PglShape | Draw a geometry at the turtle's current location and orientation. Params : 'geometric_model', 'scale_factor' (optional, should be positive) or 'shape' or 'scene' or 'material'.            |
-+------------------+----------+---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------+
-|Frame             |          | Draw the current turtle frame as 3 arrows (red=heading,blue=up,green=left). Params : 'size' (should be positive), 'cap_heigth_ratio' (in [0,1]), 'cap_radius_ratio' (should be positive).   |
-+------------------+----------+---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------+
-|Arrow             |          | Draw an arrow. Params : 'size' (should be positive), 'cap_heigth_ratio' (in [0,1]), 'cap_radius_ratio' (should be positive).                                                                |
-+------------------+----------+---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------+
-|SetContour        |          | Set Cross Section of Generalized Cylinder. Params : 'Curve2D [, ccw]'.                                                                                                                      |
-+------------------+----------+---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------+
-|SectionResolution |          | Set Resolution of Section of Cylinder. Params : 'resolution' (int).                                                                                                                         |
-+------------------+----------+---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------+
-|SetGuide          |          | Set Guide for turtle tracing. Params : 'Curve[2D|3D], length [,yorientation, ccw]'.                                                                                                         |
-+------------------+----------+---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------+
-|EndGuide          |          | End Guide for turtle tracing.                                                                                                                                                               |
-+------------------+----------+---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------+
-|Sweep             |          | Produce a sweep surface. Params : 'path, section, length, dlength [, radius = 1, radiusvariation = None]'.                                                                                  |
-+------------------+----------+---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------+
-|PositionOnGuide   |          | Set position on Guide for turtle tracing.                                                                                                                                                   |
-+------------------+----------+---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------+
+.. list-table::
+   :header-rows: 1
+
+   * - Module and aliases
+     - Effect
+   * - ``F``
+     - Draw and move forward. Accepts a length and optional top radius.
+   * - ``f``
+     - Move forward without drawing. Accepts a length.
+   * - ``nF``
+     - Trace a path with successive segments. Accepts length, step length, radius and optional radius variation.
+   * - ``@Gc``, ``StartGC``
+     - Start a generalized cylinder.
+   * - ``@Ge``, ``EndGC``
+     - Finish and draw the generalized cylinder.
+   * - ``{``, ``BP``
+     - Start a polygon.
+   * - ``}``, ``EP``
+     - Finish and draw the polygon. An optional Boolean enables the concavity test.
+   * - ``.``, ``PP``
+     - Record the current position as a polygon vertex.
+   * - ``LineTo``
+     - Draw to a world position. Accepts a vector or coordinates and an optional top radius.
+   * - ``OLineTo``
+     - Like LineTo, with the heading oriented toward the target.
+   * - ``LineRel``
+     - Draw to a position given as a vector or coordinate offset. Accepts an optional top radius.
+   * - ``OLineRel``
+     - Like LineRel, with the heading oriented toward the target.
+   * - ``@O``, ``Sphere``
+     - Draw a sphere. The optional radius defaults to the current width.
+   * - ``@B``, ``Box``
+     - Draw a box and move forward. Accepts a length and optional top radius.
+   * - ``@b``, ``Quad``
+     - Draw a quadrangle and move forward. Accepts a length and optional top radius.
+   * - ``@o``, ``Circle``
+     - Draw a circle. The optional radius defaults to the current width.
+   * - ``@L``, ``Label``
+     - Draw a text label with an optional size.
+   * - ``surface``
+     - Draw a named turtle surface, with an optional scale. The built-in catalog includes leaf surface l.
+   * - ``~``
+     - Draw a named turtle surface, with an optional scale. The built-in catalog includes leaf surface l.
+   * - ``@g``, ``PglShape``
+     - Draw a PlantGL object in the turtle frame. Geometry can take an optional scale.
+   * - ``Frame``
+     - Draw the current frame. The red, blue and green arrows show heading, up and left.
+   * - ``Arrow``
+     - Draw an arrow, with optional size and arrowhead proportions.
+   * - ``SetContour``
+     - Set the cross-section curve for a generalized cylinder, with optional winding direction.
+   * - ``SectionResolution``
+     - Set the number of segments used for a round cross section.
+   * - ``SetGuide``
+     - Trace a 2D or 3D curve. Accepts the curve and tracing length, with optional orientation flags.
+   * - ``EndGuide``
+     - Stop tracing the active guide.
+   * - ``Sweep``
+     - Sweep a cross section along a path. Accepts the path, section, length, step length, radius and optional radius variation.
+   * - ``PositionOnGuide``
+     - Set the position on the active guide.
 
 Width
 -----
 
-+---------+----------+------------------------------------------------------------------------------------------------+
-|_        | IncWidth | Increase the current line width or set it if a parameter is given. Params : 'width' (optional).|
-+---------+----------+------------------------------------------------------------------------------------------------+
-|!        | DecWidth | Decrease the current line width or set it if a parameter is given. Params : 'width' (optional).|
-+---------+----------+------------------------------------------------------------------------------------------------+
-|SetWidth |          | Set current line width. Params : 'width'.                                                      |
-+---------+----------+------------------------------------------------------------------------------------------------+
+.. list-table::
+   :header-rows: 1
+
+   * - Module and aliases
+     - Effect
+   * - ``_``, ``IncWidth``
+     - Increase the line width, or set it to the supplied value.
+   * - ``!``, ``DecWidth``
+     - Decrease the line width, or set it to the supplied value.
+   * - ``SetWidth``
+     - Set the current line width.
 
 Color
 -----
 
-+------------------+----------+------------------------------------------------------------------------------------------------------------------+
-|;                 | IncColor | Increase the current material index or set it if a parameter is given. Params : 'index' (optional, positive int).|
-+------------------+----------+------------------------------------------------------------------------------------------------------------------+
-|,                 | DecColor | Decrease the current material index or set it if a parameter is given. Params : 'index' (optional, positive int).|
-+------------------+----------+------------------------------------------------------------------------------------------------------------------+
-|SetColor          |          | Set the current material. Params : 'index' (positive int) or 'r,g,b[,a]' or 'material'.                          |
-+------------------+----------+------------------------------------------------------------------------------------------------------------------+
-|InterpolateColors |          | Set the current material. Params : 'index1', 'index2', 'alpha' .                                                 |
-+------------------+----------+------------------------------------------------------------------------------------------------------------------+
+.. list-table::
+   :header-rows: 1
+
+   * - Module and aliases
+     - Effect
+   * - ``;``, ``IncColor``
+     - Increase the palette index, or select the supplied index.
+   * - ``,``, ``DecColor``
+     - Decrease the palette index, or select the supplied index.
+   * - ``SetColor``
+     - Set the material using a palette index, RGB or RGBA channels, or a PlantGL material.
+   * - ``InterpolateColors``
+     - Interpolate between two palette entries with an optional weight.
 
 Tropism
 -------
 
-+----+------------+------------------------------------------------------------------------------------------------+
-|@Ts | Elasticity | Set Branch Elasticity. Params : 'elasticity' (optional, default= 0.0, should be between [0,1]).|
-+----+------------+------------------------------------------------------------------------------------------------+
-|@Tp | Tropism    | Set Tropism. Params : 'tropism' (optional, Vector3, default= (1,0,0)).                         |
-+----+------------+------------------------------------------------------------------------------------------------+
+.. list-table::
+   :header-rows: 1
+
+   * - Module and aliases
+     - Effect
+   * - ``@Ts``, ``Elasticity``
+     - Set elasticity per drawing step. Accepts a coefficient from 0 to 1.
+   * - ``@Te``, ``ElasticityPerLengthUnit``
+     - Set elasticity per unit distance. Accepts a coefficient from 0 to 1.
+   * - ``@Tp``, ``Tropism``
+     - Set the tropism direction from a vector or coordinates.
 
 Request
 -------
 
-+---+----------+------------------------------------------------------------------------------------------------------------+
-|?P | GetPos   | Request position vector information. Params : 'x,y,z' or 'v' (optional, default=Vector3, filled by Turtle).|
-+---+----------+------------------------------------------------------------------------------------------------------------+
-|?H | GetHead  | Request heading vector information. Params : 'x,y,z' or 'v' (optional, default=Vector3, filled by Turtle). |
-+---+----------+------------------------------------------------------------------------------------------------------------+
-|?U | GetUp    | Request up vector information. Params : 'x,y,z' or 'v' (optional, default=Vector3, filled by Turtle).      |
-+---+----------+------------------------------------------------------------------------------------------------------------+
-|?L | GetLeft  | Request left vector information. Params : 'x,y,z' or 'v' (optional, default=Vector3, filled by Turtle).    |
-+---+----------+------------------------------------------------------------------------------------------------------------+
-|?R | GetRight | Request right vector information. Params : 'x,y,z' or 'v' (optional, default=Vector3, filled by Turtle).   |
-+---+----------+------------------------------------------------------------------------------------------------------------+
-|?F | GetFrame | Request turtle frame information. Params : 'p,h,u,l' (optional, filled by Turtle).                         |
-+---+----------+------------------------------------------------------------------------------------------------------------+
+.. list-table::
+   :header-rows: 1
+
+   * - Module and aliases
+     - Effect
+   * - ``?P``, ``GetPos``
+     - Fill a vector or coordinate fields with the position.
+   * - ``?H``, ``GetHead``
+     - Fill a vector or coordinate fields with the heading.
+   * - ``?U``, ``GetUp``
+     - Fill a vector or coordinate fields with the up direction.
+   * - ``?L``, ``GetLeft``
+     - Fill a vector or coordinate fields with the left direction.
+   * - ``?R``, ``GetRight``
+     - Fill a vector or coordinate fields with the right direction.
+   * - ``?F``, ``GetFrame``
+     - Fill vector fields with the position, heading, up and left directions in that order.
 
 Texture
 -------
 
-+-----------------------------+---------------+--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------+
-|TextureBaseColor             |               | Set the base color of the texture. Params : 'index' (positive int) or 'r,g,b[,a]' or 'material'.                                                                                                             |
-+-----------------------------+---------------+--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------+
-|InterpolateTextureBaseColors |               | Set the base color of the texture from interpolation of 2 predefined material. Params : 'index1', 'index2', 'alpha' .                                                                                        |
-+-----------------------------+---------------+--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------+
-|TextureScale                 |               | Set the scale coefficient for texture application. Params : 'uscale, vscale' (default = 1,1) or 'scale'.                                                                                                     |
-+-----------------------------+---------------+--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------+
-|TextureUScale                |               | Set the u-scale coefficient for texture application. Params : 'uscale' (default = 1).                                                                                                                        |
-+-----------------------------+---------------+--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------+
-|TextureVScale                | TextureVCoeff | Set the v-scale coefficient for texture application. Params : 'vscale' (default = 1).                                                                                                                        |
-+-----------------------------+---------------+--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------+
-|TextureTranslation           |               | Set the translation for texture application. Params : 'utranslation, vtranslation' (default = 0,0) or 'translation'.                                                                                         |
-+-----------------------------+---------------+--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------+
-|TextureRotation              |               | Set the rotation for texture application. Params : 'angle, urotcenter, vrotcenter' (default = 0,0.5,0.5) or 'angle, rotcenter'.                                                                              |
-+-----------------------------+---------------+--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------+
-|TextureTransformation        |               | Set the transformation for texture application. Params : 'uscale, vscale, utranslation, vtranslation, angle, urotcenter, vrotcenter' (default = 1,1,0,0,0,0.5,0.5) or 'scale, translation, angle, rotcenter'.|
-+-----------------------------+---------------+--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------+
+.. list-table::
+   :header-rows: 1
+
+   * - Module and aliases
+     - Effect
+   * - ``TextureBaseColor``
+     - Set the base color used for the texture from a palette entry, color channels or a material.
+   * - ``InterpolateTextureBaseColors``
+     - Interpolate the base color between two palette entries.
+   * - ``TextureScale``
+     - Scale texture coordinates along both axes. Accepts one scale or two coordinates.
+   * - ``TextureUScale``
+     - Scale the texture u coordinate.
+   * - ``TextureVScale``, ``TextureVCoeff``
+     - Scale the texture v coordinate.
+   * - ``TextureTranslation``
+     - Translate texture coordinates by a vector or two coordinates.
+   * - ``TextureRotation``
+     - Rotate texture coordinates about an optional center.
+   * - ``TextureTransformation``
+     - Set texture scale, translation, rotation angle and rotation center.
 
 String Manipulation
 -------------------
 
-+----+-----------+----------------------------------------------------------------------+
-|X   | MouseIns  | Module inserted just before module selected by user in visualisation.|
-+----+-----------+----------------------------------------------------------------------+
-|%   | Cut       | Cut the remainder of the current branch in the string.               |
-+----+-----------+----------------------------------------------------------------------+
-|new | newmodule | Create a new module whose name is given by first argument.           |
-+----+-----------+----------------------------------------------------------------------+
+.. list-table::
+   :header-rows: 1
+
+   * - Module and aliases
+     - Effect
+   * - ``X``, ``MouseIns``
+     - Marks the module selected in the viewer. L-Py inserts the marker before the selected module.
+   * - ``%``, ``Cut``
+     - Cut the remainder of the current branch.
+   * - ``new``, ``newmodule``
+     - Create a module with the given name.
 
 Pattern Matching
 ----------------
 
+.. list-table::
+   :header-rows: 1
 
-+---+-------------+----------------------------------------------------------------------------------------------+
-|=] |             | Match exactly a closing bracket                                                              |
-+---+-------------+----------------------------------------------------------------------------------------------+
-|*  | any         | Used to match any module in rules predecessor. First argument will become name of the module.|
-+---+-------------+----------------------------------------------------------------------------------------------+
-|x  | repexp, all | Used to specify matching of a repetition of modules.                                         |
-+---+-------------+----------------------------------------------------------------------------------------------+
-|or | ||          | Used to specify an alternative matching of modules.                                          |
-+---+-------------+----------------------------------------------------------------------------------------------+
-|?I | GetIterator | Request an iterator over the current Lstring.                                                |
-+---+-------------+----------------------------------------------------------------------------------------------+
-|$  | GetModule   | Request a module of the current Lstring.                                                     |
-+---+-------------+----------------------------------------------------------------------------------------------+
+   * - Module and aliases
+     - Effect
+   * - ``=]``
+     - Match a closing branch bracket exactly.
+   * - ``*``, ``any``
+     - Match any module. The first capture can receive the matched module.
+   * - ``x``, ``repexp``, ``all``
+     - Repeat a subpattern.
+   * - ``or``, ``||``
+     - Match an alternative subpattern.
+   * - ``?I``, ``GetIterator``
+     - Capture an iterator at the current position in the tree.
+   * - ``$``, ``GetModule``
+     - Capture the current module.
 
+Model controls
+==============
 
+:doc:`execution` describes the model hooks ``Start``, ``StartEach``,
+``EndEach``, ``End``, ``StartInterpretation``,
+``EndInterpretation`` and ``PostDraw``, including accepted arguments and
+return values. In Python model code, the following helpers act on the
+current simulation.
 
+.. list-table::
+   :header-rows: 1
 
-Predefined commands
-===================
-Here comes the python commands that control the simulation.
+   * - Function
+     - Effect
+   * - ``Stop()``
+     - Request an early stop.
+   * - ``forward()``, ``backward()``
+     - Set the direction of production.
+   * - ``isForward()``
+     - Check whether production is forward.
+   * - ``getIterationNb()``
+     - Read the current iteration number.
+   * - ``useGroup(group)``, ``getGroup()``
+     - Select or read the active rule group.
+   * - ``frameDisplay(enabled)``, ``isFrameDisplayed()``
+     - Set or read whether the current frame will be displayed.
+   * - ``isAnimationEnabled()``
+     - Check whether the simulation is animating.
+   * - ``requestSelection(caption)``
+     - Request a selection from the viewer before the next derivation step.
+   * - ``execContext()``
+     - Access the current execution context.
 
-The following commands can be redefined to initialize simulation state:
------------------------------------------------------------------------
-
-+---------------------------------+---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------+
-|def Start([lstring])             |is called at the beginning of the simulation. One argument can be optionally defined to receive the input lstring. A modified lstring can be returned by the function to modify the axiom of the simulation.                                                                                       |
-+---------------------------------+---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------+
-|def End([lstring,geometries])    |is called at the end of the simulation. One or two arguments can be optionally defined to receive the final lstring and its geometric interpretation. A modified lstring or scene can be returned by the function to change output of the simulation.                                              |
-+---------------------------------+---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------+
-|def StartEach([lstring])         |is called before each derivation step. One argument can be optionally defined to receive the input lstring. A modified lstring can be returned by the function to modify input lstring of the current iteration.                                                                                   |
-+---------------------------------+---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------+
-|def EndEach([lstring,geometries])|is called after each derivation step. One or two arguments can be optionally defined to receive the current lstring and its geometric interpretation. Returning an lstring or (lstring, geometries) will be used for next iterations and display. If frameDisplayed() is False, geometries is None.|
-+---------------------------------+---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------+
-|def StartInterpretation()        |is called at the beginning of the interpretation. Interpretable modules can be produced to generate extra graphical elements.                                                                                                                                                                      |
-+---------------------------------+---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------+
-|def EndInterpretation()          |is called at the end of the interpretation. Interpretable modules can be produced to generate extra graphical elements.                                                                                                                                                                            |
-+---------------------------------+---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------+
-|def PostDraw()                   |is called after drawing the representation of a new lstring.                                                                                                                                                                                                                                       |
-+---------------------------------+---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------+
-
-Python commands that control the rule application:
---------------------------------------------------
-
-+-------------------------+------------------------------------------------------------------------------------------------------------------------------------------------+
-|Stop()                   |Stop simlation at the end of this iteration.                                                                                                    |
-+-------------------------+------------------------------------------------------------------------------------------------------------------------------------------------+
-|forward()                |Next iteration will be done in forward direction.                                                                                               |
-+-------------------------+------------------------------------------------------------------------------------------------------------------------------------------------+
-|backward()               |Next iteration will be done in backward direction.                                                                                              |
-+-------------------------+------------------------------------------------------------------------------------------------------------------------------------------------+
-|isForward()              |Test whether direction is forward.                                                                                                              |
-+-------------------------+------------------------------------------------------------------------------------------------------------------------------------------------+
-|getIterationNb()         |Return the id of the current iteration.                                                                                                         |
-+-------------------------+------------------------------------------------------------------------------------------------------------------------------------------------+
-|useGroup(int)            |Next iteration will use rules of given group and default group 0.                                                                               |
-+-------------------------+------------------------------------------------------------------------------------------------------------------------------------------------+
-|getGroup()               |Gives which group will be used.                                                                                                                 |
-+-------------------------+------------------------------------------------------------------------------------------------------------------------------------------------+
-|frameDisplay(bool)       |Set whether a frame will be displayed at the end of the iteration. default is True in animation and False except for last iteration in run mode.|
-+-------------------------+------------------------------------------------------------------------------------------------------------------------------------------------+
-|isFrameDisplayed()       |Tell whether a frame will be displayed at the end of the iteration.                                                                             |
-+-------------------------+------------------------------------------------------------------------------------------------------------------------------------------------+
-|isAnimationEnabled()     |Return the current simulation is in an animation.                                                                                               |
-+-------------------------+------------------------------------------------------------------------------------------------------------------------------------------------+
-|requestSelection(caption)|Wait selection in the viewer before next iteration. Set frameDisplay to True.                                                                   |
-+-------------------------+------------------------------------------------------------------------------------------------------------------------------------------------+
-
-Lpy specific declaration:
--------------------------
-
-+--------------------------------+-----------------------------------------------------------------------------+
-|module *name*                   |Declaration of module name.                                                  |
-+--------------------------------+-----------------------------------------------------------------------------+
-|consider: *name*                |Symbol to consider.                                                          |
-+--------------------------------+-----------------------------------------------------------------------------+
-|ignore: *name*                  |Symbol to ignore.                                                            |
-+--------------------------------+-----------------------------------------------------------------------------+
-|group *id*:                     |Following rules will be associated to group *id*.                            |
-+--------------------------------+-----------------------------------------------------------------------------+
-|Axiom: *Lstring*                |Declaration of the axiom of the Lsystem.                                     |
-+--------------------------------+-----------------------------------------------------------------------------+
-|produce *Lstring*               |Produce an *Lstring* and return.                                             |
-+--------------------------------+-----------------------------------------------------------------------------+
-|nproduce *Lstring*              |Produce an *Lstring* whithout returning.                                     |
-+--------------------------------+-----------------------------------------------------------------------------+
-|nsproduce(*LstringStruct*)      |Produce a given *Lstring* data structure whithout returning.                 |
-+--------------------------------+-----------------------------------------------------------------------------+
-|makestring(*Lstring*)           |Create an *LstringStruct* from *Lstring*.                                    |
-+--------------------------------+-----------------------------------------------------------------------------+
-|InLeftContext(pattern, argdict) |Test a left context. argdict contains value of all parameter of the pattern. |
-+--------------------------------+-----------------------------------------------------------------------------+
-|InRightContext(pattern, argdict)|Test a right context. argdict contains value of all parameter of the pattern.|
-+--------------------------------+-----------------------------------------------------------------------------+
-|derivation length: *value*      |Number of derivation to do (default=1).                                      |
-+--------------------------------+-----------------------------------------------------------------------------+
-|initial_view=*value*            |Number of derivation for bounding box evaluation (default=derivation length).|
-+--------------------------------+-----------------------------------------------------------------------------+
-|production:                     |Start of the production rules declaration.                                   |
-+--------------------------------+-----------------------------------------------------------------------------+
-|homomorphism:                   |Start of the interpretation rules declaration.                               |
-+--------------------------------+-----------------------------------------------------------------------------+
-|interpretation:                 |Start of the interpretation rules declaration.                               |
-+--------------------------------+-----------------------------------------------------------------------------+
-|decomposition:                  |Start of the decomposition rules declaration.                                |
-+--------------------------------+-----------------------------------------------------------------------------+
-|maximum depth:                  |Number of decomposition or interpretation recursive call to do (default=1).  |
-+--------------------------------+-----------------------------------------------------------------------------+
-|endgroup                        |Reactivate default group 0.                                                  |
-+--------------------------------+-----------------------------------------------------------------------------+
-|endlsystem                      |End of lsystem rules declaration.                                            |
-+--------------------------------+-----------------------------------------------------------------------------+
-
-These commands have been added to the original cpfg-lpfg specification:
------------------------------------------------------------------------
-
-+---------+-----------------------------------------------------------+
-|context()|Get context of execution of the L-system. To use with care.|
-+---------+-----------------------------------------------------------+
-
-The following objects and commands are also accessible from within the lpy shell:
----------------------------------------------------------------------------------
-
-+-------+-----------------------------------------------------------------------------+
-|lstring|Contains the last computed lsystem string of the current simulation.         |
-+-------+-----------------------------------------------------------------------------+
-|lsystem|Reference to the internal lsystem object representing the current simulation.|
-+-------+-----------------------------------------------------------------------------+
-|window |Reference to lpy widget object.                                              |
-+-------+-----------------------------------------------------------------------------+
-|clear()|To clear the shell.                                                          |
-+-------+-----------------------------------------------------------------------------+
-All these functions are imported from openalea.lpy module. Other data structures and functionnalities are available in the module. You can check them with **help(openalea.lpy)**
+See :doc:`filesyntax` for directives and production, :doc:`rules-and-matching`
+for rule patterns, and :ref:`Editor_Python_Shell` for Studio shell objects.
 
 References
 ==========
-For More details, see:
 
-- F. Boudon, T. Cokelaer, C. Pradal and C. Godin, L-Py, an open L-systems framework in Python, FSPM 2010.
-- P. Prusinkiewicz et al., 89, The algorithmic Beauty of Plants, Springer-Verlag.
-- P. Prusinkiewicz. Graphical applications of L-systems. Proceedings of Graphics Interface '86, pp. 247-253.
-- P. Prusinkiewicz, R. Karwowski, and B. Lane. The L+C plant modelling language. In Functional-Structural Plant Modelling in Crop Production, J. Vos et al. (eds.), Springer, 2007.
+- F. Boudon, T. Cokelaer, C. Pradal and C. Godin, *L-Py, an open L-systems framework in Python*, FSPM 2010.
+- P. Prusinkiewicz and A. Lindenmayer, *The Algorithmic Beauty of Plants*, Springer-Verlag, 1990.
+- P. Prusinkiewicz, *Graphical applications of L-systems*, Proceedings of Graphics Interface '86.
+- P. Prusinkiewicz, R. Karwowski, and B. Lane, *The L+C plant modelling language*, in *Functional-Structural Plant Modelling in Crop Production*, Springer, 2007.

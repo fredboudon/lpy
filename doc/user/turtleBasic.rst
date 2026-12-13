@@ -1,13 +1,22 @@
-L-Py Turtle basic primitives
-############################
+Turtle drawing commands
+#######################
 
-The L-string can be parsed and its modules can be interpreted as commands for a 3D turtle.
-A number of basic primitives that are understood by the turtle are explained in this page :
+The turtle reads drawing commands in order. It starts with a position,
+an orientation, a width and a material. ``F(length)`` moves along the
+heading and draws, ``f(length)`` moves without drawing, and ``+`` and
+``-`` turn around the up vector. Square brackets save and restore the
+turtle's state so each branch can start from the same point.
 
-.. csv-table:: Table of primitives
+A model can put turtle commands directly in its axiom or emit them from
+interpretation rules. See :doc:`execution` for obtaining a command tree
+or building a scene. Numeric drawing commands are shared by the Python
+and C++ backends. Examples that construct PlantGL objects in model code
+use the Python backend.
+
+.. csv-table:: Common turtle commands
 
     F_, width_ (!), rotation_ (/), MoveTo_, nF_
-    f_, color_ (;), rotation_ (\\), MoveRel_, LineTo_
+    f_, color_ (,), rotation_ (\\), MoveRel_, LineTo_
     @\ O_, color_ (;), rotation_ (^), Pinpoint_, LineRel_
     @\ o_, setColor_, rotation_ (&), PinpointRel_, OLineTo_
     @\ B_, branching_ ([]), rotation_ (\+), setHead_ (@R), OLineRel_
@@ -20,9 +29,10 @@ Constructing basic shapes with the Turtle
 Simple Turtle instructions
 ==========================
 
-The Turtle is a geometric tool defined by a reference frame that can be moved and oriented in space using a number of instructions. As an illustration the following examples shows how the ``F`` primitive can be used to draw cylinders and ``+`` to rotate counterclockwise.
+Try each axiom as a separate model. The drawings below show how the
+lengths and rotations combine.
 
-.. code-block:: python
+.. code-block:: text
 
 	#Turtle initial position (Fig. A)
 	Axiom: F 		#(Fig. B)
@@ -37,7 +47,7 @@ The Turtle is a geometric tool defined by a reference frame that can be moved an
 |    :scale: 40%                     |    :scale: 40%                    |
 +------------------------------------+-----------------------------------+
 
-.. code-block:: python
+.. code-block:: text
 
     Axiom: F+F-F 			#(Fig. A)
     Axiom: FF-(90)FF-(90)FF-(90)FF 	#(Fig. B)
@@ -57,7 +67,7 @@ The **F** primitive moves the Turtle and draws a cylinder of one unit.
 To move the Turtle without drawing something, **f** should be used.
 
 
-.. code-block:: python
+.. code-block:: text
 
 	Axiom: F[+fF]F[-fF]FF 					#(Fig. A)
 
@@ -71,19 +81,19 @@ To move the Turtle without drawing something, **f** should be used.
 
 **F** can take arguments (of type float). The first argument defines the length of the cylinder (default value = 1). By default, the radius of the cylinder is by set to 0.1.
 
-.. code-block:: python
+.. code-block:: text
 
     Axiom: F(3)			#(Fig. A)
 
 Second argument defines the radius at the top of the cylinder (the bottom radius being defined by the current width value of the Turtle state)
 
-.. code-block:: python
+.. code-block:: text
 
     Axiom: F(3, 2.5) 		#(Fig. B)
 
 To change the value of the Turtle's width before applying the F command,  the **_** primitive can be used:
 
-.. code-block:: python
+.. code-block:: text
 
     Axiom: _(2.5)F(3, 2.5) 	#(Fig. C)
 
@@ -94,13 +104,13 @@ To change the value of the Turtle's width before applying the F command,  the **
 
 Similarly, the **+** symbol specifies a rotation whose angle is given by its first parameter.
 
-Other basic geometric primitives make it possible to draw other predifined shapes :
+Other basic geometric primitives make it possible to draw other predefined shapes :
 
 .. _O:
 
 .. _B:
 
-.. code-block:: python
+.. code-block:: text
 
     Axiom: @O(1)    # Draws a sphere at the Turtle's position.
     # It can take one argument which is the radius of the sphere.
@@ -122,22 +132,23 @@ Other basic geometric primitives make it possible to draw other predifined shape
 
 Text can be displayed using the **@L** primitive.
 
-.. code-block:: python
+.. code-block:: text
 
 	Axiom: @L("Some text", 18)	# Draws a text Label at the Turtle's position.
 	# It can take two arguments which are the text to display and it's size.
 
-Controling width and color of primitives
-===================================================
+Controlling width and color
+===========================
 
 *Changing the width*
 --------------------
 
 .. _width:
 
-The width of the shapes can be increased (resp. decreased) using **_** (resp. **!**). These primitives increment or decrement width by 1. The default width is 0.1.
+Use ``_`` to increase the current width and ``!`` to decrease it.
+The initial width is 0.1.
 
-.. code-block:: python
+.. code-block:: text
 
 	Axiom: F_ _ _F!F!F 	# At the beginning, the cylinder has a width of 0.1 (default) then 3.1, then 2.1 and finally 1.1 (Fig. A)
 
@@ -146,13 +157,14 @@ The width of the shapes can be increased (resp. decreased) using **_** (resp. **
 |    :scale: 60%                  |    :scale: 60%                   |
 +---------------------------------+----------------------------------+
 
-Alternatively, the width can be set using **setWidth** or by giving argument to **_** or **!**
+Set an explicit width with ``SetWidth(value)``, ``_(value)`` or
+``!(value)``.
 
-.. code-block:: python
+.. code-block:: text
 
 	Axiom: F_(2)F!(3)F!(1)F 	# (Fig. B)
 
-Download the example : :download:`width.lpy <../_downloads/width.lpy>`
+Download :download:`width.lpy <../_downloads/width.lpy>`
 
 
 *Color System*
@@ -160,12 +172,13 @@ Download the example : :download:`width.lpy <../_downloads/width.lpy>`
 
 .. _color:
 
-To use color system, it is necessary to set materials with the **Color Map** window (:ref:`Editor_Color_Map`).
+The turtle starts with a material palette. Use Studio’s
+:ref:`Editor_Color_Map` to customise it.
 
 The semicolon (';') is used to increase the current material index (Fig. A) and the comma (',') to decrease it (Fig. B).
 A argument can be set to specify the index of the material to use.
 
-.. code-block:: python
+.. code-block:: text
 
 		Axiom: F(2) ; @O(0.2)  # (Fig. A)
 		# Or equivalently:
@@ -184,7 +197,7 @@ A argument can be set to specify the index of the material to use.
 
 The **SetColor** primitive allow you to specify the appearance of the next primitive drawn by the turtle using either an index in the **Color Map** or directly using **red, green, blue** (or rgba) values as arguments (Fig. B). It is also possible to pass directly a plantgl **Material** object to specify a more complex appearance.
 
-.. code-block:: python
+.. code-block:: text
 
 		Axiom: F(2) SetColor(5) @O(0.2)             # (Fig. A)
 
@@ -198,16 +211,16 @@ The **SetColor** primitive allow you to specify the appearance of the next primi
 Drawing more complex shapes
 =================================
 
-Specific shapes can be drawn using **~**. A predefined leaf shape is availabled using **~l**.
+Specific shapes can be drawn using **~**. A predefined leaf shape is available using **~l**.
 
 
-.. code-block:: python
+.. code-block:: text
 
 	Axiom: F[;+~l]F[;-~l]F[;+~l]F[;-~l]F[;+~l]F[;-~l]F	#(Fig. A)
 
 	Axiom: ;@B(5),@O(0.5)_(0.5)F(3,0.5)_(0.2)@O(0.5) 	#(Fig. B)
 
-Download the example : :download:`combined.lpy <../_downloads/combined.lpy>`
+Download :download:`combined.lpy <../_downloads/combined.lpy>`
 
 +------------------------------------+-------------------------------------+
 | .. image:: ../_images/combined.png | .. image:: ../_images/combined2.png |
@@ -222,7 +235,7 @@ Definition of the Turtle’s reference frame (HLU)
 
 .. _Frame:
 
-In L-Py, screen coordinates are defined in a global reference frame F0 = (X,Y,Z) of L-Py (Fig. A).
+By default, the turtle draws in the world frame (X, Y, Z in Fig. A).
 
 The Turtle is defined by a reference frame (H,L,U) with respect to F0 (Fig. B) and can be displayed using the primitive **Frame**
 
@@ -230,7 +243,7 @@ The Turtle is defined by a reference frame (H,L,U) with respect to F0 (Fig. B) a
 - L (Left) pointing in the direction of the Turtle's "left arm".
 - U (Up)   pointing in the direction of for the Turtle's back ("up").
 
-.. code-block:: python
+.. code-block:: text
 
     Axiom: Frame
 
@@ -247,21 +260,21 @@ Rotating with HLU (Main primitives)
 Primitives can be used to rotate the Turtle in its current reference frame (H = Head, L = Left, U = Up, angles are expressed by default in degrees).
 These primitives are paired (one and it's opposite) : **/** and **\\**, **^** and **&** and finally **+** and **-**.
 
-.. code-block:: python
+.. code-block:: text
 
-    Axiom: Frame(2) /(60) Frame(2)   # Roll left arround the H axis. (Fig. A)
+    Axiom: Frame(2) /(60) Frame(2)   # Roll left around the H axis. (Fig. A)
 
-    Axiom: Frame(2) \(60) Frame(2)   # Roll right arround the H axis. (Fig. B)
+    Axiom: Frame(2) \(60) Frame(2)   # Roll right around the H axis. (Fig. B)
 
-    Axiom: Frame(2) ^(60) Frame(2)   # Pitch up arround the L axis. (note that the rotation is indirect) (Fig. C)
+    Axiom: Frame(2) ^(60) Frame(2)   # Pitch up around the L axis. (note that the rotation is indirect) (Fig. C)
 
-    Axiom: Frame(2) &(60) Frame(2)   # Pitch down arround the L axis. (note that the rotation is indirect) (Fig. D)
+    Axiom: Frame(2) &(60) Frame(2)   # Pitch down around the L axis. (note that the rotation is indirect) (Fig. D)
 
-    Axiom: Frame(2) +(60) Frame(2)   # Turn left arround the U axis. (Fig. E)
+    Axiom: Frame(2) +(60) Frame(2)   # Turn left around the U axis. (Fig. E)
 
-    Axiom: Frame(2) -(60) Frame(2)   # Turn right arround the U axis. (Fig. F)
+    Axiom: Frame(2) -(60) Frame(2)   # Turn right around the U axis. (Fig. F)
 
-Download the example : :download:`rotation.lpy <../_downloads/rotation.lpy>`
+Download :download:`rotation.lpy <../_downloads/rotation.lpy>`
 
 +-------------------------------------+-------------------------------------+-------------------------------------+
 | .. image:: ../_images/rotation1.png | .. image:: ../_images/rotation3.png | .. image:: ../_images/rotation5.png |
@@ -281,13 +294,13 @@ Three primitives can be used to rescale the Turtle : **SetScale**, **DivScale** 
 **SetScale** sets the scale to the value in argument. **DivScale** (resp. **MultScale**) divides (resp. multiplies) the current scale by the value given in argument.
 The first image is the initial shape (Fig. A) and the second one is the same shape where the branches are rescaled (Fig. B).
 
-.. code-block:: python
+.. code-block:: text
 
     Axiom: FF[-F[-F]F]FF	      		   #(Fig. A)
 
     Axiom: @D(2)FF[@Dd(1.5)-F[@Di(0.5)-F]F]FF		#(Fig. B)
 
-Download the example : :download:`scale.lpy <../_downloads/scale.lpy>`
+Download :download:`scale.lpy <../_downloads/scale.lpy>`
 
 +----------------------------------------+-------------------------------------+
 | .. image:: ../_images/initialScale.png | .. image:: ../_images/rescaling.png |
@@ -299,20 +312,20 @@ How to draw polygonal shapes ?
 *Basic method*
 --------------
 
-Turn and move forward : Here, at each **+**, the Turtle does a rotation of the number of degrees indicated in arguments arround the U axis
+Turn and move forward : Here, at each **+**, the Turtle does a rotation of the number of degrees indicated in arguments around the U axis
 
-.. code-block:: python
+.. code-block:: text
 
     Axiom: Frame(2)+(30)F(5)+(120)F(5)+(120)F(5)   # (Fig. A)
 
-Download the example : :download:`polygons.lpy <../_downloads/polygons.lpy>`
+Download :download:`polygons.lpy <../_downloads/polygons.lpy>`
 
 *Procedural method*
 -------------------
 
 A loop construct can be used to produce the L-string specifying the polygon
 
-.. code-block:: python
+.. code-block:: text
 
     Axiom: Frame(2)+F(5)+F(5)+F(5)+F(5)+F(5)+F(5)  # (Fig. B)
     # Or equivalently:
@@ -335,29 +348,29 @@ Polygon can be drawn by using {} and positioning a series of dots ('.') in space
 
 Here, the instruction starts by positioning the first vertex of the polygon at the origin of the reference frame
 
-.. code-block:: python
+.. code-block:: text
 
     Axiom: Frame _(0.05),(2){.f(3).-(90)f(3).-(90)f(3).-(90)f(3)}
 
 The contour of the polygon can be drawn by using **F** instead of **f**. In this case, dots (.) are no longer required after each **F** (Fig. B)
 
-.. code-block:: python
+.. code-block:: text
 
     Axiom: Frame _(0.05),(2){.F(3)-(90)F(3)-(90)F(3)-(90)F(3)}
 
 The number of edges drawn can be different from the number of vertices (Fig. C)
 
-.. code-block:: python
+.. code-block:: text
 
     Axiom: Frame _(0.05),(2){.F(3)-(90)F(3)-(90)F(3)}
 
 Note that if the first dot/point is omitted, the polygon is not closed (Fig. D)
 
-.. code-block:: python
+.. code-block:: text
 
     Axiom: Frame _(0.05),(2){F(3)-(90)F(3)-(90)F(3)}
 
-Download the example : :download:`filledPolygons.lpy <../_downloads/filledPolygons.lpy>`
+Download :download:`filledPolygons.lpy <../_downloads/filledPolygons.lpy>`
 
 +------------------------------------------+------------------------------------------+
 | .. image:: ../_images/filledPolygon1.png | .. image:: ../_images/filledPolygon2.png |
@@ -365,20 +378,17 @@ Download the example : :download:`filledPolygons.lpy <../_downloads/filledPolygo
 | .. image:: ../_images/filledPolygon3.png | .. image:: ../_images/filledPolygon4.png |
 +------------------------------------------+------------------------------------------+
 
-Filling concave objects requires to use a smarter filling procedure. This can be acheived by using a **True** argument to the polygon drawing (by default the argument is **False**)
+Pass ``True`` to the closing polygon command ``}`` to enable concave
+polygon filling. Try these axioms separately to compare the default
+fill (Fig. A) with concave filling (Fig. B).
 
-.. code-block:: python
+.. code-block:: text
 
-    # Naive procedure to fill the concave form: (Fig. A)
-    Axiom: _(0.01),(2) {.F+(95)F(0.7)-(120)F(0.2)+(80)F-(120)F(0.2)+(80)F(0.5)
-    -(120)F(0.5)+(80)F(0.2)-(120)F(0.5)+(150)F-(120)F(0.3)+(80)F -(120)F+(80)F(0.3)
-    -(120)F +(150)F(0.5)-(120)F(0.2)+(80)F(0.5)-(120)F(0.5)+(80)F(0.2)-(120)F+(120)F(0.2)
-    -(150)F(0.7)+(95)F}(False)
-    # while with a smarter procedure: (Fig. B)
-    Axiom: _(0.01),(2) {.F+(95)F(0.7)-(120)F(0.2)+(80)F-(120)F(0.2)+(80)F(0.5)
-    -(120)F(0.5)+(80)F(0.2)-(120)F(0.5)+(150)F-(120)F(0.3)+(80)F -(120)F+(80)F(0.3)
-    -(120)F +(150)F(0.5)-(120)F(0.2)+(80)F(0.5)-(120)F(0.5)+(80)F(0.2)-(120)F+(120)F(0.2)
-    -(150)F(0.7)+(95)F}(True)
+    Axiom: _(0.01),(2) {.F+(95)F(0.7)-(120)F(0.2)+(80)F-(120)F(0.2)+(80)F(0.5)-(120)F(0.5)+(80)F(0.2)-(120)F(0.5)+(150)F-(120)F(0.3)+(80)F -(120)F+(80)F(0.3)-(120)F +(150)F(0.5)-(120)F(0.2)+(80)F(0.5)-(120)F(0.5)+(80)F(0.2)-(120)F+(120)F(0.2)-(150)F(0.7)+(95)F}(False)
+
+.. code-block:: text
+
+    Axiom: _(0.01),(2) {.F+(95)F(0.7)-(120)F(0.2)+(80)F-(120)F(0.2)+(80)F(0.5)-(120)F(0.5)+(80)F(0.2)-(120)F(0.5)+(150)F-(120)F(0.3)+(80)F -(120)F+(80)F(0.3)-(120)F +(150)F(0.5)-(120)F(0.2)+(80)F(0.5)-(120)F(0.5)+(80)F(0.2)-(120)F+(120)F(0.2)-(150)F(0.7)+(95)F}(True)
 
 +---------------------------------+---------------------------------+
 | .. image:: ../_images/leaf1.png | .. image:: ../_images/leaf2.png |
@@ -392,24 +402,24 @@ Branching system
 
 Brackets makes it possible to specify branches. Before each opening bracket, the Turtle's current arguments (position, orientation...) are stored on the Turtle stack. These arguments are then popped back when a closing bracket is found and the drawing restarts from the popped values.
 
-.. code-block:: python
+.. code-block:: text
 
 	Axiom: F(4)[+F(3)]F(4)  			    #(Fig. A)
 
 Then it's possible to nest branches inside each others :
 
-.. code-block:: python
+.. code-block:: text
 
     Axiom: F(4)[+F(2)[+F(1)]F(1)]F(3)[-F(1)]F(1)  	#(Fig. B)
 
-Download the example : :download:`branching.lpy <../_downloads/branching.lpy>`
+Download :download:`branching.lpy <../_downloads/branching.lpy>`
 
 +--------------------------------------+--------------------------------------+
 | .. image:: ../_images/branching1.png | .. image:: ../_images/branching2.png |
 |    :scale: 40%                       |    :scale: 40%                       |
 +--------------------------------------+--------------------------------------+
 
-.. code-block:: python
+.. code-block:: text
 
     Axiom: Frame F(4)[+F(2)[+F(1)Frame]F(1)]FrameF(3)[-F(1)]F(1)    # New code with Frames (Fig. C)
 
@@ -420,21 +430,21 @@ Download the example : :download:`branching.lpy <../_downloads/branching.lpy>`
 
 The same branching system can be augmented with other modules (**Frame**, **@O**, **@B**,...) (Fig. D)
 
-.. code-block:: python
+.. code-block:: text
 
     Axiom: F(4)[+F(2)[+F(1);(3)@O(0.2)]F(1);(3)@O(0.2)]F(3)[-F(1);(3)@O(0.2)]F(1);(3)@O(0.2) 	#(Fig. D)
 
 A more complex combined shape
 =============================
 
-There is below a more complex shape using the previous primitives. In this example, **~l** is used. This primitive draws a leaf.
+Combine turtle turns, leaves and spheres as shown in this example.
+The ``~l`` command draws the built-in leaf surface.
 
-.. code-block:: python
+.. literalinclude:: ../_downloads/harderExample.lpy
+   :language: text
+   :lines: 1
 
-	Axiom: F[;-(70)f(0.1)\(80)~l]F[;+(70)f(0.1)/(80)~l][-F[;+(70)f(0.1)~l][F(1.2);@O(0.2)]-F(0.6)[-f(0.4);(3)@O(0.3)]F(0.6);@O(0.2)]
-	F(1.5)[;+(70)f(0.1)/(70)~l]F(0.1)[+F;@O(0.2)]F;@O(0.2)
-
-Download the example : :download:`harderExample.lpy <../_downloads/harderExample.lpy>`
+Download :download:`harderExample.lpy <../_downloads/harderExample.lpy>`
 
 +-----------------------------------------+
 | .. image:: ../_images/harderExample.png |
@@ -455,7 +465,7 @@ There are some primitives which can be used to change the Turtle's position.
 
 **@M** (or **MoveTo**) moves the Turtle to the position given in by its arguments. It can be three floats or a vector.
 
-.. code-block:: python
+.. code-block:: text
 
 	Axiom: @M(0,2,0) Frame 	#(Fig. A)
 
@@ -463,7 +473,7 @@ There are some primitives which can be used to change the Turtle's position.
 	v = np.array([0,1,1])
 	Axiom: MoveTo(v)	#(Fig. B)
 
-Download the example : :download:`movement.lpy <../_downloads/movement.lpy>`
+Download :download:`movement.lpy <../_downloads/movement.lpy>`
 
 +---------------------------------------+---------------------------------------+
 | .. image:: ../_images/moveTo1.png     | .. image:: ../_images/moveTo2.png     |
@@ -474,7 +484,7 @@ Download the example : :download:`movement.lpy <../_downloads/movement.lpy>`
 
 **MoveRel** works almost in the same way but it moves the Turtle relatively to the current position :
 
-.. code-block:: python
+.. code-block:: text
 
 	Axiom: F MoveTo(0,3,0) Frame 	#The Turtle moves to the position (0,3,0) (Fig. A)
 
@@ -497,7 +507,7 @@ The Turtle's orientation can be set using some primitives.
 
 **Pinpoint** orients the Turtle towards x,y and z given in arguments. It means that the H axis (the red arrow) will point to the coordinates given. One can use also a vector.
 
-.. code-block:: python
+.. code-block:: text
 
 	Axiom: Pinpoint(1,0,0) Frame	# The H axis point to (1,0,0) (Fig. A)
 
@@ -507,7 +517,7 @@ The Turtle's orientation can be set using some primitives.
 
 	Axiom: Pinpoint(1,1,0) Frame 	# The H axis point to (1,1,0) (Fig. C)
 
-Download the example : :download:`orientation.lpy <../_downloads/orientation.lpy>`
+Download :download:`orientation.lpy <../_downloads/orientation.lpy>`
 
 +-------------------------------------+-------------------------------------+-------------------------------------+
 | .. image:: ../_images/pinpoint1.png | .. image:: ../_images/pinpoint2.png | .. image:: ../_images/pinpoint3.png |
@@ -518,7 +528,7 @@ Download the example : :download:`orientation.lpy <../_downloads/orientation.lpy
 
 Such as **MoveRel** for position, **PinpointRel** orients the Turtle relatively to the current position.
 
-.. code-block:: python
+.. code-block:: text
 
 	Axiom: Frame MoveTo(0,2,0) Pinpoint(1,0,1) Frame 	#(Fig. A)
 
@@ -534,9 +544,9 @@ Such as **MoveRel** for position, **PinpointRel** orients the Turtle relatively 
 
 .. _setHead:
 
-The H and U axis can be set directly using **@R** (or **setHead**). The arguments needed are 6 floats (which represent the coordinates of the two axes) or two vectors.
+The H and U axis can be set directly using **@R** (or **SetHead**). The arguments needed are 6 floats (which represent the coordinates of the two axes) or two vectors.
 
-.. code-block:: python
+.. code-block:: text
 
 	Axiom: Frame(2) @R(0,0,1,0,1,0) Frame(2) 	#(Fig. A)
 
@@ -545,7 +555,7 @@ The H and U axis can be set directly using **@R** (or **setHead**). The argument
 	u = np.array([1,0,1])
 	Axiom: Frame(2) @R(h,u) Frame(2)		#(Fig. B)
 
-Download the example : :download:`setHLU.lpy <../_downloads/setHLU.lpy>`
+Download :download:`setHLU.lpy <../_downloads/setHLU.lpy>`
 
 In (Fig. A), the H axis point now to (0,0,1) but it was already the case and the U axis point now to (0,1,0).
 In (Fig. B), the H axis point now to (0,1,0) and the U axis point now to (1,0,1).
@@ -559,13 +569,13 @@ In (Fig. B), the H axis point now to (0,1,0) and the U axis point now to (1,0,1)
 
 Finally, the Turtle’s orientation can at any moment be set using Euler angles with the primitive **EulerAngles**. The Euler angles are defined with respect to the other global reference frame (screen coordinates). By default, the initial Turtle’s frame is defined by the Euler angles (180,90,0) with respect to the original frame.
 
-.. code-block:: python
+.. code-block:: text
 
 	Axiom: Frame(2) EulerAngles(0,0,0) Frame(2)  # Turtle’s frame corresponds to the global reference frame. (Fig. A)
 
-	Axiom: Frame(2) EulerAngles(180,0,0) Frame(2)  #180° rotation arround Z axis. (Fig. B)
+	Axiom: Frame(2) EulerAngles(180,0,0) Frame(2)  #180° rotation around Z axis. (Fig. B)
 
-	Axiom: Frame(2) EulerAngles(180,90,0) Frame(2)  #The 90° rotation arround the new Y axis. (Fig. C)
+	Axiom: Frame(2) EulerAngles(180,90,0) Frame(2)  #The 90° rotation around the new Y axis. (Fig. C)
 	#There is the initial Turtle's frame
 
 +----------------------------------+----------------------------------+----------------------------------+
@@ -573,10 +583,10 @@ Finally, the Turtle’s orientation can at any moment be set using Euler angles 
 |   :scale: 40%                    |    :scale: 40%                   |    :scale: 40%                   |
 +----------------------------------+----------------------------------+----------------------------------+
 
-.. code-block:: python
+.. code-block:: text
 
-	#A succession of 3 rotations : First 30° arround Z axis (Fig. D), then 90° arround the new Y axis (Fig. E)
-	#and finally 60° arround the new X axis. (Fig. F)
+	#A succession of 3 rotations : First 30° around Z axis (Fig. D), then 90° around the new Y axis (Fig. E)
+	#and finally 60° around the new X axis. (Fig. F)
 	Axiom: Frame(2) EulerAngles(30,90,60) Frame(2)
 
 +-----------------------------------+----------------------------------+----------------------------------+
@@ -590,9 +600,11 @@ Finally, the Turtle’s orientation can at any moment be set using Euler angles 
 
 .. _nF:
 
-The primitive **nF** draws n steps of cylinders (n is the first argument). The size can be passed as a second argument.
+``nF(length, step_length)`` draws successive cylinder segments along a
+path of the requested length. Supply the segment length as the second
+argument.
 
-.. code-block:: python
+.. code-block:: text
 
 	Axiom: nF(2,1)+(20)nF(2,1)+(20)@D(0.8)nF(3,1) 		 #(Fig. A)
 	#Equivalent to FF+(20)FF+(20)@D(0.8)FFF
@@ -600,7 +612,7 @@ The primitive **nF** draws n steps of cylinders (n is the first argument). The s
 	#It can be used to create branching shapes too.
 	Axiom: nF(2,1)[+(45)nF(2,1)]nF(1,1)[-(45)nF(2,1)]nF(2,1) #(Fig. B)
 
-Download the example : :download:`longPath.lpy <../_downloads/longPath.lpy>`
+Download :download:`longPath.lpy <../_downloads/longPath.lpy>`
 
 +--------------------------------+---------------------------------+
 | .. image:: ../_images/path.png | .. image:: ../_images/path2.png |
@@ -612,16 +624,16 @@ Download the example : :download:`longPath.lpy <../_downloads/longPath.lpy>`
 
 .. _LineTo:
 
-The primitive **LineTo** allows to draw a cylinder from the current position of the Turtle to coordinates given in arguments. The topdiameter can also be given as a fourth argument.
+The primitive **LineTo** allows to draw a cylinder from the current position of the Turtle to coordinates given in arguments. The top radius can also be given as a fourth argument.
 Such as other primitives using coordinates, a vector can be used.
 
-.. code-block:: python
+.. code-block:: text
 
 	Axiom: LineTo(0,0,3)[LineTo(0,1,4)]LineTo(0,0,5) 	   #(Fig. A)
 
 Notice that **+**, **-**, **/** and other rotation primitives don't have any incidence on LineTo.
 
-.. code-block:: python
+.. code-block:: text
 
 	Axiom: LineTo(0,0,3)[+(90)LineTo(0,1,4)]-(30)LineTo(0,0,5) #(Fig. B)
 
@@ -634,13 +646,13 @@ Notice that **+**, **-**, **/** and other rotation primitives don't have any inc
 
 **LineTo** conserve the Turtle's orientation. To change orientation while drawing, **OLineTo** should be used.
 
-.. code-block:: python
+.. code-block:: text
 
 	Axiom: LineTo(0,0,2)[LineTo(0,1,3)Frame]LineTo(0,0,3)[LineTo(0,-1,4)Frame]LineTo(0,0,5) #(Fig. A)
 
 	Axiom: LineTo(0,0,2)[OLineTo(0,1,3)Frame]LineTo(0,0,3)[OLineTo(0,-1,4)Frame]LineTo(0,0,5) #(Fig. B)
 
-Download the example : :download:`LineTo.lpy <../_downloads/LineTo.lpy>`
+Download :download:`LineTo.lpy <../_downloads/LineTo.lpy>`
 
 +-----------------------------------+-----------------------------------+
 | .. image:: ../_images/LineTo2.png | .. image:: ../_images/OLineTo.png |
@@ -653,7 +665,7 @@ Download the example : :download:`LineTo.lpy <../_downloads/LineTo.lpy>`
 
 A relative drawing alternative also exists for **LineTo** and **OLineTo**. These primitives are **LineRel** and **OLineRel**
 
-.. code-block:: python
+.. code-block:: text
 
 	Axiom: LineTo(0,0,2)[LineTo(0,1,2)]LineTo(0,0,4) 	#(Fig. A)
 
@@ -671,7 +683,7 @@ A relative drawing alternative also exists for **LineTo** and **OLineTo**. These
 
 Drawing a straight line made of length **l=10** with segments of size **dl = 1.0** (and thus contains n= 10 segments)
 
-.. code-block:: python
+.. code-block:: text
 
     Axiom: nF(10, 1.)	#(Fig. A)
 
@@ -682,7 +694,7 @@ The **SetGuide** primitive must be given two mandatory arguments: a curve (Polyl
 
 The guiding curve can be defined in different ways. It can be defined for example by a python function (**function f** defined hereafter), e.g. (Fig. B) :
 
-.. code-block:: python
+.. code-block:: text
 
     from openalea.plantgl.all import Polyline2D
     from numpy import arange
@@ -694,13 +706,13 @@ The guiding curve can be defined in different ways. It can be defined for exampl
 
 Then using curve **C0** in the **SetGuide** primitive, one can move the Turtle over a cumulated length **L**, thus using the defined curve **C1** (rescaled from **C0**) as a guide for moving up to a total length **L0**:
 
-.. code-block:: python
+.. code-block:: text
 
     L = 10
     L0 = 10
     Axiom: SetGuide(C0,L0) nF(L, 0.1)
 
-Download the example : :download:`setGuide1.lpy <../_downloads/setGuide1.lpy>` (With a Polyline2D imported from PlantGL)
+Download :download:`setGuide1.lpy <../_downloads/setGuide1.lpy>` (With a Polyline2D imported from PlantGL)
 
 +-------------------------------------+-------------------------------------+
 | .. image:: ../_images/setGuide1.png | .. image:: ../_images/setGuide2.png |
@@ -714,11 +726,11 @@ or like the *(Fig. C)* example, the embedded L-Py graphical interface can be use
 |    :scale: 40%                  |    :scale: 60%                      |
 +---------------------------------+-------------------------------------+
 
-Download the example : :download:`setGuide2.lpy <../_downloads/setGuide2.lpy>` (With a Polyline2D created in the L-Py graphical interface)
+Download :download:`setGuide2.lpy <../_downloads/setGuide2.lpy>` (With a Polyline2D created in the L-Py graphical interface)
 
 Note that the Turtle can move less than the length of the 2D curve. In this case it will proceed forward over the **L** first units at the beginning of curve **C1** (Fig. D). By contrast, if **L** > **L0**, then the Turtle keeps on moving straight after reaching length **L0** (E).
 
-.. code-block:: python
+.. code-block:: text
 
     L = 6
     L0 = 10
@@ -740,16 +752,18 @@ To stop using the 2D curve as a guide, **EndGuide** can be used.
 
 .. _generalisedCylinders:
 
-When several rotations are used while drawing, the rendering at rotation places isn't great. The separation points are really visible. To fix it, **@Gc** (or **StartGC**) can be used.
-Until a **@Ge** (or **"EndGC**") all shapes drawn will be merged so that it becomes only one shape.
+To draw a continuous tube through a series of turns, place ``@Gc``
+(``StartGC``) before the ``F`` commands and ``@Ge`` (``EndGC``) at
+the end. The line segments form one generalized cylinder. Primitives
+such as the sphere in the example still draw separate shapes.
 
-.. code-block:: python
+.. code-block:: text
 
 	Axiom: F(2)+(30)F+(30)F+(30)F+(45)F+(45)F@O #Cylinders not generalized (Fig. A)
 
-	Axiom: @GcF(2)+(30)F+(30)F+(30)F+(45)F+(45)F@O@Gc #Cylinders generalized (Fig. B)
+	Axiom: @GcF(2)+(30)F+(30)F+(30)F+(45)F+(45)F@Ge@O #Cylinders generalized (Fig. B)
 
-Download the example : :download:`generalizedCylinders.lpy <../_downloads/generalizedCylinders.lpy>`
+Download :download:`generalizedCylinders.lpy <../_downloads/generalizedCylinders.lpy>`
 
 +------------------------------------------+---------------------------------------+
 | .. image:: ../_images/notGeneralized.png | .. image:: ../_images/generalized.png |
