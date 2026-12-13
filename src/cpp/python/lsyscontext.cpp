@@ -1,0 +1,936 @@
+/* ---------------------------------------------------------------------------
+ #
+ #       L-Py: L-systems in Python
+ #
+ #       Copyright 2003-2008 UMR Cirad/Inria/Inra Dap - Virtual Plant Team
+ #
+ #       File author(s): F. Boudon (frederic.boudon@cirad.fr)
+ #
+ # ---------------------------------------------------------------------------
+ #
+ #                      GNU General Public Licence
+ #
+ #       This program is free software; you can redistribute it and/or
+ #       modify it under the terms of the GNU General Public License as
+ #       published by the Free Software Foundation; either version 2 of
+ #       the License, or (at your option) any later version.
+ #
+ #       This program is distributed in the hope that it will be useful,
+ #       but WITHOUT ANY WARRANTY; without even the implied warranty of
+ #       MERCHANTABILITY or FITNESS For A PARTICULAR PURPOSE. See the
+ #       GNU General Public License for more details.
+ #
+ #       You should have received a copy of the GNU General Public
+ #       License along with this program; see the file COPYING. If not,
+ #       write to the Free Software Foundation, Inc., 59
+ #       Temple Place - Suite 330, Boston, MA 02111-1307, USA.
+ #
+ # ---------------------------------------------------------------------------
+ */
+
+#include "lsyscontext.h"
+#include "modulevtable.h"
+#include "lsysrule.h"
+#include "matching.h"
+#include "lpy_parser.h"
+#include "compilation.h"
+#include "../core/tracker.h"
+#include <plantgl/version.h>
+
+namespace lpy::python {
+
+using namespace boost::python;
+PGL_USING(PglTurtle)
+/*---------------------------------------------------------------------------*/
+
+const std::string LsysContext::InitialisationFunctionName("__initialiseContext__");
+const std::string LsysContext::AxiomVariable("__axiom__");
+const std::string LsysContext::DerivationLengthVariable("__derivation_length__");
+const std::string LsysContext::DecompositionMaxDepthVariable("__decomposition_max_depth__");
+const std::string LsysContext::HomomorphismMaxDepthVariable("__homomorphism_max_depth__");
+
+double LsysContext::DefaultAnimationTimeStep(0.05);
+const int LsysContext::DEFAULT_OPTIMIZATION_LEVEL(LPY(core::LsysContext)::DEFAULT_OPTIMIZATION_LEVEL);
+
+/*---------------------------------------------------------------------------*/
+
+static GlobalContext * GLOBAL_LSYSCONTEXT = NULL;
+
+
+static LsysContext* DEFAULT_LSYSCONTEXT = nullptr;
+
+size_t func_nb_args(boost::python::object function) {
+    const char * attrname =
+#if PY_MAJOR_VERSION == 2
+     "func_code"
+#else
+     "__code__"
+#endif
+     ;
+    try {
+        return extract<size_t>(function.attr(attrname).attr("co_argcount"))();
+    }
+    catch (...) { PyErr_Clear(); return 0; }
+}
+void LsysContext::cleanContexts()
+{
+    DEFAULT_LSYSCONTEXT = nullptr;
+    if (GLOBAL_LSYSCONTEXT) {
+        unwindTo(*GLOBAL_LSYSCONTEXT);
+        GLOBAL_LSYSCONTEXT->detachContext();
+        GLOBAL_LSYSCONTEXT = nullptr;
+    }
+}
+
+LsysContext *
+LsysContext::globalContext()
+{
+    return GlobalContext::get();
+}
+
+void createDefaultContext()
+{
+    if(!DEFAULT_LSYSCONTEXT){
+        DEFAULT_LSYSCONTEXT = new LocalContext();
+
+		/*
+        // copy __builtins__ for import and all.
+		DEFAULT_LSYSCONTEXT->copyObjectToGlobal("__builtins__",global);
+
+		if (!DEFAULT_LSYSCONTEXT->hasObject("__builtins__"))
+			DEFAULT_LSYSCONTEXT->setObjectToGlobal("__builtins__", object(handle<>(borrowed( PyModule_GetDict(PyImport_AddModule("__builtin__"))))));
+
+
+        // import lpy
+        DEFAULT_LSYSCONTEXT->compileInGlobal("from openalea.lpy import *");
+        */
+   }
+}
+
+
+LsysContext *
+LsysContext::defaultContext()
+{
+    if(!DEFAULT_LSYSCONTEXT) createDefaultContext();
+    return DEFAULT_LSYSCONTEXT;
+}
+
+
+LsysContext* LsysContext::current()
+{
+    auto* active = activeContext();
+    if (!active) active = installDefaultContext(*globalContext());
+    if (auto* context = dynamic_cast<LsysContext*>(active)) return context;
+    LsysError("The active L-system context belongs to the C++ backend.");
+    return nullptr;
+}
+
+void LsysContext::makeCurrent()
+{
+    if (!activeContext()) installDefaultContext(*globalContext());
+    if (isCurrent()) LsysWarning("Multiple activation of same context!");
+    enterContext();
+}
+
+void LsysContext::done()
+{
+    if (!leaveContext() && this != DEFAULT_LSYSCONTEXT) LsysError("Not current context trying to be done.");
+}
+
+void LsysContext::currentEvent()
+{
+    activateNonMatchingOptions();
+    Base::activate();
+}
+
+void LsysContext::doneEvent()
+{
+    Base::deactivate();
+}
+
+void LsysContext::pushedEvent(LsysContext*) { doneEvent(); }
+void LsysContext::restoreEvent(LsysContext*) { currentEvent(); }
+
+LsysContext::LsysContext() : LsysContext(boost::python::dict()) {}
+
+boost::python::object&
+LsysContext::pyturtle() {
+    if (_pyturtle == boost::python::object()) _pyturtle = boost::python::object(boost::cref(turtle));
+    return _pyturtle;
+}
+
+LsysContext::LsysContext(const LsysContext& other)
+    : Base(other, OptionRegistration::Deferred), turtle_in_interpretation(false),
+      __warn_with_sharp_module(other.__warn_with_sharp_module),
+      __nbargs_of_starteach(0), __nbargs_of_start(0), __nbargs_of_endeach(0), __nbargs_of_end(0),
+      __multicore(false)
+{
+    IncTracker(LsysContext)
+    init_options();
+    copyMatchingOptions(other);
+}
+
+LsysContext::LsysContext(const boost::python::dict& locals)
+    : Base(OptionRegistration::Deferred), turtle_in_interpretation(false), __locals(locals),
+      __warn_with_sharp_module(true),
+      __nbargs_of_starteach(0), __nbargs_of_start(0), __nbargs_of_endeach(0),
+      __nbargs_of_end(0), __multicore(false)
+{
+    IncTracker(LsysContext)
+    set_animation_timestep(DefaultAnimationTimeStep);
+    init_options();
+}
+
+LsysContext& LsysContext::operator=(const LsysContext& other)
+{
+    core::LsysContext::operator=(other);
+    __warn_with_sharp_module = other.__warn_with_sharp_module;
+    turtle_in_interpretation = other.turtle_in_interpretation;
+    __nbargs_of_endeach = other.__nbargs_of_endeach;
+    __nbargs_of_end = other.__nbargs_of_end;
+    __nbargs_of_starteach = other.__nbargs_of_starteach;
+    __nbargs_of_start = other.__nbargs_of_start;
+    __paramproductions = other.__paramproductions;
+    return *this;
+}
+
+void LsysContext::importContext(const LsysContext& other)
+{
+    importModuleDeclarations(other);
+    add_pproductions(other.get_pproductions());
+    updateFromContextNamespace(other);
+}
+
+LsysContext::~LsysContext()
+{
+    detachContext();
+    DecTracker(LsysContext)
+}
+
+void LsysContext::init_options()
+{
+	core::LsysOption* option;
+    addModuleDeclarationOption();
+	/** Warning with sharp module option */
+	option = options.add("Warning with sharp module","Set whether a warning is made when sharp symbol is met when parsing (compatibility with cpfg).","Compilation");
+	option->addValue("Disabled",this,&LsysContext::setWarnWithSharpModule,false,"Disable Warning.");
+	option->addValue("Enabled",this,&LsysContext::setWarnWithSharpModule,true,"Enable Warning.");
+	option->setDefault(1);
+	/** compiler option */
+	option = options.add("Compiler","Specify the compiler to use","Compilation");
+	option->addValue("Python",&Compilation::setCompiler,Compilation::ePythonStr,"Use python compiler.");
+	option->addValue("Python -OO",&Compilation::setCompiler,Compilation::ePythonFile,"Use python compiler.");
+	if(Compilation::isCythonAvailable())
+		option->addValue("Cython",&Compilation::setCompiler,Compilation::eCython,"Use Cython compiler.");
+	option->setDefault(Compilation::eDefaultCompiler);
+	option->setGlobal(true);
+    addExecutionOption(ExecutionOption::Optimization);
+    addMatchingOptions();
+    addExecutionOption(ExecutionOption::NoMatch);
+    addExecutionOption(ExecutionOption::AxiomDecomposition);
+
+#if (PGL_VERSION >= 0x020B00)
+    /** warn if turtle has invalid value option */
+    option = options.add("Warning with Turtle inconsistency","Set whether a warning/error is raised when an invalid value is found during turtle processing.","Processing");
+    option->addValue<PglTurtle,bool>("Disabled",&turtle,&PglTurtle::setWarnOnError,false,"Disable warnings/errors.");
+    option->addValue<PglTurtle,bool>("Enabled",&turtle,&PglTurtle::setWarnOnError,true,"Enable warnings/errors.");
+    option->setDefault(turtle.warnOnError());
+#endif
+
+#if (PGL_VERSION >= 0x021701)
+    /** warn if turtle has invalid value option */
+    option = options.add("Turtle Path Optimization","Set whether the Turtle use a cache with the path.","Processing");
+    option->addValue<PglTurtle,bool>("Disabled",&turtle,&PglTurtle::enablePathInfoCache,false,"Disable Cache.");
+    option->addValue<PglTurtle,bool>("Enabled",&turtle,&PglTurtle::enablePathInfoCache,true,"Enable Cache.");
+    option->setDefault(turtle.pathInfoCacheEnabled());
+#endif
+
+    /** warn if turtle has invalid value option */
+    option = options.add("Turtle in Interpretation rules","Set whether the Turtle is given in the interpretation rules.","Processing");
+    option->addValue("Disabled",this,&LsysContext::setTurtleInIntepretation,false,"Disable.");
+    option->addValue("Enabled",this,&LsysContext::setTurtleInIntepretation,true,"Enable.");
+    option->setDefault(1);
+
+
+    option = options.add("Multicore parallel rewriting",
+                         "Request parallel production for eligible native rules.", "Processing");
+    option->addValue("Disabled", this, &LsysContext::setMulticoreProcessing, false, "Use sequential production.");
+    option->addValue("Enabled", this, &LsysContext::setMulticoreProcessing, true,
+                     "Use the core's parallel scheduler when the rules and input are eligible.");
+
+    addExecutionOption(ExecutionOption::BracketMapping);
+    addExecutionOption(ExecutionOption::Selection);
+}
+
+void LsysContext::resetBackendState()
+{
+  setAnimationEnabled(false);
+  __nbargs_of_endeach = 0;
+  __nbargs_of_end = 0;
+  __nbargs_of_starteach = 0;
+  __nbargs_of_start = 0;
+}
+
+void LsysContext::clearBackendResources()
+{
+  __remapSourceError = {};
+  __paramproductions.reset();
+  clearNamespace();
+  pyturtle().attr("clear_parameters")();
+}
+
+void LsysContext::declare(const std::string& modules)
+{
+    applyModuleDeclarations(LpyParsing::parse_moddeclist(modules));
+}
+
+void LsysContext::undeclare(const std::string& modules)
+{
+    const auto names = LpyParsing::parse_modlist(modules);
+    try {
+        undeclareModules(names);
+    } catch (const std::invalid_argument& error) {
+        LsysError(error.what());
+    }
+}
+
+void LsysContext::undeclare(core::ModuleClassPtr module)
+{
+    try {
+        undeclareModule(module);
+    } catch (const std::invalid_argument& error) {
+        LsysError(error.what());
+    }
+}
+
+void LsysContext::setModuleScale(const std::string& modules, int scale)
+{
+    const auto names = LpyParsing::parse_modlist(modules);
+    if (names.empty()) return;
+    ContextMaintainer scope(this);
+    setModuleScales(names, scale);
+}
+
+void LsysContext::prepareModuleMetadata(core::ModuleClass& type)
+{
+    ModuleVTable::ensure(type);
+}
+
+/*---------------------------------------------------------------------------*/
+
+bool
+LsysContext::hasObject(const std::string& name) const{
+  if (__locals.has_key(name)) return true;
+  return PyDict_Contains(globals(),object(name).ptr());
+}
+
+object
+LsysContext::getObject(const std::string& name, const boost::python::object& defaultvalue) const
+{
+  if (__locals.has_key(name)) return __locals.get(name,defaultvalue);
+  handle<> res(allow_null(PyDict_GetItemString(globals(),name.c_str())));
+  if(res) return object(handle<>(borrowed(res.get())));
+  return defaultvalue;
+}
+
+void
+LsysContext::setObject(const std::string& name,
+					   const boost::python::object& o)
+{
+  __locals[name] = o;
+}
+
+void
+LsysContext::setObjectToGlobals(const std::string& name,
+							   const boost::python::object& o)
+{
+  PyObject * _globals = globals();
+  assert(_globals != NULL);
+  PyDict_SetItemString(_globals,name.c_str(),o.ptr());
+}
+
+void
+LsysContext::delObject(const std::string& name) {
+  if (__locals.has_key(name)) __locals[name].del();
+  else PyDict_DelItemString(globals(),name.c_str());
+}
+
+bool
+LsysContext::copyObject(const std::string& name, LsysContext * sourceContext)
+{
+	if (!sourceContext) return false;
+	boost::python::object obj = sourceContext->getObject(name);
+	if (obj == object()) return false;
+	__locals[name] = obj;
+	return true;
+	// PyObject * obj = PyDict_GetItemString(sourceContext->Namespace(),name.c_str());
+}
+
+
+bool
+LsysContext::copyObjectToGlobals(const std::string& name, LsysContext * sourceContext)
+{
+	if (!sourceContext) return false;
+	PyObject * obj = PyDict_GetItemString(sourceContext->locals().ptr(),name.c_str());
+	if (obj == NULL) obj = PyDict_GetItemString(sourceContext->globals(),name.c_str());
+	if (obj == NULL) return false;
+	PyDict_SetItemString(globals(),name.c_str(),obj);
+	return true;
+}
+
+
+
+void
+LsysContext::updateNamespace(const boost::python::dict& d){
+  PyDict_Update(locals().ptr(),d.ptr());
+}
+
+void
+LsysContext::updateFromContextNamespace(const LsysContext& other)
+{
+  PyDict_Update(locals().ptr(),other.locals().ptr());
+  PyDict_Update(globals(),other.globals());
+}
+
+void
+LsysContext::getNamespace(boost::python::dict& d) const{
+	PyDict_Update(d.ptr(),locals().ptr());
+}
+
+
+void
+LsysContext::clearNamespace() {
+	__locals.clear();
+	// PyDict_Clear(globals());
+	namespaceInitialisation();
+}
+
+void
+LsysContext::namespaceInitialisation()
+{
+   if (!hasObject("__builtins__")){
+        // copyObjectToGlobals("__builtins__",globalContext());
+
+        object builtins = boost::python::import("builtins");
+         setObjectToGlobals("__builtins__", builtins);
+		// setObjectToGlobals("__builtins__", object(handle<>(borrowed( PyModule_GetDict(PyImport_AddModule("__builtin__"))))));
+    }
+
+   if (!hasObject("nproduce")){
+       Compilation::compile("from openalea.lpy import *",globals(),globals());
+       Compilation::compile("from openalea.plantgl.all import *",globals(),globals());
+
+	   /* handle<>  lpymodule (borrowed( PyModule_GetDict(PyImport_AddModule("openalea.lpy"))));
+		PyDict_Update(globals(),lpymodule.get());
+		PyDict_DelItemString(globals(),"__file__");
+		PyDict_DelItemString(globals(),"__doc__");
+		PyDict_DelItemString(globals(),"__path__"); */
+
+   }
+}
+
+
+std::string
+LsysContext::str() const {
+  std::stringstream s;
+  s << "<LsysContext instance at " << this << " with " << moduleCount() << " declared modules>";
+  return s.str();
+}
+
+void
+LsysContext::compile(const std::string& code) {
+  ContextMaintainer c(this);
+  Compilation::compile(code,globals(),locals().ptr());
+}
+
+object
+LsysContext::compile(const std::string& name, const std::string& code) {
+  if(!code.empty()){
+	  Compilation::compile(code,globals(),locals().ptr());
+	return getObject(name);
+  }
+  return object();
+}
+object
+LsysContext::evaluate(const std::string& code) {
+  ContextMaintainer c(this);
+  if(!code.empty()){
+	dict local_namespace;
+	handle<> result(allow_null(
+	  PyRun_String(code.c_str(),Py_eval_input,globals(),local_namespace.ptr())));
+	return object(result);
+  }
+  return object();
+}
+
+
+object
+LsysContext::try_evaluate(const std::string& code) {
+  if(!code.empty()){
+	dict local_namespace;
+	handle<> result(allow_null(
+	  PyRun_String(code.c_str(),Py_eval_input,globals(),local_namespace.ptr())));
+	if(result)return object(result);
+	else {
+	  PyErr_Clear();
+	  return object();
+	}
+  }
+  return object();
+}
+
+
+
+int
+LsysContext::readInt(const std::string& code)  {
+  std::string::const_iterator b = code.begin();
+  while(b != code.end() && (*b == ' ' ||*b == '\t' ||*b == '\n'))b++;
+  return extract<int>(evaluate(std::string(b,code.end())));
+}
+
+float
+LsysContext::readReal(const std::string& code)  {
+  std::string::const_iterator b = code.begin();
+  while(b != code.end() && (*b == ' ' ||*b == '\t' ||*b == '\n'))b++;
+  return extract<float>(evaluate(std::string(b,code.end())));
+}
+
+
+core::HookResult LsysContext::invokeHook(const core::HookEvent& event) try
+{
+    using core::DerivationHook;
+    switch (event.hook) {
+    case DerivationHook::PostDraw:
+        postDraw();
+        return {};
+    case DerivationHook::StartInterpretation:
+    case DerivationHook::EndInterpretation: {
+        const auto wrapper = event.turtle == &turtle ? pyturtle()
+            : event.turtle ? object(boost::cref(*event.turtle)) : object{};
+        if (event.hook == DerivationHook::StartInterpretation)
+            return {{}, startInterpretation(wrapper, event.input)};
+        return {{}, endInterpretation(wrapper, event.input)};
+    }
+    default:
+        return {invokeDerivationHook(event), {}};
+    }
+}
+
+catch (const error_already_set&) {
+    if (__remapSourceError) __remapSourceError();
+    throw;
+}
+
+core::render::HookSceneResult LsysContext::invokeDerivationHook(const core::HookEvent& event)
+{
+    using core::DerivationHook;
+    if (!event.editable) return {};
+    auto& tree = *event.editable;
+    const bool starting = event.hook == DerivationHook::Start || event.hook == DerivationHook::StartEach;
+    if (starting) {
+        const bool each = event.hook == DerivationHook::StartEach;
+        const auto arity = each ? getStartEachNbArgs() : getStartNbArgs();
+        const auto result = arity == 1 ? (each ? startEach(tree) : start(tree))
+                                       : (each ? startEach() : start());
+        if (!result.is_none()) tree = extract<core::AxialTree>(result)();
+        return {};
+    }
+
+    const bool each = event.hook == DerivationHook::EndEach;
+    if (!(each ? hasEndEachFunction() : hasEndFunction())) return {};
+    const auto arity = each ? getEndEachNbArgs() : getEndNbArgs();
+    PGL::ScenePtr snapshot;
+    object result;
+    switch (arity) {
+    case 1:
+        result = each ? endEach(tree) : end(tree);
+        break;
+    case 2:
+        if (event.scene) snapshot = event.scene(core::HookSceneInput::Working);
+        result = each ? endEach(tree, snapshot) : end(tree, snapshot);
+        break;
+    default:
+        result = each ? endEach() : end();
+        break;
+    }
+    if (result.is_none()) return {std::nullopt, std::move(snapshot)};
+    if (PyTuple_Check(result.ptr()) && len(result) >= 2) {
+        const object replacementTree = result[0];
+        const object replacementScene = result[1];
+        if (!replacementTree.is_none()) tree = extract<core::AxialTree>(replacementTree)();
+        if (replacementScene.is_none()) return {PGL::ScenePtr{}, std::nullopt};
+        return {extract<PGL::ScenePtr>(replacementScene)(), std::nullopt};
+    }
+    extract<PGL::ScenePtr> scene(result);
+    if (scene.check()) return {scene(), std::nullopt};
+    tree = extract<core::AxialTree>(result)();
+    return {PGL::ScenePtr{}, std::nullopt};
+}
+
+boost::python::object
+LsysContext::start(){
+  return func("Start");
+}
+
+boost::python::object
+LsysContext::start(core::AxialTree& lstring)
+{ return controlMethod("Start",lstring); }
+
+
+boost::python::object
+LsysContext::end(){
+  return func("End");
+}
+
+boost::python::object
+LsysContext::end(core::AxialTree& lstring)
+{ return controlMethod("End",lstring); }
+
+boost::python::object
+LsysContext::end(core::AxialTree& lstring, const PGL::ScenePtr& scene)
+{ return controlMethod("End",lstring,scene); }
+
+
+boost::python::object
+LsysContext::startEach(){
+  return func("StartEach");
+}
+
+boost::python::object
+LsysContext::startEach(core::AxialTree& lstring){
+  return controlMethod("StartEach", lstring);
+}
+
+void
+LsysContext::postDraw(){
+  func("PostDraw");
+}
+
+boost::python::object
+LsysContext::endEach(){
+  return func("EndEach");
+}
+
+boost::python::object
+LsysContext::endEach(core::AxialTree& lstring)
+{ return controlMethod("EndEach",lstring); }
+
+boost::python::object
+LsysContext::endEach(core::AxialTree& lstring, const PGL::ScenePtr& scene)
+{ return controlMethod("EndEach",lstring,scene); }
+
+core::AxialTree
+LsysContext::startInterpretation(boost::python::object pyturtle, const core::AxialTree& workingstring){
+    if(hasStartInterpretationFunction()){
+          size_t nbargs = func_nb_args(getObject("StartInterpretation"));
+          if (nbargs == 0) func("StartInterpretation");
+          else if (nbargs == 1) getObject("StartInterpretation")(pyturtle);
+          else getObject("StartInterpretation")(pyturtle, workingstring);
+          return currentContext()->finishProduction(std::nullopt).value_or(core::AxialTree{});
+    }
+    return core::AxialTree();
+}
+
+
+core::AxialTree
+LsysContext::endInterpretation(boost::python::object pyturtle, const core::AxialTree& workingstring){
+    if(hasEndInterpretationFunction()){
+          size_t nbargs = func_nb_args(getObject("EndInterpretation"));
+          if (nbargs == 0) func("EndInterpretation");
+          else if (nbargs == 1) getObject("EndInterpretation")(pyturtle);
+          else getObject("EndInterpretation")(pyturtle, workingstring);
+          return currentContext()->finishProduction(std::nullopt).value_or(core::AxialTree{});
+    }
+    return core::AxialTree();
+}
+
+
+
+namespace {
+template<class... Args>
+object callTreeHook(const object& hook, core::AxialTree& tree, const Args&... args) {
+    object argument(tree);
+    object result = hook(argument, args...);
+    tree = extract<const core::AxialTree&>(argument)();
+    return result;
+}
+}
+
+boost::python::object
+LsysContext::controlMethod(const std::string& name, core::AxialTree& lstring) {
+    ContextMaintainer scope(this);
+    return hasObject(name) ? callTreeHook(getObject(name), lstring) : object();
+}
+
+boost::python::object
+LsysContext::controlMethod(const std::string& name, core::AxialTree& lstring, const PGL::ScenePtr& scene) {
+    ContextMaintainer scope(this);
+    return hasObject(name) ? callTreeHook(getObject(name), lstring, scene) : object();
+}
+
+
+bool LsysContext::initialise()
+{
+  ContextMaintainer c(this);
+  return __initialise();
+}
+
+bool LsysContext::__initialise()
+{
+  reference_existing_object::apply<LsysContext*>::type converter;
+  PyObject* obj = converter( this );
+  object real_obj = object( handle<>( obj ) );
+  if (hasObject(InitialisationFunctionName)){
+	  getObject(InitialisationFunctionName)(real_obj);
+	  activateMatchingOptions();
+	  currentEvent();
+	  return true;
+  }
+  else return false;
+}
+
+
+void LsysContext::compileSource(const std::string& code, const std::string& filename)
+{
+    ContextMaintainer current(this);
+    Compilation::compile(code, globals(), locals().ptr(), "", filename);
+}
+
+size_t LsysContext::__initialiseFrom(const std::string& lcode, const std::string& filename)
+{
+	ContextMaintainer c(this);
+	size_t pos = lcode.find(LpyParsing::InitialisationBeginTag);
+	if (pos != std::string::npos) {
+		compileSource(std::string(std::count(lcode.begin(), lcode.begin() + pos, '\n'), '\n') +
+                      lcode.substr(pos), filename);
+		__initialise();
+		return pos;
+	}
+	return std::string::npos;
+}
+
+void
+LsysContext::setStart(object func){
+  setObject("Start",func);
+}
+
+void
+LsysContext::setEnd(object func){
+  setObject("End",func);
+  check_init_functions();
+}
+
+void
+LsysContext::setStartEach(object func){
+  setObject("StartEach",func);
+}
+
+void
+LsysContext::setEndEach(object func){
+  setObject("EndEach",func);
+  check_init_functions();
+}
+
+void
+LsysContext::setPostDraw(object func){
+  setObject("PostDraw",func);
+}
+
+void
+LsysContext::setStartInterpretation(object func){
+  setObject("StartInterpretation",func);
+}
+
+void
+LsysContext::setEndInterpretation(object func){
+  setObject("EndInterpretation",func);
+}
+
+boost::python::object
+LsysContext::func(const std::string& funcname){
+  ContextMaintainer c(this);
+  if (hasObject(funcname))return getObject(funcname)();
+  return object();
+}
+
+
+void
+LsysContext::check_init_functions()
+{
+	if (hasObject("StartEach")) {
+		__nbargs_of_starteach = func_nb_args(getObject("StartEach"));
+    }
+	else __nbargs_of_starteach = 0;
+
+	if (hasObject("Start")) {
+			__nbargs_of_start = func_nb_args(getObject("Start"));
+	}
+	else __nbargs_of_start = 0;
+
+	if (hasObject("EndEach")) {
+			__nbargs_of_endeach = func_nb_args(getObject("EndEach"));
+	}
+	else __nbargs_of_endeach = 0;
+	if (hasObject("End")) {
+			__nbargs_of_end = func_nb_args(getObject("End"));
+	}
+	else __nbargs_of_end = 0;
+}
+
+/*---------------------------------------------------------------------------*/
+
+bool
+LsysContext::is_animation_timestep_to_default()
+{
+    return fabs(get_animation_timestep() - DefaultAnimationTimeStep) < GEOM_EPSILON;
+}
+
+/*---------------------------------------------------------------------------*/
+
+void
+LsysContext::setWarnWithSharpModule(bool enabled)
+{
+    if (__warn_with_sharp_module != enabled){
+        __warn_with_sharp_module = enabled;
+        options.setSelection("Warning with sharp module",(size_t)__warn_with_sharp_module);
+    }
+}
+
+/*---------------------------------------------------------------------------*/
+
+void LsysContext::registerLstringMatcher(const LstringMatcherPtr& lstringmatcher)
+{
+    // size_t threadid = (size_t)QThread::currentThread();
+
+    if(!__lstringmatcher.hasLocalData()) {
+        LstringMatcher ** val = new LstringMatcher *(lstringmatcher.get());
+        __lstringmatcher.setLocalData(val);
+    }
+    else {
+        *__lstringmatcher.localData() = lstringmatcher.get();
+    }
+}
+
+LstringMatcher::Query* LsysContext::activeQuery() const
+{
+    if (const auto* scope = core::ContextQueryScope<LstringMatcher::Query>::active(*this)) return scope->query();
+    if (__lstringmatcher.hasLocalData()) {
+        if (auto* matcher = *__lstringmatcher.localData()) return &matcher->query();
+    }
+    return nullptr;
+}
+
+bool LsysContext::queryContext(const PatternString& pattern, boost::python::dict& result, bool left, const char* name)
+{
+    auto* query = activeQuery();
+    if (!query) {
+        LsysError(std::string("Cannot call ") + name);
+        return false;
+    }
+    return query->capture(left, pattern,
+        [&](const std::string& capture, const boost::python::object& value) { result[capture] = value; });
+}
+
+bool LsysContext::pInLeftContext(size_t pid, boost::python::dict& result)
+{
+    if (!activeQuery()) { LsysError("Cannot call InLeftContext"); return false; }
+    return queryContext(PatternStringManager::get().get_pattern(pid), result, true, "InLeftContext");
+}
+
+bool LsysContext::inLeftContext(const PatternString& pattern, boost::python::dict& result)
+{
+    return queryContext(pattern, result, true, "inLeftContext");
+}
+
+bool LsysContext::pInRightContext(size_t pid, boost::python::dict& result)
+{
+    if (!activeQuery()) { LsysError("Cannot call InRightContext"); return false; }
+    return queryContext(PatternStringManager::get().get_pattern(pid), result, false, "InRightContext");
+}
+
+bool LsysContext::inRightContext(const PatternString& pattern, boost::python::dict& result)
+{
+    return queryContext(pattern, result, false, "inRightContext");
+}
+
+
+/*---------------------------------------------------------------------------*/
+
+LocalContext::LocalContext(const boost::python::dict& globals):
+  LsysContext(globals),
+  __globals(globals)
+{
+   namespaceInitialisation();
+}
+
+LocalContext::LocalContext(const boost::python::dict& locals, const boost::python::dict& globals):
+  LsysContext(locals),
+  __globals(globals)
+{
+   namespaceInitialisation();
+}
+
+LocalContext::~LocalContext() { detachContext(); }
+
+void
+LocalContext::clearNamespace() {
+  __locals.clear();
+  namespaceInitialisation();
+}
+
+
+PyObject *
+LocalContext::globals() const
+{ return __globals.ptr(); }
+
+/*---------------------------------------------------------------------------*/
+
+GlobalContext::GlobalContext():
+  LsysContext(){
+   __globals =   object(handle<>(borrowed(PyModule_GetDict(PyImport_AddModule("__main__")))));
+}
+
+GlobalContext * GlobalContext::get()
+{
+    if(!GLOBAL_LSYSCONTEXT)  GLOBAL_LSYSCONTEXT = new GlobalContext();
+    return GLOBAL_LSYSCONTEXT;
+}
+
+void GlobalContext::cleanup()
+{
+    __reprFunc = boost::python::object();
+}
+
+GlobalContext::~GlobalContext()
+{
+    unwindTo(*this);
+    detachContext();
+}
+
+PyObject *
+GlobalContext::globals()  const
+{ return __globals.ptr(); }
+
+
+boost::python::object GlobalContext::__reprFunc;
+
+boost::python::object bprepr(boost::python::object obj)
+{
+    return boost::python::object(boost::python::handle<>(PyObject_Repr(obj.ptr())));
+}
+
+boost::python::object
+GlobalContext::getFunctionRepr() {
+	if(__reprFunc == boost::python::object()){
+		__reprFunc =  boost::python::make_function(bprepr);
+    }
+	return __reprFunc;
+}
+
+void
+GlobalContext::clearNamespace() {
+  __locals.clear();
+}
+/*---------------------------------------------------------------------------*/
+
+} // namespace lpy::python

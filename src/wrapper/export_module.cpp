@@ -32,13 +32,17 @@
 #include <plantgl/python/export_list.h>
 #include <plantgl/python/extract_list.h>
 
-#include "axialtree.h"
-#include "packedargs.h"
-#include "matching.h"
+#include "python/axialtree_io.h"
+#include "python/packedargs.h"
+#include "python/matching.h"
 #include "export_module.h"
+#undef bp
+#include "cpp/conversions.h"
 
 #include <plantgl/tool/util_string.h>
 #include <plantgl/scenegraph/pgl_version.h>
+
+namespace lpy::python::wrapper {
 
 #if PGL_VERSION < 0x020700
 #error You should upgrade your version of PlantGL
@@ -46,67 +50,125 @@
 
 using namespace boost::python;
 #define bp boost::python
-LPY_USING_NAMESPACE
 
 std::string getname(Module * m){
   return m->name();
 }
 
 
-#define MATCHING(func)\
-object func(ParamModule * m1,object b){ \
-  ParamModule p("*"); \
-  extract<std::string> st(b); \
-  if(st.check())p = ParamModule::PatternModule(st()); \
-  else{ \
-	extract<ParamModule> m(b); \
-	if(m.check())p = m(); \
-	else { \
-	  extract<tuple> tu(b);\
-	  if(tu.check())p = ParamModule(tu()); \
-	  else { \
-		AxialTree ax = extract<AxialTree>(b)(); \
-		if(ax.size() != 1){ \
-		  PyErr_SetString(PyExc_ValueError, "AxialTree should be of size 1"); \
-		  throw_error_already_set(); \
-		} \
-	  }	\
-	} \
-  }	\
-  list arg; \
-  if(m1->func(p,arg)){ \
-	dict d; \
-	std::vector<std::string> n = p.getVarNames(); \
-	int s = extract<int>(arg.attr("__len__")()); \
-	int s2 = n.size(); \
-	for(int i = 0; i < s2; i++){ \
-	  if(i<s)d[n[i]]=arg[i]; \
-	  else d[n[i]]= object(); \
-	} \
-	for(int j = s2; j < s; j++){ \
-	  d[(std::string("unamed")+(char)('0'+j-s2)).c_str()]=arg[j]; \
-	} \
-	return make_tuple(true,d); \
-  } \
-  else return make_tuple(false,dict()); \
-} 
+namespace {
+template<class... Args>
+core::ParamModule* makeParameterModule(Args... args) {
+    return new core::ParamModule(ParamModule(args...));
+}
 
-// MATCHING(match);
-/*MATCHING(match1);
-MATCHING(match2);
-MATCHING(match3);*/
+namespace native = lpy::cpp;
+namespace bindings = lpy::cpp::wrapper;
+using Stored = core::ParamModule;
 
+// The bound value owns its argument block. All Python operations choose the
+// accessor from that block, including after a tree or system has been released.
+class BoundModule : public ParamModule {
+public:
+    using ParamModule::ParamModule;
+    bool nativeStorage() const { return hasArgumentLayout<native::NativeArguments>(); }
+    object field(std::size_t i) const {
+        return nativeStorage() ? bindings::python_field(*this, i) : getAt(i);
+    }
+    object getItemAt(int i) const { return field(getValidIndex(i)); }
+    void setItemAt(int i, const object& value) { setField(getValidIndex(i), value); }
+    void setField(std::size_t i, const object& value) {
+        if (nativeStorage()) editArguments<native::NativeArguments>().set(i, bindings::pattern_value(value));
+        else setAt(i, value);
+    }
+    void append(const object& value) {
+        if (nativeStorage()) editArguments<native::NativeArguments>().push_back(bindings::pattern_value(value));
+        else ParamModule::append(value);
+    }
+    void prepend(const object& value) {
+        if (nativeStorage()) {
+            auto& args = editArguments<native::NativeArguments>();
+            args.insert(args.begin(), bindings::pattern_value(value));
+        } else ParamModule::prepend(value);
+    }
+    list getPyArgs() const { return getSliceItemAtUnchecked(0, size()); }
+    list getSliceItemAt(int first, int last) const {
+        std::size_t begin, end;
+        getValidIndices(first, last, begin, end);
+        return getSliceItemAtUnchecked(begin, end);
+    }
+    void setPyArgs(const list& args) {
+        if (!nativeStorage()) { ParamModule::setPyArgs(args); return; }
+        auto count = static_cast<std::size_t>(len(args));
+        if (count != size()) delSlice(0, size());
+        for (std::size_t i = 0; i < count; ++i) {
+            if (i < size()) setField(i, args[i]);
+            else append(args[i]);
+        }
+    }
+    tuple toTuple() const { tuple result(name()); result += tuple(getPyArgs()); return result; }
+    object getParameter(const std::string& name) const { return field(getValidParameterPosition(name)); }
+    void setParameter(const std::string& name, const object& value) { setField(getValidParameterPosition(name), value); }
+    void getNamedParameters(dict& result, std::size_t from) const {
+        const auto names = getParameterNames();
+        for (auto i = from; i < names.size(); ++i) result[names[i]] = getParameter(names[i]);
+    }
+private:
+    list getSliceItemAtUnchecked(std::size_t first, std::size_t last) const {
+        list result;
+        for (auto i = first; i < last; ++i) result.append(field(i));
+        return result;
+    }
+};
 
-
+template<class ModuleType>
+struct ModuleConverter {
+    static PyObject* convert(const ModuleType& module) {
+        Stored result(module);
+        if constexpr (std::is_same_v<ModuleType, native::ParamModule>) {
+            if (!result.hasArgumentLayout<native::NativeArguments>()) result.editArguments<native::NativeArguments>();
+        }
+        return incref(object(result).ptr());
+    }
+    static void* convertible(PyObject* obj) {
+        return extract<const Stored&>(obj).check() ? obj : nullptr;
+    }
+    static void construct(PyObject* obj, converter::rvalue_from_python_stage1_data* data) {
+        const auto& stored = extract<const Stored&>(obj)();
+        auto* space = reinterpret_cast<converter::rvalue_from_python_storage<ModuleType>*>(data)->storage.bytes;
+        const bool nativeSource = stored.hasArgumentLayout<native::NativeArguments>();
+        constexpr bool nativeTarget = std::is_same_v<ModuleType, native::ParamModule>;
+        if (nativeSource == nativeTarget) new (space) ModuleType(stored);
+        else {
+            auto converted = [&]() {
+                if constexpr (nativeTarget) return ModuleType(stored.getClass());
+                else return ModuleType(stored.getClass(), tuple());
+            }();
+            BoundModule source(stored);
+            for (std::size_t i = 0; i < stored.size(); ++i) {
+                if constexpr (nativeTarget) converted.append(bindings::pattern_value(source.field(i)));
+                else converted.append(source.field(i));
+            }
+            if constexpr (nativeTarget) converted.template ensureArgumentLayout<native::NativeArguments>();
+            new (space) ModuleType(converted);
+        }
+        data->convertible = space;
+    }
+    static void install() {
+        to_python_converter<ModuleType, ModuleConverter>();
+        converter::registry::push_back(convertible, construct, type_id<ModuleType>());
+    }
+};
+}
 
 void export_Module(){
 
-	class_<PackedArgs> ("PackedArgs", init<boost::python::list>("PackedArgs"));
+	class_<PackedArgs> ("PackedArgs", init<boost::python::object>("PackedArgs"));
 
   class_<Module>
 	("Module", init<const std::string&>("Module(name)"))
     .def(init<const Module &>("Module(Module)"))
-    .def(init<const ModuleClassPtr>("Module(Module)"))
+    .def(init<const core::ModuleClassPtr>("Module(Module)"))
 	.def("__str__", &Module::str)
 	.def("__repr__",&Module::repr)
 	.add_property("name",getname,&Module::setName)
@@ -121,46 +183,38 @@ void export_Module(){
 	.add_property("mclass", &Module::getClass)
 	.def("scale", &Module::scale)
 	.def("isinstance", &Module::isinstance)
-	.def("isIgnored", &Module::isIgnored)
-	.def("isConsidered", &Module::isConsidered)
+	.def("isIgnored", &Module::isIgnored<core::ConsiderFilterPtr>)
+	.def("isConsidered", &Module::isConsidered<core::ConsiderFilterPtr>)
 	;
 
-  {
-  scope in_mod = class_<ParamModule,  bases<Module> >
-	("ParamModule", init<const std::string&>("ParamModule(name[,args])"))
-	.def(init<const ParamModule &>("ParamModule(ParamModule)"))
-    .def(init<boost::python::tuple>("ParamModule(tuple)"))
-    .def(init<const ModuleClassPtr,boost::python::tuple>("ParamModule(mclass,tuple)"))
-	.def(init<boost::python::list>("ParamModule(list)"))
-	.def(init<const std::string&,
-	          const boost::python::object &>("ParamModule(name[,args])"))
-	.def(init<const std::string&,
-	          const boost::python::object &,
-			  const boost::python::object &>("ParamModule(name[,args])"))
-	.def(init<const std::string&,
-	          const boost::python::object &,
-			  const boost::python::object &,
-			  const boost::python::object &>("ParamModule(name[,args])"))
-	.def(init<const std::string&,
-	          const boost::python::object &,
-			  const boost::python::object &,
-			  const boost::python::object &,
-			  const boost::python::object &>("ParamModule(name[,args])"))
-	.def(init<const std::string&,
-	          const boost::python::object &,
-			  const boost::python::object &,
-			  const boost::python::object &,
-			  const boost::python::object &,
-			  const boost::python::object &>("ParamModule(name[,args])"))
-    
-    .def(module_func<ParamModule>())
+  using Stored = core::ParamModule;
+  using Obj = const object&;
+  using Name = const std::string&;
+  class_<Stored, std::shared_ptr<Stored>, bases<Module>>("ParamModule", no_init)
+    .def("__init__", make_constructor(&makeParameterModule<Name>))
+    .def("__init__", make_constructor(&makeParameterModule<const Stored&>))
+    .def("__init__", make_constructor(&makeParameterModule<tuple>))
+    .def("__init__", make_constructor(&makeParameterModule<core::ModuleClassPtr, tuple>))
+    .def("__init__", make_constructor(&makeParameterModule<list>))
+    .def("__init__", make_constructor(&makeParameterModule<Name, Obj>))
+    .def("__init__", make_constructor(&makeParameterModule<Name, Obj, Obj>))
+    .def("__init__", make_constructor(&makeParameterModule<Name, Obj, Obj, Obj>))
+    .def("__init__", make_constructor(&makeParameterModule<Name, Obj, Obj, Obj, Obj>))
+    .def("__init__", make_constructor(&makeParameterModule<Name, Obj, Obj, Obj, Obj, Obj>))
+    .def("__str__", +[](const Stored& m) { return moduleString(m, false); })
+    .def("__repr__", +[](const Stored& m) { return moduleString(m, true); })
+    .def(module_func<BoundModule, Stored>())
+    .def("getParameterNames", +[](const Stored& m) { return bindings::python_list(m.getParameterNames()); })
+    .def("getNamedParameters", +[](const Stored& m, std::size_t from) {
+        dict result;
+        BoundModule(m).getNamedParameters(result, from);
+        return result;
+    }, (arg("fromIndex") = 0))
+    .def("match", +[](const Stored& m, Name name, size_t count) { return m.name() == name && m.size() == count; })
+    .def("__eq__", +[](const Stored& m, Name name) { return m.name() == name; });
 
-//	.def("match",  &match)
-	.def("match", (bool(ParamModule::*)(const std::string&,size_t)const)
-					  &ParamModule::match)
-	.def("__eq__", (bool(ParamModule::*)(const std::string&)const) &ParamModule::operator==)
-	.def("__eq__", (bool(ParamModule::*)(const ParamModule&)const) &ParamModule::operator==)
-	;
-
-  }
+  ModuleConverter<ParamModule>::install();
+  ModuleConverter<native::ParamModule>::install();
 }
+
+} // namespace lpy::python::wrapper

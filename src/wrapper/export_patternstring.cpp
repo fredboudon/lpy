@@ -28,12 +28,13 @@
  # ---------------------------------------------------------------------------
  */
 
-#include "patternstring.h"
+#include "python/patternstring.h"
 #include "export_lstring.h"
 #include <plantgl/python/export_list.h>
 
+namespace lpy::python::wrapper {
+
 using namespace boost::python;
-LPY_USING_NAMESPACE
 #define bp boost::python
 
 
@@ -59,3 +60,5 @@ void export_PatternString() {
 
 
 }
+
+} // namespace lpy::python::wrapper

@@ -184,5 +184,17 @@ x(I(x)) << I(y):
 """
     runmatch(lcode)
 
+def test_linear_repetition_keeps_the_following_module():
+    system = Lsystem()
+    context = system.context()
+    context.makeCurrent()
+    try:
+        source = AxialTree("A(1)A(2)C(3)")
+        assert source.match("x(A(value),2)C(tail)", 0)
+        assert not source.match("x(A(value),1)C(tail)", 0)
+    finally:
+        context.done()
+
+
 if __name__ == '__main__':
     test_match_or_none()

@@ -3,15 +3,17 @@ import pickle
 
 from testresources import active_context, get_filename
 
+MODEL = get_filename("../share/tutorial/04 - simple-plant-archi/02 - random-tree.lpy")
+
 def te_st_pickle_lsystem():
-    l = Lsystem(get_filename("../share/tutorial/04 - simple-plant-archi/02 - random-tree.lpy"))
+    l = Lsystem(MODEL)
     buffer = pickle.dumps(l)
     print(buffer)
     nl = pickle.loads(buffer)
     assert l.axiom == nl.axiom
 
 def test_pickle_lstring_as_str():
-    l = Lsystem(get_filename("../share/tutorial/04 - simple-plant-archi/02 - random-tree.lpy"))
+    l = Lsystem(MODEL)
     ls = l.derive(10)
     buffer = pickle.dumps(str(ls))
     print(buffer)
@@ -19,7 +21,7 @@ def test_pickle_lstring_as_str():
     assert str(ls) == nls
 
 def test_pickle_lstring():
-    l = Lsystem(get_filename("../share/tutorial/04 - simple-plant-archi/02 - random-tree.lpy"))
+    l = Lsystem(MODEL)
     ls = l.derive(10)
     buffer = pickle.dumps(ls)
     print(buffer)
@@ -44,6 +46,7 @@ def test_pickle_axial_tree_preserves_named_modules_and_python_arguments():
         assert pickle.loads(pickle.dumps(AxialTree())) == AxialTree()
 
     assert [item.name for item in restored] == ["[", "PicklePayload", "PicklePayload", "]"]
+    assert restored[1].mclass.id == module.mclass.id
     assert restored[1].args == [("pair", 2), payload]
     assert restored[1][1] is restored[2][1]
 

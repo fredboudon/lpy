@@ -1,0 +1,8 @@
+%language: minimal
+! Malformed host expression on the line after the rule header.
+module A(x)
+module B(x)
+Axiom: A(1)
+production:
+A(x) --> B(
+    [[x+]])

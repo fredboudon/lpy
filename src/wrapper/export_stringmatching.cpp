@@ -28,17 +28,18 @@
  # ---------------------------------------------------------------------------
  */
 
-#include "stringmatching.h"
+#include "core/stringmatching.h"
 #include <boost/python.hpp>
+
+namespace lpy::python::wrapper {
 using namespace boost::python;
-LPY_USING_NAMESPACE
 
 
-object values(StringMatching::const_iterator& it){
+object values(core::StringMatching::const_iterator& it){
     return make_tuple(it.original(),it.target());
 }
 
-object nextValues(StringMatching::const_iterator& it){
+object nextValues(core::StringMatching::const_iterator& it){
     it.increment();
     return values(it);
 }
@@ -46,25 +47,27 @@ object nextValues(StringMatching::const_iterator& it){
 void export_StringMatching(){
 
 
-    scope s = class_<StringMatching>
+    scope s = class_<core::StringMatching>
 	("StringMatching", init<>("StringMatching()"))
 	// .def("__str__", &StringMatching::str)
 	// .def("__repr__",&StringMatching::repr)
-	.def("begin",  &StringMatching::begin)
-	.def("end", &StringMatching::end)
+	.def("begin",  &core::StringMatching::begin)
+	.def("end", &core::StringMatching::end)
 	// .def("__len__", &Module::argSize)
-	.def("append", &StringMatching::append)
-	.def("addIdentity", &StringMatching::addIdentity)
+	.def("append", &core::StringMatching::append)
+	.def("addIdentity", &core::StringMatching::addIdentity)
 	;
 
-  class_<StringMatching::const_iterator>
+  class_<core::StringMatching::const_iterator>
 	("const_iterator", no_init)
-	 .def("increment", &StringMatching::const_iterator::increment)
+	 .def("increment", &core::StringMatching::const_iterator::increment)
 	 .def("values", &values)
-	 .def("original", &StringMatching::const_iterator::original, return_value_policy<return_by_value>())
-	 .def("target", &StringMatching::const_iterator::target,return_value_policy<return_by_value>())
-	 .def("next", &StringMatching::const_iterator::next,return_value_policy<return_by_value>())
+	 .def("original", &core::StringMatching::const_iterator::original, return_value_policy<return_by_value>())
+	 .def("target", &core::StringMatching::const_iterator::target,return_value_policy<return_by_value>())
+	 .def("next", &core::StringMatching::const_iterator::next,return_value_policy<return_by_value>())
 	 .def("nextValues", &nextValues)
 	;
 
 }
+
+} // namespace lpy::python::wrapper

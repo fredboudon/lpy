@@ -1,0 +1,5 @@
+%language: cpp
+module Seed(int value), Result(int value)
+Axiom: Seed(41)
+production:
+Seed(value) --> Result(value + 1)

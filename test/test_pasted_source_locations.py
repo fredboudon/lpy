@@ -78,3 +78,14 @@ def test_pasted_invalid_group_reports_original_location(included_source):
 
     assert (Path(error.value.filename), error.value.lineno) == (included, 2)
     assert str(error.value).startswith(f"{error.value.filename}:2:")
+
+
+def test_pasted_error_at_eof_keeps_last_valid_model(included_source):
+    included, directive = included_source
+    included.write_text("# header\nif True print('invalid')")
+    lsystem = Lsystem()
+    lsystem.setCode("Axiom: A\nproduction:\nA --> B\n")
+    with pytest.raises(SyntaxError) as error:
+        lsystem.setCode(f"Axiom: F\n{directive}")
+    assert (Path(error.value.filename), error.value.lineno) == (included, 2)
+    assert str(lsystem.iterate()) == "B"

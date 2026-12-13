@@ -1,0 +1,10 @@
+%language: minimal
+! The explicit header takes precedence over the .lcpp suffix.
+module A(x)
+module B(x)
+Axiom: A(1)
+production:
+A(x) --> B([[x+1]]) ! --> C(99)
+B(x) --> A([[x*2]])
+interpretation:
+B(x) --> F([[x]]) GetPos(0,0,0)

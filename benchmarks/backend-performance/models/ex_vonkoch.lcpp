@@ -1,0 +1,4 @@
+Axiom: -(90)_(0.1)F(50.)
+production:
+F(x):
+    produce F(x/3.)+(60)F(x/3.)-(120)F(x/3.)+(60)F(x/3.)

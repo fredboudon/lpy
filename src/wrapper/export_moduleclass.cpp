@@ -35,18 +35,20 @@
 #include <plantgl/tool/util_string.h>
 #include <plantgl/scenegraph/pgl_version.h>
 
-#include "moduleclass.h"
-#include "lpy_parser.h"
+#include "core/moduleclass.h"
+#include "python/modulevtable.h"
+#include "python/lpy_parser.h"
+
+namespace lpy::python::wrapper {
 
 using namespace boost::python;
 #define bp boost::python
-LPY_USING_NAMESPACE
 
 
 
 
 
-std::string mc_repr(ModuleClassPtr mc){
+std::string mc_repr(core::ModuleClassPtr mc){
 	std::string res = "ModuleClass('"+mc->name+"',"+TOOLS(number)(mc->getId());
 	if (!mc->aliases.empty()){
 		res+=",['" + mc->aliases[0];
@@ -58,112 +60,119 @@ std::string mc_repr(ModuleClassPtr mc){
 	return res;
 }
 
-boost::python::object py_modaliases(ModuleClass * m) {
+boost::python::object py_modaliases(core::ModuleClass * m) {
 	return make_list<std::vector<std::string> >(m->aliases)();
 }
 
-boost::python::object py_modclasses(ModuleClassTable * m) {
-	return make_list<std::vector<ModuleClassPtr> >(m->getClasses())();
+boost::python::object py_modclasses(core::ModuleClassTable * m) {
+	return make_list<std::vector<core::ModuleClassPtr> >(m->getClasses())();
 }
 
-boost::python::object py_modnames(ModuleClassTable * m) {
+boost::python::object py_modnames(core::ModuleClassTable * m) {
 	return make_list<std::vector<std::string> >(m->getNames())();
 }
 
 boost::python::object py_predefinedclasses() {
-	return make_list<ModuleClassList>(ModuleClass::getPredefinedClasses())();
+	return make_list<core::ModuleClassList>(core::ModuleClass::getPredefinedClasses())();
 }
 
-PredefinedModuleClass::eCategory py_get_category(ModuleClass * mod)
+core::ModuleClass::eCategory py_get_category(core::ModuleClass * mod)
 {
-	if(mod->isPredefined()) return ((PredefinedModuleClass*)mod)->getCategory();
-	else return PredefinedModuleClass::eUserDefined;
+	if(mod->isPredefined()) return mod->getCategory();
+	else return core::ModuleClass::eUserDefined;
 }
 
-boost::python::object py_getParameterNames(const ModuleClass * mod) {
+boost::python::object py_getParameterNames(const core::ModuleClass * mod) {
 	return make_list(mod->getParameterNames())();
 }
 
-void py_setParameterNames(ModuleClass * mod, boost::python::object names) {
+void py_setParameterNames(core::ModuleClass * mod, boost::python::object names) {
 	mod->setParameterNames(extract_vec<std::string>(names)());
 }
 
 
-ModuleClassPtr py_getMClass(const std::string& name) {
-	return ModuleClassTable::get().find(name);
+core::ModuleClassPtr py_getMClass(const std::string& name) {
+	return core::ModuleClassTable::get().find(name);
 }
 
-boost::python::object py_getBases(const ModuleClass * mod) {
+boost::python::object py_getBases(const core::ModuleClass * mod) {
 	return make_list(mod->getBases())();
 }
 
-void py_setBases(ModuleClass * mod, boost::python::object bases) {
-	mod->setBases(extract_vec<ModuleClassPtr>(bases)());
+void py_setBases(core::ModuleClass * mod, boost::python::object bases) {
+	ModuleVTable::ensure(*mod);
+	mod->setBases(extract_vec<core::ModuleClassPtr>(bases)());
 }
 
+
+void py_setScale(core::ModuleClass& type, int scale)
+{
+    ModuleVTable::ensure(type);
+    type.setScale(scale);
+}
 
 void export_ModuleClass(){
 
 
-	class_<ModuleClass,ModuleClassPtr,boost::noncopyable>
+	class_<core::ModuleClass,core::ModuleClassPtr,boost::noncopyable>
 	("ModuleClass", no_init)
-	.add_property("name",make_getter(&ModuleClass::name))
-	.add_property("id",&ModuleClass::getId)	
+	.add_property("name",make_getter(&core::ModuleClass::name))
+	.add_property("id",&core::ModuleClass::getId)
 	.add_property("aliases",&py_modaliases)
-	.add_property("documentation",&ModuleClass::getDocumentation)
+	.add_property("documentation",&core::ModuleClass::getDocumentation)
 	.def("__repr__",&mc_repr)
-	.def("getReferenceCount",&ModuleClass::use_count)
-	.def("isPredefined",&ModuleClass::isPredefined)
+	.def("getReferenceCount",+[](const core::ModuleClass& type) { return type.weak_from_this().use_count(); })
+	.def("isPredefined",&core::ModuleClass::isPredefined)
 	.add_static_property("predefinedClasses",py_predefinedclasses)
-	.add_property("scale",&ModuleClass::getScale,&ModuleClass::setScale)
-	.add_property("category",&ModuleClass::getScale,&ModuleClass::setScale)
+	.add_property("scale",&core::ModuleClass::getScale,&py_setScale)
+	.add_property("category",&core::ModuleClass::getScale,&py_setScale)
 	.add_property("bases",&py_getBases,&py_setBases)
 	.add_property("parameterNames",&py_getParameterNames,&py_setParameterNames)
-	.def("getParameterPosition",&ModuleClass::getParameterPosition)
-	.def("hasParameter",&ModuleClass::hasParameter)
+	.def("getParameterPosition",&core::ModuleClass::getParameterPosition)
+	.def("hasParameter",&core::ModuleClass::hasParameter)
 	.def("get",&py_getMClass,args("name"),"Get a module class from the name of the module")
 	.staticmethod("get")
-	.def("issubclass",&ModuleClass::issubclass)
-    .def("getNamedParameterNb",&ModuleClass::getNamedParameterNb)
-    .add_static_property("DEFAULT_SCALE",make_getter(&ModuleClass::DEFAULT_SCALE))
+	.def("issubclass",&core::ModuleClass::issubclass)
+    .def("getNamedParameterNb",&core::ModuleClass::getNamedParameterNb)
+    .add_static_property("DEFAULT_SCALE",make_getter(&core::ModuleClass::DEFAULT_SCALE))
 	;
 
-	enum_<PredefinedModuleClass::eCategory>("ModuleCategory")
-		.value("None",PredefinedModuleClass::eNone)
-		.value("Structure",PredefinedModuleClass::eStructure)
-		.value("Rotation",PredefinedModuleClass::eRotation)
-		.value("Position",PredefinedModuleClass::ePosition)
-		.value("Scale",PredefinedModuleClass::eScale)
-		.value("Primitive",PredefinedModuleClass::ePrimitive)
-		.value("Width",PredefinedModuleClass::eWidth)
-		.value("Color",PredefinedModuleClass::eColor)
-	    .value("Tropism",PredefinedModuleClass::eTropism)
-		.value("Request",PredefinedModuleClass::eRequest)
-		.value("StringManipulation",PredefinedModuleClass::eStringManipulation)
-		.value("PatternMatching",PredefinedModuleClass::ePatternMatching)
-		.value("UserDefined",PredefinedModuleClass::eUserDefined)
+	enum_<core::ModuleClass::eCategory>("ModuleCategory")
+		.value("None",core::ModuleClass::eNone)
+		.value("Structure",core::ModuleClass::eStructure)
+		.value("Rotation",core::ModuleClass::eRotation)
+		.value("Position",core::ModuleClass::ePosition)
+		.value("Scale",core::ModuleClass::eScale)
+		.value("Primitive",core::ModuleClass::ePrimitive)
+		.value("Width",core::ModuleClass::eWidth)
+		.value("Color",core::ModuleClass::eColor)
+	    .value("Tropism",core::ModuleClass::eTropism)
+		.value("Request",core::ModuleClass::eRequest)
+		.value("StringManipulation",core::ModuleClass::eStringManipulation)
+		.value("PatternMatching",core::ModuleClass::ePatternMatching)
+		.value("UserDefined",core::ModuleClass::eUserDefined)
 		;
 
-	class_<ModuleClassTable,boost::noncopyable>
+	class_<core::ModuleClassTable,boost::noncopyable>
 	("ModuleClassTable", no_init)
 	// .def("__repr__",&mc_repr)
-	.def("get",&ModuleClassTable::get,return_value_policy<reference_existing_object>())
+	.def("get",&core::ModuleClassTable::get,return_value_policy<reference_existing_object>())
 	.staticmethod("get")
-	.def_readwrite("mandatory_declaration",&ModuleClassTable::mandatory_declaration)
-	.def("size",&ModuleClassTable::size)
-	.def("empty",&ModuleClassTable::empty)
+	.def_readwrite("mandatory_declaration",&core::ModuleClassTable::mandatory_declaration)
+	.def("size",&core::ModuleClassTable::size)
+	.def("empty",&core::ModuleClassTable::empty)
 	.def("getClasses",&py_modclasses)
 	.def("getNames",&py_modnames)
-	.def("find",(ModuleClassPtr(ModuleClassTable::*)(const std::string&) const)&ModuleClassTable::find)
-	.def("find",(ModuleClassPtr(ModuleClassTable::*)(size_t) const )&ModuleClassTable::find)
-	.def("remove",(bool(ModuleClassTable::*)(const ModuleClass *))&ModuleClassTable::remove)
-	.def("remove",(bool(ModuleClassTable::*)(const std::string&))&ModuleClassTable::remove)
-	.def("declare",(ModuleClassPtr(ModuleClassTable::*)(const std::string&))&ModuleClassTable::declare)
-	.def("declare",(bool (ModuleClassTable::*)(ModuleClass *))&ModuleClassTable::declare)
+	.def("find",(core::ModuleClassPtr(core::ModuleClassTable::*)(const std::string&) const)&core::ModuleClassTable::find)
+	.def("find",(core::ModuleClassPtr(core::ModuleClassTable::*)(size_t) const )&core::ModuleClassTable::getClass)
+	.def("remove",(bool(core::ModuleClassTable::*)(const core::ModuleClass *))&core::ModuleClassTable::remove)
+	.def("remove",(bool(core::ModuleClassTable::*)(const std::string&))&core::ModuleClassTable::remove)
+	.def("declare",(core::ModuleClassPtr(core::ModuleClassTable::*)(const std::string&))&core::ModuleClassTable::declare)
+	.def("declare",(bool (core::ModuleClassTable::*)(core::ModuleClass *))&core::ModuleClassTable::declare)
 
 	;
-    ModuleClassList modulelist = ModuleClassTable::get().getClasses();
-    for (ModuleClassList::const_iterator itmod = modulelist.begin(); itmod != modulelist.end(); ++itmod){
+    core::ModuleClassList modulelist = core::ModuleClassTable::get().getClasses();
+    for (core::ModuleClassList::const_iterator itmod = modulelist.begin(); itmod != modulelist.end(); ++itmod){
         if (LpyParsing::isValidVariableName((*itmod)->name))
             scope().attr((*itmod)->name.c_str()) = object(*itmod);
         for (std::vector<std::string>::const_iterator italias = (*itmod)->aliases.begin(); italias != (*itmod)->aliases.end(); ++italias){
@@ -172,3 +181,5 @@ void export_ModuleClass(){
         }
     }
 }
+
+} // namespace lpy::python::wrapper

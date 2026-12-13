@@ -29,9 +29,15 @@
  */
 #include <boost/python.hpp>
 
-#include "lsysoptions.h"
+#include "core/lsysoptions.h"
+#include "python/error.h"
+
+namespace lpy::python::wrapper {
+
+using core::LsysOption;
+using core::LsysOptionValue;
+using core::LsysOptions;
 using namespace boost::python;
-LPY_USING_NAMESPACE
 
 template <class T>
 const typename T::element_type * get_item(T * obj, int index) 
@@ -64,7 +70,9 @@ void export_Options(){
 	.def_readwrite("category", &LsysOption::category)
 	.def_readwrite("default_value_id", &LsysOption::default_value_id)
 	.def_readwrite("global", &LsysOption::global)
-    .add_property("selection", &LsysOption::getCurrentValueId,&LsysOption::setCurrentValueId)
+    .add_property("selection", &LsysOption::getCurrentValueId,+[](LsysOption& option, std::size_t selection) {
+        if (!option.setSelection(selection)) LsysError("Invalid Option Value");
+    })
 	.def("activate",&LsysOption::activate,args("value"))
 	.def("activateSelection",&LsysOption::activateSelection)
 	.def("setSelection",(bool(LsysOption::*)(const std::string&))&LsysOption::setSelection)
@@ -85,3 +93,5 @@ void export_Options(){
 	;
 
 }
+
+} // namespace lpy::python::wrapper

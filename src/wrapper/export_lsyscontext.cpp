@@ -28,16 +28,18 @@
  # ---------------------------------------------------------------------------
  */
 
-#include "lsyscontext.h"
-#include "compilation.h"
-#include "patternstring.h"
+#include "export_api.h"
+#include "python/lsyscontext.h"
+#include "python/compilation.h"
+#include "python/patternstring.h"
 #include <boost/python/make_constructor.hpp>
 #include <plantgl/python/export_list.h>
 #include <boost/python/raw_function.hpp>
 
+namespace lpy::python::wrapper {
+
 using namespace boost::python;
 #define bp boost::python
-LPY_USING_NAMESPACE
 PGL_USING_NAMESPACE
 
 void py_backward() { LsysContext::currentContext()->backward(); }
@@ -48,10 +50,6 @@ bool py_isForward() { return LsysContext::currentContext()->isForward(); }
 std::string getInitialisationFunctionName() { return LsysContext::InitialisationFunctionName; }
 
 LsysContext * create_a_context() { return new LocalContext(); }
-
-boost::python::object py_LcDeclaredModules(LsysContext * c) {
-	return make_list<ModuleClassList>(c->declaredModules())();
-}
 
 boost::python::object py_LcInitFrom(LsysContext * c, const std::string& code) {
 	size_t pos = c->initialiseFrom(code);
@@ -73,10 +71,10 @@ boost::python::object py_pproduce(bp::tuple args, bp::dict kw) {
 }
 
 boost::python::object py_LcGetPProductions(LsysContext * c) {
-	std::vector<AxialTree> res;
+	std::vector<core::AxialTree> res;
 	for (ParametricProductionList::const_iterator it = c->get_pproductions().begin(); it != c->get_pproductions().end() ; ++it)
 		res.push_back((*it)->getCanvas());
-	return make_list<std::vector<AxialTree> >(res)();
+	return make_list<std::vector<core::AxialTree> >(res)();
 }
 
 boost::python::object py_get_globals(LsysContext * c) {
@@ -117,13 +115,10 @@ void export_LsysContext(){
 	.def( "__init__", make_constructor( &create_a_context ), "LsysContext()" ) 
 	.add_property("turtle",&py_turtle)
 	.add_static_property("InitialisationFunctionName",&getInitialisationFunctionName)
-	.add_property("animation_timestep",&LsysContext::get_animation_timestep,&LsysContext::set_animation_timestep)
-	.add_property("options",make_getter(&LsysContext::options,return_value_policy<reference_existing_object>()))
     .def("is_animation_timestep_to_default",&LsysContext::is_animation_timestep_to_default)
 	.def("__str__",        &LsysContext::str)
 	.def("__repr__",        &LsysContext::str)
 	.def("clear",          &LsysContext::clear)
-	.def("empty",          &LsysContext::empty)
 	.def("locals",          &LsysContext::locals)
 	.def("globals",          &py_get_globals)
 	/*.def("consider",       &LsysContext::consider)
@@ -144,8 +139,6 @@ void export_LsysContext(){
 	.def("keyword",        &LsysContext::keyword)*/
 	.def("declare",        (void(LsysContext::*)(const std::string&))&LsysContext::declare)
 	.def("undeclare",      (void(LsysContext::*)(const std::string&))&LsysContext::undeclare)
-	.def("isDeclared",     (bool(LsysContext::*)(const std::string&))&LsysContext::isDeclared)
-	.def("declaredModules", &py_LcDeclaredModules)
 	.def("setModuleScale",&LsysContext::setModuleScale)
 	.def("getNamespace",   
 	(void (LsysContext::*)(dict&) const)&LsysContext::getNamespace)
@@ -173,34 +166,17 @@ void export_LsysContext(){
 	.def("get",            &LsysContext::getObject)
 	.def("__setitem__",    &LsysContext::setObject)
 	.def("__delitem__",    &LsysContext::delObject)
-	.def("makeCurrent",    &LsysContext::makeCurrent)
-	.def("isCurrent",      &LsysContext::isCurrent)
-	.def("done",           &LsysContext::done)
-	.def("currentContext", &LsysContext::currentContext,return_value_policy<reference_existing_object>())
-	.staticmethod("currentContext")
-	.def("current", &LsysContext::current,return_value_policy<reference_existing_object>())
-	.staticmethod("current")
+	.def(lpy::python::wrapper::ContextBindings<LsysContext>())
 	.def("defaultContext", &LsysContext::defaultContext,return_value_policy<reference_existing_object>())
 	.staticmethod("defaultContext")
 	.def("default", &LsysContext::defaultContext,return_value_policy<reference_existing_object>())
 	.staticmethod("default")
 	.def("globalContext", &LsysContext::globalContext,return_value_policy<reference_existing_object>())
 	.staticmethod("globalContext")
-	.def("backward",      &LsysContext::backward)
-	.def("forward",      &LsysContext::forward)
-	.def("isForward",      &LsysContext::isForward)
-	.def("stop",      &LsysContext::stop)
-	.def("nproduce",  (void (LsysContext::*)(const AxialTree&) )&LsysContext::nproduce)
+	.def("nproduce",  (void (LsysContext::*)(const core::AxialTree&) )&LsysContext::nproduce)
     .def("nproduce",  (void (LsysContext::*)(const boost::python::list&) )&LsysContext::nproduce)
-	.def("useGroup",  &LsysContext::useGroup)
-    .def("getGroup",  &LsysContext::getGroup)
-	.def("frameDisplay",  &LsysContext::frameDisplay,(bp::arg("enabled")=true))
-    .def("isFrameDisplayed",  &LsysContext::isFrameDisplayed)
-    .def("isSelectionAlwaysRequired", &LsysContext::isSelectionAlwaysRequired)
-    .def("setSelectionAlwaysRequired", &LsysContext::setSelectionAlwaysRequired)
-    .def("requestSelection", &LsysContext::requestSelection,(bp::arg("message")))
-    .def("getIterationNb", &LsysContext::getIterationNb)
-    .def("isAnimationEnabled",  &LsysContext::isAnimationEnabled)
+
+	.def("set_nproduction", &LsysContext::set_nproduction)
 	.add_property("__production_buffer__",&LsysContext::get_nproduction,&LsysContext::set_nproduction)
 	.def("__reset_production_buffer",&LsysContext::reset_nproduction)
 	.add_property("__successor_patterns__",py_LcGetPProductions) 
@@ -215,7 +191,7 @@ void export_LsysContext(){
 	def("isForward",      &py_isForward);
     def("SetCyclicLsystem", &py_setCyclicLsystem, (bp::arg("enabled")),
         "Enable or disable wrapping during source context matching.");
-	def("nsproduce",  (void (*)(const AxialTree&) )&nproduce);
+	def("nsproduce",  (void (*)(const core::AxialTree&) )&nproduce);
     def("nsproduce",  (void (*)(const boost::python::list&) )&nproduce);
     def("nsproduce",  (void (*)(const std::string&) )&nproduce);
 	def("pproduce",  bp::raw_function(py_pproduce,1));
@@ -243,3 +219,5 @@ void export_LsysContext(){
 	def("__setPythonExec",&Compilation::setPythonExec);
 
 }
+
+} // namespace lpy::python::wrapper

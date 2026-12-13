@@ -4,14 +4,24 @@ from testresources import active_context
 
 
 def test_modclasstable():
-    """Check the names, aliases and IDs exposed by the shared table."""
+    """Verify that the shared table resolves its active classes and aliases."""
     table = ModuleClassTable.get()
     classes = table.getClasses()
-    names = [name for module in classes for name in [module.name, *module.aliases]]
-    assert sorted(names) == sorted(table.getNames())
-    ids = {module.id for module in classes}
-    assert len(ids) == len(classes)
-    assert {module.id for module in ModuleClass.predefinedClasses} <= ids
+    by_id = {module.id: module for module in classes}
+    assert len(by_id) == len(classes)
+    assert {module.id for module in ModuleClass.predefinedClasses} <= by_id.keys()
+
+    by_name = {}
+    for module in classes:
+        assert table.find(module.id).name == module.name
+        for name in [module.name, *module.aliases]:
+            assert name not in by_name
+            by_name[name] = module.id
+
+    names = table.getNames()
+    assert sorted(names) == sorted(by_name)
+    for name in names:
+        assert table.find(name).id == by_name[name]
 
 
 lcode1 = """

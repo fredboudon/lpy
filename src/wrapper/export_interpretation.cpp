@@ -28,19 +28,22 @@
  # ---------------------------------------------------------------------------
  */
 
-#include "interpretation.h"
-#include "axialtree.h"
+#include "python/plot/interpretation.h"
+#include "python/axialtree_io.h"
 
 #include <boost/python.hpp>
+
+namespace lpy::python::wrapper {
 using namespace boost::python;
-LPY_USING_NAMESPACE
 PGL_USING_NAMESPACE
 
 void export_Interpretation()
 {
-  def("helpTurtle",(std::string(*)())&LPY::helpTurtle);
-  def("helpTurtle",(std::string(*)(const std::string&))&LPY::helpTurtle);
-  def("turtle_interpretation",(void(*)(AxialTree&,Turtle&))&LPY::turtle_interpretation);
-  def("turtle_partial_interpretation",(void(*)(AxialTree&,Turtle&))&LPY::turtle_partial_interpretation);
-  def("turtle_interpretation",(void(*)(AxialTree&,Turtle&,const StringMatching&))&LPY::turtle_interpretation);
+  def("helpTurtle",(std::string(*)())&lpy::python::helpTurtle);
+  def("helpTurtle",(std::string(*)(const std::string&))&lpy::python::helpTurtle);
+  def("turtle_interpretation",(void(*)(core::AxialTree&,Turtle&))&lpy::python::turtle_interpretation);
+  def("turtle_partial_interpretation",(void(*)(core::AxialTree&,Turtle&))&lpy::python::turtle_partial_interpretation);
+  def("turtle_interpretation",(void(*)(core::AxialTree&,Turtle&,const core::StringMatching&))&lpy::python::turtle_interpretation);
 }
+
+} // namespace lpy::python::wrapper

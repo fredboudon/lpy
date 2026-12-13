@@ -1,0 +1,23 @@
+side_ratio = 0.72
+other_ratio = 0.61
+
+module Shoot(length), Segment(length)
+
+Axiom: Shoot(5)
+derivation length: 5
+
+production:
+Shoot(length):
+    side = length * side_ratio
+    other = length * other_ratio
+    produce Segment(length) [ /(65) +(33) Shoot(side) ] [ /(65) -(37) Shoot(other) ]
+
+interpretation:
+maximum depth: 1
+Segment(length):
+    produce F(length, length * 0.06)
+
+Shoot(length):
+    produce F(length, length * 0.035)
+
+endlsystem

@@ -1,0 +1,568 @@
+/* ---------------------------------------------------------------------------
+ #
+ #       L-Py: L-systems in Python
+ #
+ #       Copyright 2003-2008 UMR Cirad/Inria/Inra Dap - Virtual Plant Team
+ #
+ #       File author(s): F. Boudon (frederic.boudon@cirad.fr)
+ #
+ # ---------------------------------------------------------------------------
+ #
+ #                      GNU General Public Licence
+ #
+ #       This program is free software; you can redistribute it and/or
+ #       modify it under the terms of the GNU General Public License as
+ #       published by the Free Software Foundation; either version 2 of
+ #       the License, or (at your option) any later version.
+ #
+ #       This program is distributed in the hope that it will be useful,
+ #       but WITHOUT ANY WARRANTY; without even the implied warranty of
+ #       MERCHANTABILITY or FITNESS For A PARTICULAR PURPOSE. See the
+ #       GNU General Public License for more details.
+ #
+ #       You should have received a copy of the GNU General Public
+ #       License along with this program; see the file COPYING. If not,
+ #       write to the Free Software Foundation, Inc., 59
+ #       Temple Place - Suite 330, Boston, MA 02111-1307, USA.
+ #
+ # ---------------------------------------------------------------------------
+ */
+
+#include "lsystem.h"
+#include "../cpp/lsysrule.h"
+#include "../core/lsystembuilder.h"
+#include "../core/parsing/model_language.h"
+#include "../core/parsing/syntax_tree.h"
+#include "../core/render/plot.h"
+#include "plot/plot.h"
+#include "../core/tracker.h"
+#include <QtCore/QDir>
+#include <plantgl/tool/sequencer.h>
+#include "../core/debug_tool.h"
+
+#include <thread>
+#include <tuple>
+#include <utility>
+
+#include <plantgl/math/util_math.h>
+namespace lpy::python {
+
+using namespace boost::python;
+TOOLS_USING_NAMESPACE
+PGL_USING_NAMESPACE
+
+/*---------------------------------------------------------------------------*/
+
+Lsystem::Lsystem()
+{
+    IncTracker(Lsystem)
+}
+
+Lsystem::Lsystem(const std::string& filename)
+{
+    read(filename);
+    IncTracker(Lsystem)
+}
+
+Lsystem::Lsystem(const std::string& filename, const boost::python::dict& parameters)
+{
+    read(filename, parameters);
+    IncTracker(Lsystem)
+}
+
+Lsystem::Lsystem(const Lsystem& other)
+    : Base(other), __context(std::make_shared<LocalContext>(*other.__context))
+{
+    lastComputedScene_.clear();
+    IncTracker(Lsystem)
+}
+
+Lsystem& Lsystem::operator=(const Lsystem& other)
+{
+    auto scene = lastComputedScene_;
+    Base::operator=(other);
+    lastComputedScene_ = std::move(scene);
+    *__context = *other.__context;
+    return *this;
+}
+
+Lsystem::~Lsystem()
+{
+    DecTracker(Lsystem)
+    // Context teardown detaches it from the stack. Avoid the model reset and
+    // its Python callbacks, especially while a Python exception is pending.
+    if (!selfReference_.is_none()) {
+        // Copied functions may still own this namespace. Remove its borrowed
+        // system binding without clearing the functions' other globals.
+        PyObject *type, *value, *traceback;
+        PyErr_Fetch(&type, &value, &traceback);
+        auto* locals = __context->__locals.ptr();
+        if (PyDict_GetItemString(locals, "__lsystem__") == selfReference_.ptr())
+            PyDict_DelItemString(locals, "__lsystem__");
+        PyErr_Restore(type, value, traceback);
+    }
+    clearDebugger();
+}
+
+void Lsystem::clearBackendState()
+{
+    reference_existing_object::apply<Lsystem*>::type converter;
+    selfReference_ = object(handle<>(converter(this)));
+    __context->setObject("__lsystem__", selfReference_);
+}
+
+core::ParamModule Lsystem::makeBackendModule(const std::string& name, const boost::python::tuple& values) const
+{
+    return ParamModule(resolveModuleClass(name), values);
+}
+
+
+
+std::string
+Lsystem::str() const {
+  const auto lock = acquireExecutionLock();
+  std::stringstream s;
+  // s << "Lsystem:\n";
+  s << "Axiom: " << axialTreeString(axiom_) << '\n';
+
+  const auto modules = __context->declaredModules();
+  if (!modules.empty()) {
+    s << "module ";
+    for (auto it = modules.begin(); it != modules.end(); ++it) {
+        if (it != modules.begin()) s << ',';
+        s << (*it)->name;
+    }
+    s << '\n';
+  }
+
+  s << "derivation length: " << derivationLength_ << '\n';
+  writeRuleGroups(s, false);
+  s << "endlsystem";
+  return s.str();
+}
+
+std::string
+Lsystem::code()  {
+  const auto lock = acquireExecutionLock();
+  std::stringstream s;
+  s << "Lsystem:\n";
+  s << "Axiom: " << axialTreeString(axiom_) << '\n';
+  s << "derivation length: " << derivationLength_ << '\n';
+  writeRuleGroups(s, true);
+  s << "endlsystem";
+  return s.str();
+}
+
+void Lsystem::writeRuleGroups(std::ostream& out, bool code) const
+{
+    out << "production:\n";
+    for (size_t id = 0; id < rules_.size(); ++id) {
+        if (id != 0) out << "group: " << id << "\nproduction:\n";
+        for (auto type : {eProduction, eDecomposition, eInterpretation}) {
+            const auto& rules = rules_[id].getGroup(type);
+            if (rules.empty()) continue;
+            if (type != eProduction) {
+                out << (type == eDecomposition ? "decomposition:\n" : "interpretation:\n");
+                if (id == 0) out << "maximum depth:" << (type == eDecomposition ? decompositionDepth_ : interpretationDepth_) << '\n';
+            }
+            for (const auto& owned : rules) {
+                auto* local = dynamic_cast<LsysRule*>(owned.get());
+                if (!local) { out << "# external production rule\n"; continue; }
+                auto& rule = *local;
+                out << (code ? rule.getCode() : rule.str()) << '\n';
+            }
+        }
+    }
+}
+
+bool
+Lsystem::isCompiled(){
+  const auto lock = acquireExecutionLock();
+  bool compiled = true;
+  forEachBackendRule([&](const LsysRule& rule) { compiled = compiled && rule.isCompiled(); });
+  return compiled;
+}
+
+void
+Lsystem::compile(){
+  const auto lock = acquireExecutionLock();
+  ContextMaintainer m(__context.get());
+  forEachBackendRule([](LsysRule& rule) { rule.compile(); });
+}
+
+void
+Lsystem::__importPyFunctions(){
+  ContextMaintainer m(__context.get());
+  forEachBackendRule([](LsysRule& rule) { if (!rule.isCompiled()) rule.importPyFunction(); });
+
+  // Host functions can escape independently of their rules and globals can
+  // be cleared in place. Keep their numeric pproduce IDs alive on the function.
+  if (!__context->__paramproductions) return;
+  using Owner = std::shared_ptr<const ParametricProductionList>;
+  object owner;
+  const boost::python::str productionName("pproduce");
+  Py_ssize_t pos = 0;
+  PyObject *key, *function;
+  while (PyDict_Next(__context->globals(), &pos, &key, &function)) {
+      if (!PyFunction_Check(function) || PyFunction_GetGlobals(function) != __context->globals()) continue;
+      // A reload may pass a previous helper back as a model parameter.
+      if (PyObject_HasAttrString(function, "__lpy_productions__")) continue;
+      object code(handle<>(borrowed(PyFunction_GetCode(function))));
+      const auto usesProduction = PySequence_Contains(object(code.attr("co_names")).ptr(), productionName.ptr());
+      if (usesProduction < 0) throw_error_already_set();
+      if (!usesProduction) continue;
+      if (owner.is_none()) {
+          auto templates = std::make_unique<Owner>(__context->__paramproductions);
+          owner = object(handle<>(PyCapsule_New(templates.get(), "lpy.productions", [](PyObject* capsule) {
+              delete static_cast<Owner*>(PyCapsule_GetPointer(capsule, "lpy.productions"));
+          })));
+          templates.release();
+      }
+      if (PyObject_SetAttrString(function, "__lpy_productions__", owner.ptr()) < 0)
+          throw_error_already_set();
+  }
+}
+
+void Lsystem::read(const std::string& filename, const boost::python::dict& parameters)
+{
+    readModel(filename, nullptr, parameters);
+}
+
+void Lsystem::reportModelReadError(const std::string& filename, const std::runtime_error& error) const
+{
+    const auto message = std::string(error.what()) == "cannot open file"
+        ? "No such file or directory." : error.what();
+    LsysError("'" + filename + "': " + message);
+}
+
+void Lsystem::set(const std::string& source, std::string* pycode, const boost::python::dict& parameters)
+{
+    setModelCode(source, pycode, parameters);
+}
+
+std::unique_ptr<Lsystem> Lsystem::loadModelSource(std::string source, const std::string& filename)
+{
+    auto system = std::make_unique<Lsystem>();
+    system->reloadModel(source, filename);
+    return system;
+}
+
+void Lsystem::reloadModel(const std::string& input, const std::string& filename, std::string* pycode,
+                          const boost::python::dict& parameters)
+{
+    auto source = input;
+    core::syntax::takeModelLanguage(source, filename, modelLanguage);
+
+    // Keep a previously exposed context alive across a successful reload.
+    // The core checkpoint still owns rollback of the rules, scene and metadata.
+    if (selfReference_.is_none()) {
+        loadInContext(source, filename, pycode, parameters);
+        return;
+    }
+    auto previous = __context;
+    const auto previousSelf = selfReference_;
+    auto next = std::make_shared<LocalContext>();
+    for (auto* option : previous->options)
+        if (auto* target = next->options.find(option->name))
+            target->setSelection(option->getCurrentValueId());
+    next->LsysContext::operator=(*previous);
+    const bool current = previous->isCurrent();
+    __context = next;
+    try {
+        loadInContext(source, filename, pycode, parameters);
+    } catch (...) {
+        __context = previous;
+        selfReference_ = previousSelf;
+        throw;
+    }
+    previous->reset_nproduction();
+    auto* locals = previous->__locals.ptr();
+    if (PyDict_GetItemString(locals, "__lsystem__") == previousSelf.ptr())
+        PyDict_DelItemString(locals, "__lsystem__");
+    if (current) {
+        previous->done();
+        next->makeCurrent();
+    }
+}
+
+void Lsystem::loadInContext(const std::string& source, const std::string& filename, std::string* pycode,
+                            const boost::python::dict& parameters)
+{
+    LsysContext& context = *__context;
+    const auto locals = context.__locals.copy();
+    handle<> globals(PyDict_Copy(context.globals()));
+    auto settings = std::tie(context.__warn_with_sharp_module,
+        context.__nbargs_of_starteach, context.__nbargs_of_start,
+        context.__nbargs_of_endeach, context.__nbargs_of_end, context.__paramproductions,
+        context.__multicore, context.turtle_in_interpretation, context.__remapSourceError, selfReference_);
+    auto previousSettings = std::apply([](const auto&... values) { return std::make_tuple(values...); }, settings);
+
+    auto& turtle = context.turtle;
+    auto& pyturtle = context.pyturtle();
+    if (!PyObject_HasAttrString(pyturtle.ptr(), "_params")) pyturtle.attr("clear_parameters")();
+    dict turtleAttributes = extract<dict>(pyturtle.attr("__dict__"))();
+    const auto savedTurtleAttributes = turtleAttributes.copy();
+    const auto materials = turtle.getColorList();
+    const auto surfaces = turtle.getSurfaceList();
+    const auto defaultStep = turtle.getDefaultStep();
+    const auto angleIncrement = turtle.getAngleIncrement();
+    const auto widthIncrement = turtle.getWidthIncrement();
+    const auto colorIncrement = turtle.getColorIncrement();
+
+    const auto restoreNamespace = [&] {
+        context.__locals.clear();
+        context.__locals.update(locals);
+        PyDict_Clear(context.globals());
+        if (PyDict_Update(context.globals(), globals.get()) < 0) throw_error_already_set();
+    };
+    const auto restoreResources = [&] {
+        settings = std::move(previousSettings);
+        turtleAttributes.clear();
+        turtleAttributes.update(savedTurtleAttributes);
+        turtle.setColorList(materials);
+        turtle.clearSurfaceList();
+        for (const auto& [name, surface] : surfaces) turtle.setSurface(name, surface);
+        turtle.setDefaultStep(defaultStep);
+        turtle.setAngleIncrement(angleIncrement);
+        turtle.setWidthIncrement(widthIncrement);
+        turtle.setColorIncrement(colorIncrement);
+    };
+
+    reloadWorkingModel(filename, [&] {
+        std::string generated;
+        if (!loadSource(source, pycode ? &generated : nullptr, parameters)) return false;
+        if (pycode) pycode->swap(generated);
+        return true;
+    }, restoreNamespace, restoreResources);
+}
+
+void Lsystem::restoreModelAfterLoadError(const std::function<void()>& restore)
+{
+    // Boost.Python leaves the exception in the interpreter while C++ unwinds.
+    PyObject *type, *value, *traceback;
+    PyErr_Fetch(&type, &value, &traceback);
+    handle<> savedType(allow_null(type));
+    handle<> savedValue(allow_null(value));
+    handle<> savedTraceback(allow_null(traceback));
+    restore();
+    PyErr_Restore(savedType.release(), savedValue.release(), savedTraceback.release());
+}
+
+void Lsystem::setFilename(const std::string& filename)
+{
+    __context->setObject("__file__", boost::python::object(filename));
+    __context->setObject("__name__", boost::python::object(sourceModuleName(filename)));
+}
+
+std::string Lsystem::getFilename() const
+{
+    if (!__context->hasObject("__file__")) return {};
+    return extract<std::string>(__context->getObject("__file__"));
+}
+
+LsysRule& Lsystem::__addRule(const std::string& source, int type, size_t group, int lineno,
+                            const core::ConsiderFilterPtr filter, const core::syntax::RuleNode* node)
+{
+    const auto kind = type == eDecomposition ? eDecomposition : type == eInterpretation ? eInterpretation : eProduction;
+    core::LsystemBuilder<LsysRule> builder(*this);
+    return builder.addRule(kind, group, filter, [&](std::size_t id, std::size_t groupId, char prefix) {
+        return prepareRule(source, lineno, id, groupId, prefix, node);
+    });
+}
+
+LsysRule Lsystem::prepareRule(const std::string& source, int lineno, std::size_t id, std::size_t group,
+                             char prefix, const core::syntax::RuleNode* node)
+{
+    LsysRule rule(id, group, prefix, lineno);
+    if (node) rule.setFromSyntax(*node, source);
+    else rule.set(source);
+    if (prefix == 'h' && !rule.isContextFree())
+        LsysWarning("Interpretation rules should be context free. Contexts not supported for multiple iterations.");
+    return rule;
+}
+
+void
+Lsystem::addProductionRule( const std::string& code, size_t group, const core::ConsiderFilterPtr filter ){
+    addRule(code, eProduction, group, filter);
+}
+
+void
+Lsystem::addDecompositionRule( const std::string& code, size_t group, const core::ConsiderFilterPtr filter ){
+    addRule(code, eDecomposition, group, filter);
+}
+
+void
+Lsystem::addInterpretationRule( const std::string& code, size_t group, const core::ConsiderFilterPtr filter ){
+    addRule(code, eInterpretation, group, filter);
+}
+
+void Lsystem::addRule(const LsysRule& rule, int type, size_t group)
+{
+    const auto kind = type == eDecomposition ? eDecomposition : type == eInterpretation ? eInterpretation : eProduction;
+    if (kind == eInterpretation && !rule.isContextFree())
+        LsysWarning("Interpretation rules should be context free. Contexts not supported for multiple iterations.");
+    registerRule(rule, kind, group);
+}
+
+void Lsystem::addRule(const std::string& rule, int type, size_t group, const core::ConsiderFilterPtr filter)
+{
+    ContextMaintainer context(__context.get());
+    __addRule(rule, type, group, -1, filter).compile();
+}
+
+void Lsystem::addSubLsystem(const std::string& lfile)
+{
+	addSubLsystem(Lsystem(lfile));
+}
+
+void Lsystem::importSubLsystem(const std::string& lfile)
+{
+    importSubLsystem(Lsystem(lfile));
+}
+
+void Lsystem::importSubLsystem(const Lsystem& subsystem)
+{
+    addRulesFrom(subsystem);
+    if (this != &subsystem) {
+        context()->importContext(*subsystem.context());
+        if (selfReference_.is_none()) clearBackendState();
+        else __context->setObject("__lsystem__", selfReference_);
+    }
+}
+
+pgl_hash_map_string<std::string> Lsystem::get_rule_fonction_table() const
+{
+  pgl_hash_map_string<std::string> result;
+  forEachBackendRule([&](const LsysRule& rule) { result[rule.functionName()] = rule.name(); });
+  return result;
+}
+
+void Lsystem::setDebugger(DebuggerPtr debugger, boost::python::object owner)
+{
+    if (!debugger) {
+        clearDebugger();
+        return;
+    }
+    // A step can outlive registration if a callback detaches the debugger.
+    auto lifetime = std::make_shared<std::pair<DebuggerPtr, boost::python::object>>(debugger, std::move(owner));
+    Base::setDebugger({lifetime, &*debugger});
+}
+
+Lsystem::RuleAttempt Lsystem::recoverProductionError(Base::Debugger& debugger, Iterator first, Iterator last,
+        core::AxialTree& output, const LsysRule& rule, const ArgList& captures, eDirection direction)
+{
+    try {
+        throw;
+    } catch (const error_already_set&) {
+        if (!debugger.error_match(first, last, output, &rule, captures)) throw;
+        PyErr_Clear();
+        return direction == eForward ? RuleAttempt::IgnoredError : RuleAttempt::Declined;
+    }
+}
+
+bool Lsystem::acceptsForeignProductionRule(const core::LsysRule& rule) const
+{
+    return dynamic_cast<const cpp::LsysRule*>(&rule) != nullptr;
+}
+
+bool Lsystem::supportsParallelSource(const core::AxialTree& source) const
+{
+    return std::all_of(source.cbegin(), source.cend(), cpp::hasNativeOrAbsentArguments);
+}
+
+std::size_t Lsystem::requestedProductionThreadCount() const
+{
+    const auto configured = productionThreadCount();
+    if (configured > 1 || !__context->multicoreProcessing()) return configured;
+    static const auto available = std::max(1u, std::thread::hardware_concurrency());
+    return available;
+}
+
+struct TurtleStepInterpreter : core::render::RuleInterpreter<ArgList> {
+    TurtleStepInterpreter(core::render::TreeInterpreter interpreter, PrepareArguments prepare,
+                          PglTurtle& turtle, LsysContext& context)
+        : RuleInterpreter(std::move(interpreter), std::move(prepare)), context(context),
+          viewerTurtle(turtle), timer(context.get_animation_timestep()) {}
+
+    bool earlyReturn() const { return context.isEarlyReturnEnabled(); }
+    void start() { TreeInterpreter::start(); context.enableEarlyReturn(false); }
+    void stop() {
+        if (earlyReturn()) { turtle.reset(); return; }
+        TreeInterpreter::stop();
+        timer.touch();
+        lpy::python::plot(viewerTurtle.getScene());
+        displayMessage("");
+    }
+    void interpret(core::ParamModule& module) {
+        TreeInterpreter::interpret(module);
+        timer.touch();
+        if (module.getClass()->isPredefined()) lpy::python::plot(viewerTurtle.partialView());
+        displayMessage(moduleString(module));
+        timer.setTimeStep(context.get_animation_timestep());
+    }
+private:
+    LsysContext& context;
+    PglTurtle& viewerTurtle;
+    PGL(Sequencer) timer;
+};
+void Lsystem::validateRuleGroup(std::size_t group) const
+{
+    if (group > nbGroups()) LsysWarning("Group not valid.");
+}
+
+void
+Lsystem::turtle_interpretation( core::AxialTree& workstring, PGL::Turtle& t )
+{
+  const auto lock = acquireExecutionLock();
+  __turtle_interpretation(workstring,t);
+}
+
+void Lsystem::stepInterpretation(core::AxialTree& source)
+{
+    const auto lock = acquireExecutionLock();
+    auto& turtle = __context->turtle;
+    runInterpretation(source, InterpretationMode::Stepped, [&] {
+        return TurtleStepInterpreter(commandInterpreter(turtle), prepareInterpretationRuleArguments(turtle),
+                                     turtle, *__context);
+    });
+}
+
+Lsystem::PrepareInterpretationArguments Lsystem::prepareInterpretationRuleArguments() const
+{
+    if (!__context->turtle_in_interpretation) return {};
+    // Rules can receive a turtle without executing any of the tree's commands.
+    const object turtle = boost::python::import("openalea.plantgl.algo").attr("PglTurtle")();
+    return [turtle](ArgList& args) { args.push_front(turtle); };
+}
+
+Lsystem::PrepareInterpretationArguments Lsystem::prepareInterpretationRuleArguments(PGL::Turtle& turtle) const
+{
+    return prepareTurtleArgument(&turtle == &__context->turtle ? __context->pyturtle() : object(boost::cref(turtle)));
+}
+
+Lsystem::PrepareInterpretationArguments Lsystem::prepareTurtleArgument(boost::python::object turtle) const
+{
+    return [this, turtle = std::move(turtle)](ArgList& args) {
+        if (__context->turtle_in_interpretation) args.push_front(turtle);
+    };
+}
+
+void Lsystem::__turtle_interpretation(core::AxialTree& source, PGL::Turtle& turtle, boost::python::object pyturtle)
+{
+    runInterpretation(source, InterpretationMode::Render, [&] {
+        if (!source.empty() && pyturtle.is_none()) pyturtle = object(boost::cref(turtle));
+        return InterpretationInterpreter(commandInterpreter(turtle), prepareTurtleArgument(std::move(pyturtle)));
+    });
+}
+
+void Lsystem::forceRelease()
+{
+    if (isRunning()) executionContext().stop();
+}
+/*---------------------------------------------------------------------------*/
+
+Lsystem::Debugger::~Debugger()  { }
+
+/*---------------------------------------------------------------------------*/
+
+} // namespace lpy::python

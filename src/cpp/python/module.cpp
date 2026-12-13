@@ -1,0 +1,312 @@
+/* ---------------------------------------------------------------------------
+ #
+ #       L-Py: L-systems in Python
+ #
+ #       Copyright 2003-2008 UMR Cirad/Inria/Inra Dap - Virtual Plant Team
+ #
+ #       File author(s): F. Boudon (frederic.boudon@cirad.fr)
+ #
+ # ---------------------------------------------------------------------------
+ #
+ #                      GNU General Public Licence
+ #
+ #       This program is free software; you can redistribute it and/or
+ #       modify it under the terms of the GNU General Public License as
+ #       published by the Free Software Foundation; either version 2 of
+ #       the License, or (at your option) any later version.
+ #
+ #       This program is distributed in the hope that it will be useful,
+ #       but WITHOUT ANY WARRANTY; without even the implied warranty of
+ #       MERCHANTABILITY or FITNESS For A PARTICULAR PURPOSE. See the
+ #       GNU General Public License for more details.
+ #
+ #       You should have received a copy of the GNU General Public
+ #       License along with this program; see the file COPYING. If not,
+ #       write to the Free Software Foundation, Inc., 59
+ #       Temple Place - Suite 330, Boston, MA 02111-1307, USA.
+ #
+ # ---------------------------------------------------------------------------
+ */
+
+
+#include "../core/keywordarguments.h"
+#include "module.h"
+#include "patternmodule.h"
+#include "matching.h"
+#include "lsyscontext.h"
+#include "lpy_parser.h"
+#include "../core/tracker.h"
+#include "packedargs.h"
+#include <sstream>
+#include <plantgl/math/util_vector.h>
+#include <plantgl/python/pyseq_iterator.h>
+
+namespace lpy::python {
+
+using namespace boost::python;
+
+/*---------------------------------------------------------------------------*/
+
+boost::python::object getFunctionRepr() { return GlobalContext::getFunctionRepr(); }
+
+/*---------------------------------------------------------------------------*/
+
+// #include <iostream>
+
+#define appendParam(args,p) args.push_back(p)
+
+/*---------------------------------------------------------------------------*/
+
+void processArgList(core::ModuleClassPtr mclass, ParamModule::ParameterList& args, boost::python::object arg, size_t start = 0){
+    extract<boost::python::dict> isdict(arg);
+    if (!isdict.check()){
+        PySeqIterator iter_obj( arg);
+        for(size_t i = 0; i < start && iter_obj.is_valid(); ++i) iter_obj.next();
+        while( iter_obj.is_valid() ) appendParam(args,iter_obj.next( ));
+    }
+    else {
+        const auto entries = isdict().items();
+        const auto count = len(entries);
+        std::vector<std::string> names;
+        names.reserve(count);
+        for (Py_ssize_t i = 0; i < count; ++i)
+            names.push_back(extract<std::string>(entries[i][0])());
+        const std::vector<std::string_view> views(names.begin(), names.end());
+        try {
+            const auto positions = core::keywordArgumentPositions(*mclass, args.size(), views);
+            if (!positions.empty()) args.resize(args.size() + positions.size());
+            for (std::size_t i = 0; i < positions.size(); ++i)
+                args.at(positions[i]) = entries[i][1];
+        } catch (const std::invalid_argument& error) {
+            LsysError(error.what());
+        }
+    }
+}
+
+void processLastArg(core::ModuleClassPtr mclass, ParamModule::ParameterList& args, boost::python::object arg){
+	extract<PackedArgs> pka(arg);
+	if(pka.check()){ 
+		processArgList(mclass,args,pka().args);
+	}
+	else { appendParam(args,arg); }
+}
+
+void processConstruction(ParamModule& module, 
+					ParamModule::ParameterList& args, 
+					boost::python::object arg, size_t start = 0){
+  if(module.getClass() == core::ModuleClass::New)
+  {
+	  module.setName(extract<std::string>(arg[start]));
+	  start += 1;
+  }
+  size_t l = len(arg);
+  if (l > 0) {
+      args.reserve(l);
+
+      for(size_t i = start; i < l-1; ++i){
+        appendParam(args,arg[i]); 
+      }
+      if(l > start){processLastArg(module.getClass(), args,arg[l-1]);}
+  }
+}
+
+
+/*---------------------------------------------------------------------------*/
+
+ParamModule::ParamModule():
+BaseType() {}
+
+ParamModule::ParamModule(size_t classid):
+    BaseType(classid) {
+    }
+
+ParamModule::ParamModule(const std::string& name) :
+    BaseType() 
+{
+  std::string::const_iterator _it = name.begin();
+  while(_it != name.end() && *_it != '(')_it++;
+  if(_it == name.end()){
+	setName(name);
+  }
+  else {
+	setName(std::string(name.begin(),_it));
+	_it++;
+	if(_it != name.end()){
+	  std::string::const_iterator _it2 = name.end()-1;
+	  while(_it2 != _it && *_it2 != ')')_it2--;
+      object o = LsysContext::currentContext()->evaluate('['+std::string(_it,_it2)+']');
+	  if(o != object()) processConstruction(*this,__args(),extract<list>(o)());
+	}
+  }
+}
+
+ParamModule::ParamModule(size_t classid, const std::string& args):
+    BaseType(classid) 
+{
+	if (!args.empty()){
+      object o = LsysContext::currentContext()->evaluate('['+args+']');
+	  if(o != object()){
+		processConstruction(*this,__args(),extract<list>(o)());
+	  }
+	}
+}
+
+
+ParamModule::ParamModule(const ParamModule& mod):
+BaseType(mod)  {}
+
+ParamModule::ParamModule(const std::string& name, const boost::python::list& arg):
+BaseType(name) 
+{ processConstruction(*this,__args(),arg); }
+
+ParamModule::ParamModule(size_t classid, const boost::python::list& arg):
+BaseType(classid) 
+{ processConstruction(*this,__args(),arg); }
+
+
+
+ParamModule::ParamModule(const core::ModuleClassPtr m,
+              const boost::python::tuple& args):
+    BaseType(m) 
+{ processConstruction(*this,__args(),args); }
+
+
+ParamModule::ParamModule(boost::python::tuple t):
+ BaseType() 
+{  
+  extract<size_t> id_extract(t[0]);
+  if (id_extract.check()) setClass(id_extract());
+  else setName(extract<std::string>(t[0]));
+  processConstruction(*this,__args(),t,1);
+}
+
+
+ParamModule::ParamModule(boost::python::list t):
+ BaseType() 
+{ 
+  extract<size_t> id_extract(t[0]);
+  if (id_extract.check())setClass(id_extract());
+  else setName(extract<std::string>(t[0]));
+  processConstruction (*this,__args(),t,1);
+}
+
+ParamModule::ParamModule(const std::string& name, 
+						 const boost::python::object& a):
+BaseType(name) { processLastArg(getClass(),__args(),a); }
+
+ParamModule::ParamModule(const std::string& name, 
+						 const boost::python::object& a,
+						 const boost::python::object& b):
+BaseType(name) { appendParam(__args(),a); processLastArg(getClass(), __args(),b); }
+
+ParamModule::ParamModule(const std::string& name, 
+						 const boost::python::object& a,
+						 const boost::python::object& b,
+						 const boost::python::object& c):
+BaseType(name) 
+{ appendParam(__args(),a); appendParam(__args(),b); processLastArg(getClass(),__args(),c); }
+
+ParamModule::ParamModule(const std::string& name, 
+						 const boost::python::object& a,
+						 const boost::python::object& b,
+						 const boost::python::object& c,
+						 const boost::python::object& d):
+BaseType(name) 
+ { appendParam(__args(),a); appendParam(__args(),b); 
+			  appendParam(__args(),c); processLastArg(getClass(), __args(),d); }
+
+ParamModule::ParamModule(const std::string& name, 
+						 const boost::python::object& a,
+						 const boost::python::object& b,
+						 const boost::python::object& c,
+						 const boost::python::object& d,
+						 const boost::python::object& e):
+BaseType(name)
+{ appendParam(__args(),a); appendParam(__args(),b); 
+  appendParam(__args(),c); appendParam(__args(),d);
+  processLastArg(getClass(), __args(),e); }
+
+
+
+ParamModule::~ParamModule() 
+{ 
+}
+
+void ParamModule::appendArgumentList(const boost::python::object& arglist) 
+{
+    processArgList(getClass(),__args(),arglist);
+}
+
+
+
+int 
+ParamModule::_getInt(int i) const 
+{ 
+	const ParameterList& p = __constargs();
+	assert(p.size() > i);
+    extract<int> ext(p[i]); 
+    if (!ext.check()){
+        std::stringstream str;
+        str << "Invalid type for " << i << "th parameter in module '" << name() << "'. Looking for int.";
+        LsysError(str.str());
+    }         
+    return ext();
+}
+
+real_t 
+ParamModule::_getReal(int i) const 
+{ 
+	const ParameterList& p = __constargs();
+	assert(p.size() > i);
+   extract<real_t> ext(p[i]); 
+    if (!ext.check()){
+        std::stringstream str;
+        str << "Invalid type for " << i << "th parameter in module '" << name() << "'. Looking for float.";
+        LsysError(str.str());
+    }         
+    return ext();
+}
+
+bool ParamModule::_getBool(int i) const
+{
+	const ParameterList& p = __constargs();
+	assert(p.size() > i);
+    extract<bool> ext(p[i]); 
+    if (!ext.check()){
+        std::stringstream str;
+        str << "Invalid type for " << i << "th parameter in module '" << name() << "'. Looking for bool.";
+        LsysError(str.str());
+    }         
+    return ext();
+}
+
+
+std::string 
+ParamModule::_getString(int i) const 
+{ 
+	const ParameterList& p = __constargs();
+	assert(p.size() > i);
+	extract<char const*>ext(p[i]);
+    if (!ext.check()){
+        std::stringstream str;
+        str << "Invalid type for " << i << "th parameter in module '" << name() << "'. Looking for string.";
+        LsysError(str.str());
+    }
+	char const* c_str = ext();
+	if (!c_str) 
+		return std::string("");
+    else return std::string(c_str);
+}
+
+/*---------------------------------------------------------------------------*/
+
+bool ParamModule::match(const std::string& _name, size_t nbargs) const
+{ return name() == _name && argSize() == nbargs; }
+
+bool ParamModule::match(const PatternModule& pattern) const 
+{ ArgList l; return MatchingEngine::module_match(*this,pattern,l); }
+
+bool ParamModule::match(const PatternModule& pattern, ArgList& l) const 
+{ return MatchingEngine::module_match(*this,pattern,l); }
+
+} // namespace lpy::python

@@ -31,10 +31,11 @@
 #include <boost/python.hpp>
 #include <plantgl/python/export_list.h>
 
-#include "lpy_parser.h"
+#include "python/lpy_parser.h"
+
+namespace lpy::python::wrapper {
 
 using namespace boost::python;
-LPY_USING_NAMESPACE
 
 /* ----------------------------------------------------------------------- */
 std::string getInitialisationBeginTag() { return LpyParsing::InitialisationBeginTag; }
@@ -70,3 +71,5 @@ void export_parser()
 	;
 
 }
+
+} // namespace lpy::python::wrapper

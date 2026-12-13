@@ -1,0 +1,34 @@
+# Bounded copy of share/examples/ex_lsystem5.lpy for exact native int64 arithmetic.
+from math import *
+
+
+Axiom: A
+
+consider: K
+derivation length: 3
+production:
+
+A :
+    for i in range(40):
+      nproduce K(1,i)
+
+K(x,i)K(y,j) << K(z,m) :
+	if(z == 1):
+		produce K(x+y,m)
+
+homomorphism:
+
+K(x,i):
+	logx = log(x)
+	if(logx < 1):
+		logx = 1
+	if i % 4 == 0:
+		produce [F(logx)f(1)@L(str(x))]&(90)F(logx)^(90)
+	elif i % 4 == 1:
+		produce [F(logx)f(1)@L(str(x))]+(90)F(logx)-(90)
+	elif i % 4 == 2:
+		produce [F(logx)f(1)@L(str(x))]^(90)F(logx)&(90)
+	elif i % 4 == 3:
+		produce [F(logx)f(1)@L(str(x))]-(90)F(logx)+(90)
+
+endlsystem

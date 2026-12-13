@@ -28,12 +28,13 @@
  # ---------------------------------------------------------------------------
  */
 
-#include "nodemodule.h"
+#include "python/nodemodule.h"
 #include <plantgl/python/export_list.h>
+
+namespace lpy::python::wrapper {
 
 using namespace boost::python;
 #define bp boost::python
-LPY_USING_NAMESPACE
 
 
 bp::object translate_node(const NodeModule& res) {
@@ -58,7 +59,7 @@ bp::object py_components_at_scale(const NodeModule* obj, int s) { return transla
 
 void export_NodeModule(){
 
-	class_<NodeModule,  bases<ParamModule> >("NodeModule",no_init)
+	class_<NodeModule,  bases<core::ParamModule> >("NodeModule",no_init)
 	.def("parent", &py_parent)
 	.def("children", &py_children)
 	.def("lateral_children", &py_lateral_children)
@@ -73,3 +74,5 @@ void export_NodeModule(){
 	;
 
 }
+
+} // namespace lpy::python::wrapper

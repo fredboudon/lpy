@@ -31,17 +31,45 @@
 #include <iostream>
 #include <boost/python.hpp>
 #include "export_lsystem.h"
-#include "moduleclass.h"
-#include "lsyscontext.h"
-#include "lpyrun.h"
-#include "tracker.h"
+#include "export_api.h"
+#include "cpp/lsystem.h"
+#include "python/lsystem.h"
+#include "core/model_loader.h"
+#include "cpp/export_cpp.h"
+#include "python/module.h"
+#include "python/lsyscontext.h"
+#include "python/lpyrun.h"
+#include "core/tracker.h"
+#include "core/lsystem.h"
 
 #include <Python.h>
 
 #include <plantgl/gui/base/application.h>
 
 using namespace boost::python;
-LPY_USING_NAMESPACE
+namespace lpy::python::wrapper {
+
+namespace {
+
+template<class System>
+object wrapModel(std::unique_ptr<System> system)
+{
+    using Wrap = typename manage_new_object::apply<System*>::type;
+    return object(handle<>(Wrap{}(system.release())));
+}
+
+object load_model(const object& filename)
+{
+    static const auto registry = [] {
+        core::ModelLoaderRegistry<object> loaders;
+        loaders.registerBackend<python::Lsystem>(wrapModel<python::Lsystem>);
+        loaders.registerBackend<cpp::Lsystem>(wrapModel<cpp::Lsystem>);
+        return loaders;
+    }();
+    return registry.load(filesystem_path(filename));
+}
+
+} // namespace
 
 void cleanLpy() 
 {
@@ -52,23 +80,32 @@ void cleanLpy()
     // printf("Clean LPy ... \n");
 #ifdef TRACKER_ENABLED
     std::cerr << "****** pre-cleaning *******" << std::endl;
-    Tracker::printReport();
+    core::Tracker::printReport();
 #endif
-    ModuleClassTable::clearModuleClasses ();
+    python::clearModuleClasses();
     ViewerApplication::exit ();
     GlobalContext::cleanup();
     LsysContext::cleanContexts();
 #ifdef TRACKER_ENABLED
     std::cerr << "****** post-cleaning ******" << std::endl;
-    Tracker::printReport();
+    core::Tracker::printReport();
 #endif
     // printf("Clean LPy ... done\n");
 }
 
 
+} // namespace lpy::python::wrapper
+
 BOOST_PYTHON_MODULE(__lpy_kernel__)
 {
+    using namespace lpy::python;
+    using namespace lpy::python::wrapper;
+    using namespace lpy::cpp::wrapper;
     Lpy_Initialize();
+    initializeModuleClasses();
+    register_exception_translator<lpy::core::ConcurrentExecution>(+[](const lpy::core::ConcurrentExecution& error) {
+        PyErr_SetString(PyExc_ValueError, error.what());
+    });
     
 	export_Options();
 	export_ModuleClass();
@@ -86,5 +123,13 @@ BOOST_PYTHON_MODULE(__lpy_kernel__)
 	export_parser();
     export_StringMatching();
     export_Debugger();
+    export_cpp_modules();
+    export_cpp_patterns();
+    export_cpp_matching();
+    export_cpp_lsyscontext();
+    export_cpp_lsysrule();
+    export_cpp_lsystem();
+    def("load_model", &load_model, arg("filename"),
+        "Load an L-system using its %language header or its legacy file extension.");
 	def("cleanLpy",&cleanLpy);
 };

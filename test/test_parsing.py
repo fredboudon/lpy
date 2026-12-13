@@ -1,19 +1,23 @@
 from openalea.lpy import *
 import traceback as tb
+from string import ascii_letters
+
+import pytest
 
 def test_lstring2py():
-	""" Test use of lstring2py """
-	l = LsysContext()
-	l.makeCurrent()
-	declare('tralala,toto')
-	lstr = 'FF[+F]tralala(2)[toto]'
-	l = eval(lstring2py(lstr))
-	print(l)
-	assert len(l) == 10
-	ax = AxialTree(l)
-	assert len(ax) == 10
-	ax = AxialTree(lstr)
-	assert len(ax) == 10
+    """Test conversion while the declared module classes are active."""
+    context = LsysContext()
+    context.makeCurrent()
+    try:
+        declare("tralala,toto")
+        source = "FF[+F]tralala(2)[toto]"
+        modules = eval(lstring2py(source))
+        assert len(modules) == 10
+        assert len(AxialTree(modules)) == 10
+        assert len(AxialTree(source)) == 10
+    finally:
+        context.done()
+
 
 lcode = """
 # produce A
@@ -49,24 +53,23 @@ def test_parsingcorrespondance():
     # It work only because rules are simple and do not necessitate new lines of code.
     assert lcode.count('\n') == pycode.count('\n') and "lines correspondance is maybe not preserved." 
 
-fakecode = """
-Axiom: A
+def test_options_init():
+    # Earlier tests can register single-letter modules in the shared table.
+    table = ModuleClassTable.get()
+    symbol = next(name for name in ascii_letters if table.find(name) is None)
+    code = f"""
+Axiom: {symbol}
 ###### INITIALISATION ######
-def """+LsysContext.InitialisationFunctionName+"""(context):
-	context.options.setSelection("Module declaration",1)
+def {LsysContext.InitialisationFunctionName}(context):
+    context.options.setSelection("Module declaration", "Mandatory")
 """
+    lsys = Lsystem()
+    with pytest.raises(SyntaxError, match=f"Invalid symbol '{symbol}'"):
+        lsys.setCode(code)
 
-def test_options_init(verbose = False):
-    l = Lsystem()
-    try:
-        l.set(fakecode)
-        raised = False
-    except:
-        if verbose:
-            tb.print_exc()
-        raised = True
-    if not raised:
-        raise Exception('Parsing options were not respected')
+    lsys.setCode(f"module {symbol}\n{code}")
+    assert lsys.axiom[0].name == symbol
+
 
 def test_format_reading(verbose = False):
     version = 2.5
@@ -113,6 +116,60 @@ def test_multi_line_production(verbose = False):
         lineno = tb.extract_tb(sys.exc_info()[2])[-1][1]
         assert lineno == 10
         
+
+
+def test_python_builds_rules_and_host_code_in_tree_order(tmp_path):
+    fragment = tmp_path / "fragment.lpy"
+    fragment.write_text('events.append("paste")\n')
+    source = f'''\
+events = ["before"]
+%pastefile {fragment}
+note = """
+production:
+module DocstringOnly
+endlsystem
+"""
+module OrderedTreeNode(weight), OrderedTreeResult(value), OrderedTreeDrawing(value), Tail
+events.append(OrderedTreeNode.name)
+def open_branch():
+    nproduce [
+Axiom:
+    nproduce OrderedTreeNode(seed)
+    produce Tail
+derivation length: 1
+production:
+group 1:
+OrderedTreeNode(x):
+    produce OrderedTreeNode(x + 100)
+endgroup
+OrderedTreeNode(x):
+    produce OrderedTreeNode(x + 1)
+decomposition:
+maximum depth: 1
+OrderedTreeNode(x):
+    produce OrderedTreeResult(x)
+interpretation:
+maximum depth: 1
+OrderedTreeResult(x):
+    produce OrderedTreeDrawing(x)
+endlsystem
+events.append("after")
+###### INITIALISATION ######
+def __initialiseContext__(context):
+    context["seed"] = 4
+'''
+    system = Lsystem()
+    generated = system.setCode(source, debug=True)
+    main_source = source.split("###### INITIALISATION ######", 1)[0]
+    assert generated.count("\n") == main_source.count("\n")
+    assert system.context()["events"] == ["before", "paste", "OrderedTreeNode", "after"]
+    assert system.nbProductionRules(1) == 1
+    assert system.nbProductionRules() == system.nbDecompositionRules() == system.nbInterpretationRules() == 1
+    result = system.derive()
+    drawing = system.interpret(result)
+    assert [(module.name, module.args) for module in drawing] == [("OrderedTreeDrawing", [5]), ("Tail", [])]
+
+
 if __name__ == '__main__':    
     test_func = [ (n,v) for n,v in list(globals().items()) if 'test' in n]
     test_func.sort(lambda x,y : cmp(x[1].__code__.co_firstlineno,y[1].__code__.co_firstlineno))

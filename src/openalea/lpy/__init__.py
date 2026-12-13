@@ -147,22 +147,22 @@ class LsystemIterator:
 def __make_iter(lsystem): return LsystemIterator(lsystem)
 
 
-Lsystem.__iter__ = __make_iter
+Lsystem.__iter__ = LsystemCpp.__iter__ = __make_iter
 del __make_iter
 
 def lsystem_iter(self, *args): 
     """
-    Lsystem.derivations(nbiterations) -> LsystemIterator
-    Lsystem.derivations(start, nbiterations[, step]) -> LsystemIterator
+    derivations([stop]) -> LsystemIterator
+    derivations(start, stop[, step]) -> LsystemIterator
 
-    Return an iterator that produces a sequence of Lstring from the Lsystem from start (inclusive)
-    to stop (inclusive) by step.
+    Yield trees at step numbers from start through stop at the given interval.
+    The axiom is step zero. By default, stop is the derivation length.
     """
     if len(args) == 0 : return LsystemIterator(self)
     elif len(args) == 1 : return LsystemIterator(self, 0, args[0])
     else: return LsystemIterator(self, *args)
 
-Lsystem.derivations = lsystem_iter
+Lsystem.derivations = LsystemCpp.derivations = lsystem_iter
 del lsystem_iter
 
 

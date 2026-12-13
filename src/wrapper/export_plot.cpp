@@ -28,8 +28,8 @@
  # ---------------------------------------------------------------------------
  */
 
-#include "plot.h"
-#include "axialtree.h"
+#include "python/plot/plot.h"
+#include "python/axialtree_io.h"
 
 #include <boost/python.hpp>
 #include <plantgl/scenegraph/pgl_version.h>
@@ -38,18 +38,19 @@
 #endif
 #include <plantgl/python/extract_list.h>
 
+namespace lpy::python::wrapper {
+
 using namespace boost::python;
-LPY_USING_NAMESPACE
 PGL_USING_NAMESPACE
 
 /* ----------------------------------------------------------------------- */
 
-object generateScene(AxialTree& a,PglTurtle& t){
-    ScenePtr sc = LPY::scene(a,t);
+object generateScene(core::AxialTree& a,PglTurtle& t){
+    ScenePtr sc = lpy::python::scene(a,t);
     return object(sc);
 }
 
-object generateScene1(AxialTree& a){
+object generateScene1(core::AxialTree& a){
     PglTurtle t;
     return generateScene(a,t);
 }
@@ -108,11 +109,13 @@ void pyCleanPlotter(){
 
 void export_plot()
 {
-  def("plot",(void(*)(AxialTree&,PglTurtle&))&LPY::plot);
-  def("plot",(void(*)(AxialTree&))&LPY::plot);
+  def("plot",(void(*)(core::AxialTree&,PglTurtle&))&lpy::python::plot);
+  def("plot",(void(*)(core::AxialTree&))&lpy::python::plot);
   def("generateScene",&generateScene);
   def("generateScene",&generateScene1);
   def("registerPlotter",&pyRegisterPlotter);
   def("cleanPlotter",&pyCleanPlotter);
 
 }
+
+} // namespace lpy::python::wrapper

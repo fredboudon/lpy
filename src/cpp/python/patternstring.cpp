@@ -1,0 +1,143 @@
+/* ---------------------------------------------------------------------------
+ #
+ #       L-Py: L-systems in Python
+ #
+ #       Copyright 2003-2008 UMR Cirad/Inria/Inra Dap - Virtual Plant Team
+ #
+ #       File author(s): F. Boudon (frederic.boudon@cirad.fr)
+ #
+ # ---------------------------------------------------------------------------
+ #
+ #                      GNU General Public Licence
+ #
+ #       This program is free software; you can redistribute it and/or
+ #       modify it under the terms of the GNU General Public License as
+ #       published by the Free Software Foundation; either version 2 of
+ #       the License, or (at your option) any later version.
+ #
+ #       This program is distributed in the hope that it will be useful,
+ #       but WITHOUT ANY WARRANTY; without even the implied warranty of
+ #       MERCHANTABILITY or FITNESS For A PARTICULAR PURPOSE. See the
+ #       GNU General Public License for more details.
+ #
+ #       You should have received a copy of the GNU General Public
+ #       License along with this program; see the file COPYING. If not,
+ #       write to the Free Software Foundation, Inc., 59
+ #       Temple Place - Suite 330, Boston, MA 02111-1307, USA.
+ #
+ # ---------------------------------------------------------------------------
+ */
+
+
+#include "patternstring.h"
+#include "lpy_parser.h"
+#include "../core/tracker.h"
+
+#include <plantgl/tool/util_string.h>
+
+namespace lpy::python {
+
+/*---------------------------------------------------------------------------*/
+
+
+PatternString::PatternString() : PatternBase(){  IncTracker(PatternString) }
+PatternString::PatternString(const PatternModule& m ) : PatternBase(){ IncTracker(PatternString) append(m); }
+PatternString::PatternString(const_iterator beg, const_iterator end) : PatternBase(beg,end) { IncTracker(PatternString) }
+
+PatternString::~PatternString() { DecTracker(PatternString) }
+
+PatternString::PatternString(const PatternString& s) : PatternBase(s) {  IncTracker(PatternString) }
+
+
+
+PatternString::PatternString(const std::string& s, int lineno) : PatternBase(LpyParsing::parsePattern(s, lineno)) {
+    IncTracker(PatternString)
+}
+
+std::vector<std::string> PatternString::getVarNames() const
+{ return PatternBase::getVarNames(); }
+
+size_t PatternString::getVarNb() const
+{ return PatternBase::getVarNb(); }
+
+void PatternString::setUnnamedVariables()
+{ PatternBase::setUnnamedVariables(); }
+
+void PatternString::setUnnamedVariable(size_t capture)
+{ PatternBase::setUnnamedVariable(capture); }
+
+std::vector<size_t> PatternString::getFirstClassId() const
+{ return PatternBase::getFirstClassId(); }
+
+std::vector<size_t> PatternString::getLastClassId() const
+{ return PatternBase::getLastClassId(); }
+
+std::string PatternString::str() const
+{ return PatternBase::str(); }
+
+std::string PatternString::repr() const
+{ return PatternBase::repr(); }
+
+/*---------------------------------------------------------------------------*/
+
+
+PatternStringManager * PatternStringManager::Instance(0);
+
+PatternStringManager& PatternStringManager::get()
+{
+	if (PatternStringManager::Instance == NULL)
+		PatternStringManager::Instance = new PatternStringManager();
+	return *PatternStringManager::Instance;
+}
+
+PatternStringManager::~PatternStringManager()
+{
+}
+
+PatternStringManager::PatternStringManager():
+	__patterns(), __free_indices()
+{
+}
+
+
+const PatternString& PatternStringManager::get_pattern(size_t pid)
+{
+	if (pid < __patterns.size())
+	{
+		return __patterns[pid];
+	}
+	else
+	{
+		std::string msg("Cannot find parametric production ");
+		msg += TOOLS(number(pid));
+		LsysError(msg);
+		return __nullpattern;
+	}
+}
+
+size_t PatternStringManager::register_pattern(const PatternString& pattern)
+{
+	size_t pid;
+	if (__free_indices.empty()){
+		pid = __patterns.size();
+		__patterns.push_back(pattern);
+	}
+	else {
+		pid = __free_indices.front();
+		__free_indices.pop();
+		__patterns[pid] = pattern;
+	}
+	return pid;
+}
+
+void PatternStringManager::remove_pattern(size_t pid)
+{
+	if (pid == __patterns.size())
+		__patterns.pop_back();
+	else {
+		__free_indices.push(pid);
+		__patterns[pid] = PatternString();
+	}
+}
+
+} // namespace lpy::python

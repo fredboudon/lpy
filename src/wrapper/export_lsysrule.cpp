@@ -28,18 +28,20 @@
  # ---------------------------------------------------------------------------
  */
 
-#include "lsysrule.h"
-#include "lsyscontext.h"
+#include "export_api.h"
+#include "python/lsysrule.h"
+#include "python/lsyscontext.h"
 using namespace boost::python;
 #include <string>
 # include <boost/python/suite/indexing/vector_indexing_suite.hpp>
 #include <plantgl/python/export_list.h>
 
-LPY_USING_NAMESPACE
+namespace lpy::python::wrapper {
 
-AxialTree::const_iterator getPos(const AxialTree& tree, int pos){
+
+core::AxialTree::const_iterator getPos(const core::AxialTree& tree, int pos){
   if(pos < 0)pos += tree.size();
-  AxialTree::const_iterator beg = tree.begin();
+  core::AxialTree::const_iterator beg = tree.begin();
   if(pos > 0 && pos < tree.size())beg += pos;
   else if(pos != 0){
 	PyErr_SetString(PyExc_IndexError, "index out of range");
@@ -49,55 +51,55 @@ AxialTree::const_iterator getPos(const AxialTree& tree, int pos){
 }
 
 
-object match(LsysRule * rule,const AxialTree& tree, int pos, const AxialTree& dest) {
-  AxialTree::const_iterator beg = getPos(tree,pos);
-  AxialTree::const_iterator endpos;
+object match(LsysRule * rule,const core::AxialTree& tree, int pos, const core::AxialTree& dest) {
+  core::AxialTree::const_iterator beg = getPos(tree,pos);
+  core::AxialTree::const_iterator endpos;
   ArgList args;
   if(!rule->match(tree,beg,dest,endpos,args))return object(false);
   return boost::python::make_tuple(tree.pos(endpos),args);
 }
 
-object match2(LsysRule * rule,const AxialTree& tree, int pos ) {
-  AxialTree::const_iterator beg = getPos(tree,pos);
-  AxialTree::const_iterator endpos;
-  AxialTree dest;
+object match2(LsysRule * rule,const core::AxialTree& tree, int pos ) {
+  core::AxialTree::const_iterator beg = getPos(tree,pos);
+  core::AxialTree::const_iterator endpos;
+  core::AxialTree dest;
   ArgList args;
   if(!rule->match(tree,beg,dest,endpos,args))return object(false);
   return boost::python::make_tuple(tree.pos(endpos),args);
 }
 
-object match1(LsysRule * rule,const AxialTree& tree) {
+object match1(LsysRule * rule,const core::AxialTree& tree) {
     return match2(rule,tree,0);
 }
 
-object reverse_match(LsysRule * rule,const AxialTree& tree, int pos, AxialTree& dest) {
-  AxialTree::const_iterator beg = getPos(tree,pos);
-  AxialTree::const_iterator endpos;
+object reverse_match(LsysRule * rule,const core::AxialTree& tree, int pos, core::AxialTree& dest) {
+  core::AxialTree::const_iterator beg = getPos(tree,pos);
+  core::AxialTree::const_iterator endpos;
   ArgList args;
   if(!rule->reverse_match(tree,beg,dest,endpos,args))return object(false);
   return boost::python::make_tuple(tree.pos(endpos),args);
 }
 
-boost::python::object reverse_match2(LsysRule * rule,const AxialTree& tree, int pos) {
-  AxialTree::const_iterator beg = getPos(tree,pos);
-  AxialTree::const_iterator endpos;
-  AxialTree dest;
+boost::python::object reverse_match2(LsysRule * rule,const core::AxialTree& tree, int pos) {
+  core::AxialTree::const_iterator beg = getPos(tree,pos);
+  core::AxialTree::const_iterator endpos;
+  core::AxialTree dest;
   ArgList args;
   if(!rule->reverse_match(tree,beg,dest,endpos,args))return object(false);
   return boost::python::make_tuple(tree.pos(endpos),args);
 }
 
-boost::python::object reverse_match1(LsysRule * rule,const AxialTree& tree) {
+boost::python::object reverse_match1(LsysRule * rule,const core::AxialTree& tree) {
     return reverse_match2(rule,tree,-1);
 }
 
-bool applyTo(LsysRule * rule,AxialTree& tree,  ArgList args) {
+bool applyTo(LsysRule * rule,core::AxialTree& tree,  ArgList args) {
 	return rule->applyTo(tree,args);
 }
 
 object rule_call(LsysRule * rule) {
   bool success;
-  AxialTree res = rule->apply(&success);
+  core::AxialTree res = rule->apply(&success);
   if(!success)return object();
   else return object(res);
 }
@@ -113,7 +115,7 @@ object rule_call_with_args(LsysRule * rule, boost::python::list pyargs) {
      catch( error_already_set ){  PyErr_Clear(); break; }
 	 args.push_back(obj);
   }
-  AxialTree res = rule->apply(args,&success);
+  core::AxialTree res = rule->apply(args,&success);
   if(!success)return object();
   else return object(res);
 }
@@ -156,8 +158,7 @@ void export_LsysRule(){
 	//.def("__repr__", &LsysRule::str)
 	.def("__call__", &rule_call)
 	.def("__call__", &rule_call_with_args)
-	.add_property("id",&LsysRule::getId,&LsysRule::setId)
-	.add_property("groupId",&LsysRule::getGroupId,&LsysRule::setGroupId)
+	.def(lpy::python::wrapper::RuleBindings<LsysRule>())
 	.add_property("lineno",make_getter(&LsysRule::lineno))
 	.add_property("codelength",&LsysRule::getCodeLength)
 	.add_property("static",&LsysRule::isStatic)
@@ -174,13 +175,10 @@ void export_LsysRule(){
 	.def("recompile",(void(LsysRule::*)())&LsysRule::recompile)
 	.def("compile",(void(LsysRule::*)(dict&))&LsysRule::compile)
 	.def("clear", &LsysRule::clear)
-	.def("nbParameters", &LsysRule::nbParameters)
+
 	.def("parameterNames", &Lr_param)
-	.def("nbContexts", &LsysRule::nbContexts)
-	.def("isContextFree", &LsysRule::isContextFree)
-	.def("hasQuery", &LsysRule::hasQuery)
 	.def("functionName", &LsysRule::functionName)
-	.def("name", &LsysRule::name)
+
 	.def("code", &LsysRule::getCode)
 	.def("set", &Lr_set)
 	.def("match", &match)
@@ -191,11 +189,10 @@ void export_LsysRule(){
 	.def("reverse_match", &reverse_match1)
 	.def("process", &LsysRule::process)
 	.def("applyTo", &applyTo)
-	.def("forwardCompatible", &LsysRule::forwardCompatible)
-	.def("backwardCompatible", &LsysRule::backwardCompatible)
 	.def("consider", (void(LsysRule::*)(const std::string&))&LsysRule::consider)
-	.def("consider", (void(LsysRule::*)(const ConsiderFilterPtr))&LsysRule::consider)
+	.def("consider", (void(LsysRule::*)(const core::ConsiderFilterPtr))&LsysRule::consider)
 	.def("ignore", &LsysRule::ignore)
-	.add_property("considerFilter",&LsysRule::getConsiderFilter,(void(LsysRule::*)(const ConsiderFilterPtr))&LsysRule::consider)	;
+	.add_property("considerFilter",&LsysRule::getConsiderFilter,(void(LsysRule::*)(const core::ConsiderFilterPtr))&LsysRule::consider)	;
 }
 
+} // namespace lpy::python::wrapper

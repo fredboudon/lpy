@@ -1,7 +1,10 @@
 File syntax
 ###########
 
-The Lpy file format is based on the python language which is extended with L-system particular constructs.
+LPy model files combine L-system declarations with host code in Python or
+C++. The examples in this chapter use Python. See
+:ref:`selecting_model_language` to choose a backend and
+:ref:`compiled_cpp_models` for the C++ syntax.
 
 
 .. _FileSyntax_Canvas_Of_LPy_File:
@@ -199,35 +202,40 @@ changes with the following commands.
     python test/check_lpy_grammars.py --grammar lsystem_directives
     python test/check_lpy_grammars.py --grammar lsystem_directives --write
 
-+----------------------------+---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------+
-|**module name**             |*Declaration of module name.*                                                                                                                                                                            |
-+----------------------------+---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------+
-|**consider: name**          |*Symbol to consider.*                                                                                                                                                                                    |
-+----------------------------+---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------+
-|**ignore: name**            |*Symbol to ignore.*                                                                                                                                                                                      |
-+----------------------------+---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------+
-|**group id:**               |*Following rules will be associated to group id. By default rules are associated to group 0.*                                                                                                            |
-|                            |*The rules of this group will always be applied. To additionnally activate other groups, use the command useGroup.*                                                                                          |
-+----------------------------+---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------+
-|**Axiom: Lstring**          |*Declaration of the axiom of the Lsystem*                                                                                                                                                                |
-+----------------------------+---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------+
-|**produce Lstring**         |*Produce an Lstring and return.*                                                                                                                                                                         |
-+----------------------------+---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------+
-|**nproduce Lstring**        |*Produce an Lstring whithout returning.*                                                                                                                                                                 |
-+----------------------------+---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------+
-|**derivation length: value**|*Number of derivation to do (default=1).*                                                                                                                                                                |
-+----------------------------+---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------+
-|**production:**             |*Start of the production rules declaration.*                                                                                                                                                             |
-+----------------------------+---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------+
-|**homomorphism:**           |*Start of the interpretation rules declaration.*                                                                                                                                                         |
-+----------------------------+---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------+
-|**interpretation:**         |*Start of the interpretation rules declaration.*                                                                                                                                                         |
-+----------------------------+---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------+
-|**decomposition:**          |*Start of the decomposition rules declaration.*                                                                                                                                                          |
-+----------------------------+---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------+
-|**maximum depth:**          |*Number of decomposition or interpretation recursive call to do (default=1).*                                                                                                                            |
-+----------------------------+---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------+
-|**endgroup**                |*Reactivate default group 0.*                                                                                                                                                                            |
-+----------------------------+---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------+
-|**endlsystem**              |*End of lsystem rules declaration.*                                                                                                                                                                      |
-+----------------------------+---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------+
+.. list-table::
+   :header-rows: 1
+
+   * - Declaration
+     - Purpose
+   * - ``%language: python`` or ``%language: cpp``
+     - Selects the backend when loading the model.
+   * - ``module name``
+     - Declares a module.
+   * - ``consider: name``
+     - Limits matching to the listed symbols.
+   * - ``ignore: name``
+     - Skips the listed symbols during matching.
+   * - ``group id:``
+     - Assigns subsequent rules to a group. Group zero provides fallback
+       rules. Use ``useGroup`` to activate another group.
+   * - ``Axiom: Lstring``
+     - Declares the axiom.
+   * - ``produce Lstring``
+     - Produces an L-string and returns from the rule.
+   * - ``nproduce Lstring``
+     - Produces an L-string and continues the rule.
+   * - ``derivation length: value``
+     - Sets the number of derivation steps. The default is one.
+   * - ``production:``
+     - Starts the production rules.
+   * - ``homomorphism:`` or ``interpretation:``
+     - Starts the interpretation rules.
+   * - ``decomposition:``
+     - Starts the decomposition rules.
+   * - ``maximum depth:``
+     - Sets the recursion limit for decomposition or interpretation.
+       The default is one.
+   * - ``endgroup``
+     - Returns to rule group zero.
+   * - ``endlsystem``
+     - Ends the declaration of L-system rules.

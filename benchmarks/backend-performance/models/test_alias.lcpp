@@ -1,0 +1,6 @@
+module A = F
+Axiom: A(1)
+derivation length: 5
+production:
+A(x):
+    produce A(x.as<std::int64_t>() + 1)
