@@ -248,9 +248,10 @@ public:
         MatchLocations match{contextBegin, contextEnd, left, right, rightLast, map, std::move(derivedContext), cyclic};
         prepareMatch(match);
         if (isCollectingMatch()) {
-            activeMatch_->query.emplace(contextBegin, contextEnd, left, right, rightLast, filter_, map);
-            activeMatch_->cyclicSource = std::move(cyclic);
-            activeMatch_->derivedContext = std::move(match.derivedContext);
+            auto& scope = *activeMatch();
+            scope.query.emplace(contextBegin, contextEnd, left, right, rightLast, filter_, map);
+            scope.cyclicSource = std::move(cyclic);
+            scope.derivedContext = std::move(match.derivedContext);
         }
         arguments = std::move(captures);
         end = direction == eForward ? afterPredecessor : position;
@@ -263,7 +264,7 @@ public:
         if constexpr (StaticProductionOnly) {
             // The default executor ignores captures when inserting a static production.
             // Retain the usual scope for nested matching and for rules with contexts.
-            if (static_ && !activeMatch_ && isContextFree()) {
+            if (static_ && !activeMatch() && isContextFree()) {
                 Arguments captures;
                 return match(source, position, destination, end, captures, map, direction) && apply(captures);
             }
@@ -372,12 +373,13 @@ protected:
     };
 
     bool isCollectingMatch() const {
-        return activeMatch_ && activeMatch_->collecting && &activeMatch_->rule == this;
+        const auto* scope = activeMatch();
+        return scope && scope->collecting && &scope->rule == this;
     }
 
     Query* currentQuery() const {
-        return activeMatch_ && &activeMatch_->rule == this && activeMatch_->query
-            ? &*activeMatch_->query : nullptr;
+        auto* scope = activeMatch();
+        return scope && &scope->rule == this && scope->query ? &*scope->query : nullptr;
     }
 
     virtual void prepareMatch(const MatchLocations&) const {}
@@ -408,7 +410,11 @@ protected:
 
 private:
     struct MatchScope;
-    inline static thread_local MatchScope* activeMatch_ = nullptr;
+
+    static MatchScope*& activeMatch() {
+        static thread_local MatchScope* scope = nullptr;
+        return scope;
+    }
 
     // The source and iterator map are only valid during the matched application.
     struct MatchScope {
@@ -420,8 +426,8 @@ private:
         bool collecting = true;
 
         explicit MatchScope(const MatchingRule& rule)
-            : rule(rule), previous(activeMatch_) { activeMatch_ = this; }
-        ~MatchScope() { activeMatch_ = previous; }
+            : rule(rule), previous(activeMatch()) { activeMatch() = this; }
+        ~MatchScope() { activeMatch() = previous; }
     };
 
 protected:

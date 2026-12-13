@@ -24,6 +24,17 @@ struct RuleBackend {
 };
 
 } // namespace detail
+} // namespace lpy::cpp
+
+namespace lpy::core {
+
+// Native rules can enter matching and run their bodies in different DLLs.
+template<>
+LPY_CPP_API auto MatchingRule<cpp::detail::RuleBackend>::activeMatch() -> MatchScope*&;
+
+} // namespace lpy::core
+
+namespace lpy::cpp {
 
 class LsysRule : public core::MatchingRule<detail::RuleBackend> {
     using Base = core::MatchingRule<detail::RuleBackend>;

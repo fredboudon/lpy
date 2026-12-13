@@ -2613,7 +2613,7 @@ TypedInput(flag, signedValue if signedValue.as<std::int64_t>() == exact, unsigne
     nsproduce(sample);
     produce TypedOutput(flag, signedValue, unsignedValue, smallest, real, text)
 endlsystem
-""")
+""", encoding="utf-8")
     system = LsystemCpp(model)
     values = [True, 2**53 + 1, 2**64 - 1, -(2**63), 1.25, "é\0x"]
     assert system.axiom[0].args == values
