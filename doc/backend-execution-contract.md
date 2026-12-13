@@ -10,13 +10,23 @@ production. `core::SystemExecution<Backend, Rule, ModuleArguments>` connects
 these algorithms to a host. Its frame and interpretation mixins reuse the same
 engine. The existing `test/core/minimal_backend/main.cpp` uses this interface
 for both manual rule registration and model loading. See the
-[standalone tutorial](user/minimal_backend.rst).
+[standalone tutorial](user/minimal_backend.rst) for the installed SDK
+consumer and its executable checkpoints. The
+[Developer Guide](developer/architecture.rst) describes how the shared
+engine, built-in backends, and bindings fit together.
 
 Derive the host from its own `SystemExecution` specialization. Private hooks
 can grant friendship to the base and to the frame and interpretation mixins,
 as in the C++ and Python systems. The hook checks in member bodies see the
 completed CRTP type. A loadable host also supplies its parser policy and can
-register its loader and suffixes through the model registry.
+register its loader and suffixes through the model registry. The registry
+is owned by the application. `registerBackend<Backend>()` uses
+`Backend::modelLanguage`, optional `Backend::modelExtensions`, and
+`Backend::loadModelSource(source, filename)`. Applications that need a
+specific return type can pass a wrapper to registration. An explicit leading
+`%language:` header takes priority over suffix lookup. Validate an explicit
+header against the chosen backend when a caller invokes `read` or
+`setCode` on a concrete system.
 
 | Hook | Contract |
 | --- | --- |
@@ -34,6 +44,9 @@ on success. False or an exception restores the checkpoint through the supplied
 namespace and resource restorers. Restorers must be able to run during
 failure handling. Host code can still have external effects outside those
 checkpoints.
+
+The [load traces](developer/parsing-and-loading.rst) show how the built-in
+backends preserve source locations and apply these two reload strategies.
 
 ### Optional `SystemExecution` overrides
 
@@ -96,8 +109,11 @@ fail on a field the executing rule cannot read. The Python host currently
 accepts native production rules and shares native conversion code. The C++
 host accepts C++ rules. `supportsParallelSource` defaults to false. Enable
 it only for inputs whose layout callbacks and values are safe on workers.
-Parallel execution also requires eligible rules and a production context with
-no pending output.
+Parallel execution requires more than one requested worker and source module,
+eligible rules, no debugger or cut modules, and no pending output in the
+production context. The
+[production trace](developer/execution-and-rendering.rst#parallel-production)
+describes the built-in eligibility checks and the sequential fallback.
 
 `LsystemBuilder<Rule>` resolves common AST structure, rule groups, filters
 and declaration order. The builder calls `Rule::consider(Filter)` even for
@@ -114,6 +130,28 @@ ordered phases with pointers borrowed from the tree. `LsystemBuildNotifications`
 supplies defaults for `finishBindings`, `modulesAdded`, `filterResolved`,
 `ruleAdded` and `finish`. Backends own host compilation and evaluation,
 including errors and source locations.
+
+A `SourceDocument` owns the original source, the layout text and the AST.
+Supply a layout scanner and matching `HostPolicy`. Preserve the byte
+positions and line boundaries needed by `SourceSpan`. Keep the document
+alive during lowering and give the installed rules ownership of any values
+they will need after the document is released.
+
+## Turtle adapters
+
+The core selects a `TurtleAdapter` from the module's argument layout.
+`ArgumentPresentation<List>` can associate an adapter with a specific list
+type. The system's `turtleFallbackAdapter()` supplies the path for modules
+without a layout adapter. It can also handle a command with no argument
+block, such as a query whose output fields the adapter must create.
+
+`TurtleAdapter::fromArguments<T>()` connects a `TurtleArguments` view to
+the command dispatcher. Implement the checked reads of values your layout
+supports. For writable query commands, implement the write operations
+needed by the layout, such as writing scalar fields or appending a vector.
+The base view reports an error for a query that requires a write operation
+the adapter does not provide. See the [standalone tutorial's turtle
+checkpoint](user/minimal_backend.rst#run-turtle-commands-and-check-rollback).
 
 ## Trees and parameters
 
