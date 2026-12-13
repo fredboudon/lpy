@@ -1,0 +1,32 @@
+User Guide
+==========
+
+Start with a short model, inspect the tree it produces, then give that tree
+a geometric interpretation. The model language determines which expressions
+can appear inside rules. The application you use to run it is a separate choice.
+
+.. toctree::
+   :caption: First model
+   :maxdepth: 1
+
+   installing
+   lsystems
+   tutorial
+   filesyntax
+
+.. toctree::
+   :caption: Geometry and commands
+   :maxdepth: 1
+
+   turtleBasic
+   turtleAdvanced
+   tropism
+   helpcard
+
+.. toctree::
+   :caption: Working with models
+   :maxdepth: 1
+
+   editor
+   subtelties
+   integration

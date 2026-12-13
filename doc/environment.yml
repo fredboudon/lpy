@@ -7,10 +7,10 @@ channels:
 dependencies:
   - openalea.lpy
   - openalea.widgets
+  - graphviz
   - pip
   - pip:
-    - sphinx
-    - sphinx-autoapi
+    - sphinx>=8,<9
     - sphinx-copybutton
     - nbsphinx
     - pydata-sphinx-theme

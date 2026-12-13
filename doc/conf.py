@@ -1,34 +1,21 @@
 # -*- coding: utf-8 -*-
-import sys
-import os
+from pathlib import Path
+from runpy import run_path
 
 import pydata_sphinx_theme # Pydata theme: https://pydata-sphinx-theme.readthedocs.io/en/stable/index.html
 
-from importlib.metadata import metadata
-project='lpy'
-meta = metadata('openalea.' + project)
-release = meta.get("version")
-# for example take major/minor
-version = ".".join(release.split('.')[:3])
-author = meta['Author'].split(' <')[0]
-desc = meta['Summary']
+root = Path(__file__).resolve().parents[1]
+project = 'L-Py'
+release = run_path(str(root / 'src/openalea/lpy/__version__.py'))['LPY_VERSION_STR']
+version = release.split('-')[0]
+author = 'L-Py contributors'
+desc = 'L-system modelling with Python and C++'
 
-
-# If extensions (or modules to document with autodoc) are in another directory,
-# add these directories to sys.path here. If the directory is relative to the
-# documentation root, use os.path.abspath to make it absolute, like shown here.
-# sys.path.insert(0, os.path.abspath('.'))
-sys.path.insert(0, os.path.abspath('..')) # to include the root of the package
-
-# -- General configuration ------------------------------------------------
-# Add any Sphinx extension module names here, as strings. They can be
-# extensions coming with Sphinx (named 'sphinx.ext.*') or your custom
-# ones.
 extensions = [
     'sphinx.ext.autodoc',  # support for automatic inclusion of docstring
     'sphinx.ext.autosummary',  # generates autodoc summaries
     'sphinx.ext.doctest',  # inclusion and testing of doctest code snippets
-    'sphinx.ext.intersphinx', # support for linking to other projects
+    'sphinx.ext.graphviz',
     'sphinx.ext.mathjax',  # support for math equations
     'sphinx.ext.ifconfig',  # support for conditional content
     'sphinx.ext.viewcode',  # support for links to source code
@@ -75,9 +62,7 @@ html_theme = 'pydata_sphinx_theme'
 html_theme_options = {
   "header_links_before_dropdown": 6,
   "sidebarwidth": 200,
-  "sticky_navigation": "false",
-  "collapse_navigation": "false",
-  "display_version": "true",
+  "collapse_navigation": False,
   "icon_links": [
     {
         "name": "GitHub",
@@ -149,4 +134,5 @@ texinfo_documents = [
      'Miscellaneous'),
 ]
 # Example configuration for intersphinx: refer to the Python standard library.
-intersphinx_mapping = {'python': ('https://docs.python.org/', None)}
+
+graphviz_output_format = 'svg'
