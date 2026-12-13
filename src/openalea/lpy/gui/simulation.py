@@ -3,6 +3,9 @@ from openalea.lpy import *
 from openalea.plantgl.all import PglTurtle, Viewer, Material, PyStrPrinter, eStatic, eAnimatedPrimitives, eAnimatedScene
 from . import optioneditordelegate as oed
 import os, shutil, sys, traceback
+from abc import ABC, abstractmethod
+from codecs import BOM_UTF8
+from io import TextIOWrapper
 from time import time
 from .lpystudiodebugger import AbortDebugger
 from openalea.lpy.lsysparameters.scalar import *
@@ -10,6 +13,7 @@ import cProfile as profiling
 from .lpyprofiling import *
 from .lpytmpfile import *
 from . import pymodulemonitoring as pm
+from .studio_backend import StudioBackend, StudioBackendRegistry, StudioCapability
 
 
 from openalea.plantgl.gui.qt.QtCore import QObject, Signal
@@ -20,9 +24,12 @@ from openalea.plantgl.gui.qt.QtWidgets import QFileDialog, QLineEdit, QMessageBo
 defaultcode = "Axiom: \n\nderivation length: 1\nproduction:\n\n\ninterpretation:\n\n\nendlsystem\n"
 
    
-class AbstractSimulation:
-    def __init__(self, lpywidget, index = 0, fname = None):
+class AbstractSimulation(ABC):
+    """Owns the Studio document. Adapters implement model and editor operations."""
+
+    def __init__(self, lpywidget, index=0, fname=None, *, backend):
         self.lpywidget = lpywidget
+        self.backend = backend
         self.index = index
         self._fname = fname
         self._tmpfname = None
@@ -31,7 +38,8 @@ class AbstractSimulation:
         self._edited = False
         self._oldedited = False
 
-        self.code = defaultcode
+        self.code = backend.template
+        self.editing_raw_source = False
         self.textdocument = None
         self.cursor = None
         self.optionModel = None
@@ -76,19 +84,6 @@ class AbstractSimulation:
     def makeCurrent(self):
         self.lpywidget.changeDocument(self.index)
 
-    def isDefault(self):
-        if self.isCurrent():
-            self.saveState()
-        if not self.fname is None : return False
-        if self.code != defaultcode : return False
-        if self.textedition == True : return False
-        if self._edited == True: return False
-        for i in self.desc_items.values():
-            if len(i) > 0:
-                return False
-        ini = self.getInitialisationCode()
-        return not len(ini) > 0  
-                  
     def getShortName(self):
         if self._fname is None : return 'New'
         else : return os.path.splitext(os.path.basename(self.fname))[0]
@@ -156,92 +151,6 @@ class AbstractSimulation:
                 self._tmpfname = getNewTmpLpyFile()
             return self._tmpfname
 
-    def restoreState(self):        
-        self.lpywidget.textEditionWatch = False
-        te, tf = self.textedition, self._edited
-        self.lpywidget.codeeditor.restoreSimuState(self)
-        if self.optionModel is None:
-            self.initializeParametersTable()
-        self.lpywidget.parametersTable.setModel(self.optionModel)
-        self.lpywidget.parametersTable.setItemDelegateForColumn(1,self.optionDelegate)
-        self.textedition, self._edited = te, tf
-        for key,editor in self.lpywidget.desc_items.items():
-            editor.setText(self.desc_items[key])
-        self.lpywidget.setTimeStep(self.lsystem.context().animation_timestep)
-        self.lpywidget.materialed.setTurtle(self.lsystem.context().turtle)
-        #self.lpywidget.functionDock.setFunctions(self.functions)
-        #self.lpywidget.curveDock.setCurves(self.curves)
-        self.lpywidget.setObjectPanelNb(len(self.visualparameters))
-        for panel,data in zip(self.lpywidget.getObjectPanels(),self.visualparameters):
-            panelinfo,objects = data
-            panel.setInfo(panelinfo)
-            panel.setObjects(objects)
-        self.lpywidget.scalarEditor.setScalars(self.scalars)
-        if not self.lpywidget.interpreter is None:
-            self.lpywidget.interpreter.locals['lstring'] = self.tree
-            self.lpywidget.interpreter.locals['lsystem'] = self.lsystem
-        self.lpywidget.printTitle()
-        self.lpywidget.setTimeStep(self.lsystem.context().animation_timestep)
-        if self.tabbar().currentIndex() != self.index:
-            self.tabbar().setCurrentIndex(self.index)
-        self.lpywidget.textEditionWatch = True
-        if not self.fname is None:
-            os.chdir(os.path.dirname(self.fname))         
-        self.lpywidget.actionAutoRun.setChecked(self.autorun)
-        self.updateReadOnly()
-        #if not self.lsystem.isCurrent() : self.lsystem.makeCurrent()
-
-    def saveState(self):
-        #if self.lsystem.isCurrent() :self.lsystem.done()
-        self.lpywidget.codeeditor.saveSimuState(self)
-        for key,editor in self.lpywidget.desc_items.items():
-            if type(editor) == QLineEdit:
-                self.desc_items[key] = editor.text()
-            else:
-                self.desc_items[key] = editor.toPlainText().encode('iso-8859-1','replace').decode('iso-8859-1')
-        #self.functions = self.lpywidget.functionpanel.getFunctions()
-        #self.curves = self.lpywidget.curvepanel.getCurves()
-        self.visualparameters = [(panel.getInfo(),panel.getObjects()) for panel in self.lpywidget.getObjectPanels()]
-        self.scalars = self.lpywidget.scalarEditor.getScalars()
-
-    def initializeParametersTable(self):
-        self.optionModel = QStandardItemModel(0, 1)
-        self.optionModel.setHorizontalHeaderLabels(["Parameter", "Value" ])
-        options = self.lsystem.context().options
-        self.optionDelegate = oed.OptionEditorDelegate()
-        category = None
-        categoryItem = None
-        indexitem = 0
-        for i in range(len(options)):
-            option = options[i]
-            if option.category != category:
-                category = option.category
-                sc = QStandardItem(category)                
-                sc.setEditable(False)
-                sc.setBackground(QBrush(QColor(172,168,153)))
-                sc.setForeground(QBrush(QColor(255,255,255)))
-                qf = QFont()
-                qf.setBold(True)
-                sc.setFont(qf)
-                self.optionModel.setItem(indexitem, 0, sc)
-                sc = QStandardItem()                
-                sc.setEditable(False)
-                sc.setBackground(QBrush(QColor(172,168,153)))
-                sc.setForeground(QBrush(QColor(255,255,255)))
-                self.optionModel.setItem(indexitem, 1, sc)
-                indexitem += 1             
-            si = QStandardItem(option.name)
-            si.setToolTip(option.comment)
-            si.setEditable(False)
-            self.optionModel.setItem(indexitem, 0, si)
-            si = QStandardItem(option.currentValue())
-            si.option = option
-            self.optionModel.setItem(indexitem, 1, si)
-            indexitem += 1
-        self.optionModel.itemChanged.connect(self.textEdited) # QObject.connect(self.optionModel,SIGNAL('itemChanged(QStandardItem*)'),self.textEdited)
-
-
-
     def close(self):
         if self._edited:
             if not self.isCurrent():
@@ -272,7 +181,7 @@ class AbstractSimulation:
             self.mtime = os.stat(self.fname).st_mtime
             self.lpywidget.statusBar().showMessage("Save file '"+self.fname+"'",2000)
             self.lpywidget.appendInHistory(self.fname)
-            self.lsystem.filename = self.getStrFname()
+            self.updateRuntimeFilename()
             self.setEdited(False)
             self.updateReadOnly()
         else:
@@ -327,58 +236,87 @@ class AbstractSimulation:
         for panel in self.lpywidget.getObjectPanels():
             panel.setEnabled(not self.readonly)
 
-    def saveToFile(self,fname):
-        f = open(fname,'w')
-        f.write(self.code)
-        initcode = self.getInitialisationCode()
-        if len(initcode) > 0 :
-            if self.code[-1] != '\n':
-                f.write('\n')
-            f.write(initcode)
-        f.close()
-
-    def getStrFname(self):
-        return self.fname.encode('iso-8859-1','replace').decode('iso-8859-1')
-        
     def open(self,fname):
+        source, recovered = _read_document_source(self.lpywidget, fname)
+        backend, initialize = STUDIO_BACKENDS.resolve_for_editor(source, fname)
+        if backend is not self.backend:
+            raise ValueError(f"{fname}: reopening a document with a different backend is unavailable")
+        self.loadFileSource(fname, source, recovered, initialize)
+
+    def loadFileSource(self, fname, source, recovered, initialize):
         self.setFname(fname)
-        assert self._fname == fname
-        recovery = False
-        readname = self.fname
-        bckupname = self.getBackupName()
-        if bckupname and os.path.exists(bckupname):
-            answer = QMessageBox.warning(self.lpywidget,"Recovery mode","A backup file '"+os.path.basename(bckupname)+"' exists. Do you want to recover ?",QMessageBox.Ok,QMessageBox.Discard)
-            if answer == QMessageBox.Ok:
-                recovery = True
-                readname = bckupname
-            elif answer == QMessageBox.Discard:
-                os.remove(bckupname)     
-        os.chdir(os.path.dirname(self.fname))        
-        code = open(readname,'r').read()
-        self.readonly = (not os.access(fname, os.W_OK))
-        self.textedition = recovery
-        self.setEdited(recovery)
-        self.opencode(code)
+        os.chdir(os.path.dirname(self.fname))
+        self.readonly = not os.access(fname, os.W_OK)
+        self.textedition = recovered
+        self.setEdited(recovered)
+        self.loadSource(source, initialize)
         self.mtime = os.stat(self.fname).st_mtime
         self.updateReadOnly()
-    
-    def importtmpfile(self,fname):
+
+    def loadRecoveredSource(self, filename, source, initialize):
         self.textedition = True
         self.setEdited(True)
+        self.loadSource(source, initialize)
+        self._tmpfname = filename
+
+    def importtmpfile(self,fname):
         try:
-            lpycode = open(fname,'r').read()
-            self.opencode(lpycode)
-            self._tmpfname = fname
-        except:
-            exc_info = sys.exc_info()
-            traceback.print_exception(*exc_info)
+            code = _read_source_text(fname)
+            backend, initialize = STUDIO_BACKENDS.resolve_for_editor(code, fname)
+            if backend is not self.backend:
+                raise ValueError(f"{fname}: recovering a document with a different backend is unavailable")
+            self.loadRecoveredSource(fname, code, initialize)
+        except Exception:
+            traceback.print_exc()
 
     def reload(self):
         if self.fname:
-            self.open(self.fname)
+            try:
+                self.open(self.fname)
+            except (OSError, RuntimeError, ValueError):
+                self.lpywidget.graberror()
 
-    def opencode(self,txt):
-        pass
+    def setAnimationTimeStep(self, seconds):
+        return False
+
+    def loadSource(self, source, initialize):
+        self.editing_raw_source = not initialize
+        if initialize:
+            self.opencode(source)
+        else:
+            self.setSourceText(source)
+
+    def setSourceText(self, source):
+        self.code = source
+        if self.textdocument:
+            self.lpywidget.textEditionWatch = False
+            self.textdocument.clear()
+            self.textdocument.setPlainText(source)
+            self.lpywidget.textEditionWatch = True
+
+    @abstractmethod
+    def opencode(self, txt):
+        """Install the source and restore the adapter's model parameters."""
+
+    @abstractmethod
+    def saveToFile(self, fname):
+        """Write the document in the backend's source format."""
+
+    @abstractmethod
+    def updateRuntimeFilename(self):
+        """Update the model's diagnostic path after saving."""
+
+    @abstractmethod
+    def restoreState(self):
+        """Restore the shared widgets from this document."""
+
+    @abstractmethod
+    def saveState(self):
+        """Save the shared widgets' state in this document."""
+
+    @abstractmethod
+    def isDefault(self):
+        """Report whether this is an untouched new document."""
 
     def pre_run(self,task):
         pass
@@ -427,22 +365,26 @@ class AbstractSimulation:
         pass
 
     def monitorfile(self):
-        if not hasattr(self,'monitoring'):
-          self.monitoring = True
-          if not self.fname is None:
-            if not os.path.exists(self.fname):
-                answer = QMessageBox.warning(self.lpywidget,"Removed file","File '"+os.path.basename(self.fname)+"' do not exists anymore. Do you want to keep it in editor ?",QMessageBox.Yes,QMessageBox.No)
-                if answer == QMessageBox.No:
-                    self.lpywidget.closeDocument(self.index)
-            elif os.stat(self.fname).st_mtime > self.mtime :
-                answer = QMessageBox.warning(self.lpywidget,"File has changed","File '"+os.path.basename(self.fname)+"' has changed on disk. Do you want to reload it ?",QMessageBox.Yes,QMessageBox.No)
-                if answer == QMessageBox.Yes:
-                    self.reload()
-                else:
-                    self.mtime = os.stat(self.fname).st_mtime +1
-            self.updateSvnStatus()
-
-          del self.monitoring
+        if hasattr(self, 'monitoring'):
+            return
+        self.monitoring = True
+        try:
+            if self.fname is not None:
+                if not os.path.exists(self.fname):
+                    answer = QMessageBox.warning(self.lpywidget,"Removed file","File '"+os.path.basename(self.fname)+"' do not exists anymore. Do you want to keep it in editor ?",QMessageBox.Yes,QMessageBox.No)
+                    if answer == QMessageBox.No:
+                        self.lpywidget.closeDocument(self.index)
+                elif os.stat(self.fname).st_mtime > self.mtime:
+                    answer = QMessageBox.warning(self.lpywidget,"File has changed","File '"+os.path.basename(self.fname)+"' has changed on disk. Do you want to reload it ?",QMessageBox.Yes,QMessageBox.No)
+                    if answer == QMessageBox.Yes:
+                        self.reload()
+                    else:
+                        self.mtime = os.stat(self.fname).st_mtime + 1
+                self.updateSvnStatus()
+        except (OSError, RuntimeError, ValueError):
+            self.lpywidget.graberror()
+        finally:
+            del self.monitoring
 
     def updateSvnStatus(self):
         from . import svnmanip
@@ -478,13 +420,12 @@ class AbstractSimulation:
         self.updateSvnStatus()
 
 class LpySimulation (AbstractSimulation):
-    def __init__(self, lpywidget, index = 0, fname = None):
-        AbstractSimulation.__init__(self, lpywidget, index, fname)
+    def __init__(self, lpywidget, index=0, fname=None, *, backend=None):
+        super().__init__(lpywidget, index, fname, backend=backend or PYTHON_BACKEND)
         self.lsystem = Lsystem()
         self.tree = None
         self.nbiterations = 0
         self.timestep = 50
-        self.code = defaultcode
 
         self.firstView = True
         self.autorun = False
@@ -505,6 +446,127 @@ class LpySimulation (AbstractSimulation):
             self.open(fname)
         else:
             self.setFname(None)
+
+    def isDefault(self):
+        if self.isCurrent():
+            self.saveState()
+        if not self.fname is None : return False
+        if self.code != self.backend.template : return False
+        if self.textedition == True : return False
+        if self._edited == True: return False
+        for i in self.desc_items.values():
+            if len(i) > 0:
+                return False
+        ini = self.getInitialisationCode()
+        return not len(ini) > 0
+
+    def restoreState(self):
+        self.lpywidget.textEditionWatch = False
+        te, tf = self.textedition, self._edited
+        self.lpywidget.codeeditor.restoreSimuState(self)
+        if self.optionModel is None:
+            self.initializeParametersTable()
+        self.lpywidget.parametersTable.setModel(self.optionModel)
+        self.lpywidget.parametersTable.setItemDelegateForColumn(1,self.optionDelegate)
+        self.textedition, self._edited = te, tf
+        for key,editor in self.lpywidget.desc_items.items():
+            editor.setText(self.desc_items[key])
+        self.lpywidget.setTimeStep(self.lsystem.context().animation_timestep)
+        self.lpywidget.materialed.setTurtle(self.lsystem.context().turtle)
+        #self.lpywidget.functionDock.setFunctions(self.functions)
+        #self.lpywidget.curveDock.setCurves(self.curves)
+        self.lpywidget.setObjectPanelNb(len(self.visualparameters))
+        for panel,data in zip(self.lpywidget.getObjectPanels(),self.visualparameters):
+            panelinfo,objects = data
+            panel.setInfo(panelinfo)
+            panel.setObjects(objects)
+        self.lpywidget.scalarEditor.setScalars(self.scalars)
+        if not self.lpywidget.interpreter is None:
+            self.lpywidget.interpreter.locals['lstring'] = self.tree
+            self.lpywidget.interpreter.locals['lsystem'] = self.lsystem
+        self.lpywidget.printTitle()
+        self.lpywidget.setTimeStep(self.lsystem.context().animation_timestep)
+        if self.tabbar().currentIndex() != self.index:
+            self.tabbar().setCurrentIndex(self.index)
+        self.lpywidget.textEditionWatch = True
+        if not self.fname is None:
+            os.chdir(os.path.dirname(self.fname))
+        self.lpywidget.actionAutoRun.setChecked(self.autorun)
+        self.updateReadOnly()
+        #if not self.lsystem.isCurrent() : self.lsystem.makeCurrent()
+
+    def saveState(self):
+        #if self.lsystem.isCurrent() :self.lsystem.done()
+        self.lpywidget.codeeditor.saveSimuState(self)
+        for key,editor in self.lpywidget.desc_items.items():
+            if type(editor) == QLineEdit:
+                self.desc_items[key] = editor.text()
+            else:
+                self.desc_items[key] = editor.toPlainText().encode('iso-8859-1','replace').decode('iso-8859-1')
+        #self.functions = self.lpywidget.functionpanel.getFunctions()
+        #self.curves = self.lpywidget.curvepanel.getCurves()
+        self.visualparameters = [(panel.getInfo(),panel.getObjects()) for panel in self.lpywidget.getObjectPanels()]
+        self.scalars = self.lpywidget.scalarEditor.getScalars()
+
+    def initializeParametersTable(self):
+        self.optionModel = QStandardItemModel(0, 1)
+        self.optionModel.setHorizontalHeaderLabels(["Parameter", "Value" ])
+        options = self.lsystem.context().options
+        self.optionDelegate = oed.OptionEditorDelegate()
+        category = None
+        categoryItem = None
+        indexitem = 0
+        for i in range(len(options)):
+            option = options[i]
+            if option.category != category:
+                category = option.category
+                sc = QStandardItem(category)
+                sc.setEditable(False)
+                sc.setBackground(QBrush(QColor(172,168,153)))
+                sc.setForeground(QBrush(QColor(255,255,255)))
+                qf = QFont()
+                qf.setBold(True)
+                sc.setFont(qf)
+                self.optionModel.setItem(indexitem, 0, sc)
+                sc = QStandardItem()
+                sc.setEditable(False)
+                sc.setBackground(QBrush(QColor(172,168,153)))
+                sc.setForeground(QBrush(QColor(255,255,255)))
+                self.optionModel.setItem(indexitem, 1, sc)
+                indexitem += 1
+            si = QStandardItem(option.name)
+            si.setToolTip(option.comment)
+            si.setEditable(False)
+            self.optionModel.setItem(indexitem, 0, si)
+            si = QStandardItem(option.currentValue())
+            si.option = option
+            self.optionModel.setItem(indexitem, 1, si)
+            indexitem += 1
+        self.optionModel.itemChanged.connect(self.textEdited) # QObject.connect(self.optionModel,SIGNAL('itemChanged(QStandardItem*)'),self.textEdited)
+
+
+
+    def saveToFile(self, fname):
+        with open(fname, 'w') as stream:
+            stream.write(self.code)
+            if not self.editing_raw_source:
+                initcode = self.getInitialisationCode()
+                if initcode:
+                    if not self.code.endswith('\n'):
+                        stream.write('\n')
+                    stream.write(initcode)
+
+    def getStrFname(self):
+        return self.fname.encode('iso-8859-1','replace').decode('iso-8859-1')
+
+    def updateRuntimeFilename(self):
+        self.lsystem.filename = self.getStrFname()
+
+    def setAnimationTimeStep(self, seconds):
+        if self.lsystem:
+            self.lsystem.context().animation_timestep = seconds
+            return True
+        return False
 
     def getTimeStep(self):
         return self.timestep*0.001
@@ -538,7 +600,8 @@ class LpySimulation (AbstractSimulation):
             self.lsystem.filename = self.getStrFname()
         self.code = self.lpywidget.codeeditor.getCode()
         lpycode = self.code
-        lpycode += '\n'+self.getInitialisationCode(False)
+        if not self.editing_raw_source:
+            lpycode += '\n' + self.getInitialisationCode(False)
         res = self.lsystem.set(lpycode,{},self.lpywidget.showPyCode)
         if not res is None: print(res)
 
@@ -668,13 +731,13 @@ class LpySimulation (AbstractSimulation):
         self.setEdited(True)
         try:
             lpycode = translate_obj(fname)
-            self.opencode(lpycode)
+            self.loadSource(lpycode, initialize=True)
         except:
             exc_info = sys.exc_info()
             traceback.print_exception(*exc_info)
 
     def opencode(self,txt):
-        txts = txt.split(LpyParsing.InitialisationBeginTag)            
+        txts = txt.split(LpyParsing.InitialisationBeginTag)
         self.code = txts[0]
         if len(txts) == 2:
             context = self.lsystem.context()
@@ -726,11 +789,7 @@ class LpySimulation (AbstractSimulation):
         else:
             for key in self.desc_items:
                 self.desc_items[key] = ''
-        if self.textdocument:
-            self.lpywidget.textEditionWatch = False
-            self.textdocument.clear()
-            self.textdocument.setPlainText(self.code)
-            self.lpywidget.textEditionWatch = True
+        self.setSourceText(self.code)
 
     def pre_run(self,task):
         self.lpywidget.viewer.start()
@@ -914,3 +973,64 @@ class LpySimulation (AbstractSimulation):
     def cleanup(self):
         self.lsystem.forceRelease()
         self.lsystem.clear()
+
+
+def _read_source_text(filename):
+    with open(filename, 'rb') as raw:
+        encoding = 'utf-8-sig' if raw.peek(len(BOM_UTF8)).startswith(BOM_UTF8) else None
+        with TextIOWrapper(raw, encoding=encoding) as source:
+            return source.read()
+
+
+def _read_document_source(widget, filename):
+    backup = os.path.join(os.path.dirname(filename), '#' + os.path.basename(filename) + '#')
+    recovered = False
+    if os.path.exists(backup):
+        answer = QMessageBox.warning(
+            widget, "Recovery mode",
+            "A backup file '" + os.path.basename(backup) + "' exists. Do you want to recover ?",
+            QMessageBox.Ok, QMessageBox.Discard,
+        )
+        recovered = answer == QMessageBox.Ok
+        if answer == QMessageBox.Discard:
+            os.remove(backup)
+    return _read_source_text(backup if recovered else filename), recovered
+
+
+PYTHON_BACKEND = StudioBackend(
+    language="python",
+    template=defaultcode,
+    simulation_type=LpySimulation,
+    capabilities=frozenset({
+        StudioCapability.RUN,
+        StudioCapability.STEP,
+        StudioCapability.ITERATE,
+        StudioCapability.STEP_INTERPRETATION,
+        StudioCapability.ANIMATE,
+        StudioCapability.REWIND,
+        StudioCapability.RECORD,
+        StudioCapability.DEBUG,
+        StudioCapability.PROFILE,
+        StudioCapability.EXECUTE_IN_SHELL,
+    }),
+)
+STUDIO_BACKENDS = StudioBackendRegistry(PYTHON_BACKEND)
+
+
+def create_simulation(widget, index, filename=None, *, recovery_file=None):
+    if filename is None and recovery_file is None:
+        backend = STUDIO_BACKENDS.default
+        return backend.simulation_type(widget, index, backend=backend)
+
+    if recovery_file is None:
+        source, recovered = _read_document_source(widget, filename)
+    else:
+        source = _read_source_text(recovery_file)
+
+    backend, initialize = STUDIO_BACKENDS.resolve_for_editor(source, recovery_file or filename)
+    simulation = backend.simulation_type(widget, index, backend=backend)
+    if recovery_file is None:
+        simulation.loadFileSource(filename, source, recovered, initialize)
+    else:
+        simulation.loadRecoveredSource(recovery_file, source, initialize)
+    return simulation

@@ -27,7 +27,8 @@ import traceback as tb
 from . import documentation as doc
 from . import settings
 from . import lpypreferences
-from .simulation import LpySimulation
+from .simulation import create_simulation
+from .studio_backend import StudioCapability
 from .killsimulationdialog import KillSimulationDialog
 from .objectpanel import ObjectPanelManager
 
@@ -351,6 +352,7 @@ class LPyWindow(QMainWindow, lsmw.Ui_MainWindow, ComputationTaskManager) :
             self.currentSimulationId = id        
             self.currentSimulation().monitorfile()
             self.currentSimulation().restoreState()
+            self.updateSimulationActions(not self.isRunning())
         if self.documentNames.currentIndex() != id:
             self.documentNames.setCurrentIndex(id)
     def findDocumentId(self, fname):
@@ -403,6 +405,7 @@ class LPyWindow(QMainWindow, lsmw.Ui_MainWindow, ComputationTaskManager) :
                 self.newfile()
             else:
                 self.currentSimulation().restoreState()
+                self.updateSimulationActions(not self.isRunning())
     def end(self,force = False):
         if force:
             self.exitWithoutPrompt = force
@@ -444,19 +447,30 @@ class LPyWindow(QMainWindow, lsmw.Ui_MainWindow, ComputationTaskManager) :
     def releaseEvent(self):
         self.enableButtons(True)
     def enableButtons(self,enabled):
-        self.actionRun.setEnabled(enabled)
-        self.actionAnimate.setEnabled(enabled)
-        self.actionStep.setEnabled(enabled)
-        self.actionRewind.setEnabled(enabled)
-        self.actionClear.setEnabled(enabled)
+        self.updateSimulationActions(enabled)
         self.actionClose.setEnabled(enabled)
-        self.actionProfile.setEnabled(enabled)
-        if self.debugMode == True:
-            self.actionDebug.setEnabled(True)
-        else:
-            self.actionDebug.setEnabled(enabled)
-        self.actionStop.setEnabled(not enabled)  
-        self.documentNames.setEnabled(enabled)  
+        self.actionClear.setEnabled(enabled)
+        self.actionStop.setEnabled(not enabled)
+        self.documentNames.setEnabled(enabled)
+
+    def updateSimulationActions(self, idle):
+        capabilities = None if self.currentSimulationId is None else self.currentSimulation().backend.capabilities
+        for action, capability, available in (
+            (self.actionRun, StudioCapability.RUN, idle),
+            (self.actionAutoRun, StudioCapability.RUN, True),
+            (self.actionExecute, StudioCapability.EXECUTE_IN_SHELL, True),
+            (self.actionAnimate, StudioCapability.ANIMATE, idle),
+            (self.actionStep, StudioCapability.STEP, idle),
+            (self.actionRewind, StudioCapability.REWIND, idle),
+            (self.actionProfile, StudioCapability.PROFILE, idle),
+            (self.actionDebug, StudioCapability.DEBUG, idle or self.debugMode),
+            (self.actionStepInterpretation, StudioCapability.STEP_INTERPRETATION, True),
+            (self.actionIterateTo, StudioCapability.ITERATE, True),
+            (self.actionNextIterate, StudioCapability.ITERATE, True),
+            (self.actionRecord, StudioCapability.RECORD, True),
+        ):
+            action.setEnabled(available and (capabilities is None or capability in capabilities))
+
     def projectAutoRun(self,value = True):
         self.currentSimulation().autorun = value
     def viewer_plot(self,scene):
@@ -590,7 +604,8 @@ class LPyWindow(QMainWindow, lsmw.Ui_MainWindow, ComputationTaskManager) :
         if self.textEditionWatch :
             self.currentSimulation().setEdited(True)        
     def projectParameterEdited(self,primitiveChanged=False):
-        if self.currentSimulation().autorun :
+        simulation = self.currentSimulation()
+        if simulation.autorun and StudioCapability.RUN in simulation.backend.capabilities:
             if not self.isRunning():
                 self.run(True,primitiveChanged)
             else:
@@ -620,9 +635,9 @@ class LPyWindow(QMainWindow, lsmw.Ui_MainWindow, ComputationTaskManager) :
         dialog.setWindowTitle("Print Document");
         if dialog.exec_() != QDialog.Accepted: return
         self.codeeditor.print_(printer)
-    def createNewLsystem(self, fname = None):
+    def createNewLsystem(self, fname=None, *, recovery_file=None):
         i = len(self.simulations)
-        self.simulations.append(LpySimulation(self,i,fname))
+        self.simulations.append(create_simulation(self, i, fname, recovery_file=recovery_file))
         self.currentSimulationId = i
         self.currentSimulation().registerTab()
     def setTimeStep(self,val):
@@ -635,15 +650,16 @@ class LPyWindow(QMainWindow, lsmw.Ui_MainWindow, ComputationTaskManager) :
             self.animtimestep.setValue(int(t))
         if t*0.001 != self.animtimeSpinBox:
             self.animtimeSpinBox.setValue(t*0.001)
-        if self.currentSimulation().lsystem:
-            self.currentSimulation().lsystem.context().animation_timestep = t*0.001
+        if self.currentSimulation().setAnimationTimeStep(t*0.001):
             self.projectEdited()
     def newfile(self):
         self.acquireCR()
-        if not self.currentSimulationId is None and self.currentSimulationId > 0:
-            self.currentSimulation().saveState()
-        self.createNewLsystem()
-        self.releaseCR()
+        try:
+            if self.currentSimulationId is not None:
+                self.currentSimulation().saveState()
+            self.createNewLsystem()
+        finally:
+            self.releaseCR()
         self.currentSimulation().restoreState()
     def recoverPreviousFiles(self):
         from . import lpytmpfile as tf
@@ -658,15 +674,15 @@ class LPyWindow(QMainWindow, lsmw.Ui_MainWindow, ComputationTaskManager) :
                     self.acquireCR()
                     try:
                         self.currentSimulation().saveState()
-                        self.createNewLsystem()
-                        self.currentSimulation().importtmpfile(f)
+                        self.createNewLsystem(recovery_file=f)
                         self.currentSimulation().restoreState()
                         self.statusBar().showMessage("Load file '"+f+"'",2000)
                         if len(self.simulations) == 2 and self.simulations[0].isDefault():
                             self.closeDocument(0)
                     except:
                         self.graberror()
-                    self.releaseCR()
+                    finally:
+                        self.releaseCR()
                 else:
                     os.remove(f)
     def getSimuIndex(self,fname):
@@ -697,8 +713,10 @@ class LPyWindow(QMainWindow, lsmw.Ui_MainWindow, ComputationTaskManager) :
                 self.simulations[ind].makeCurrent()
             else:
                 self.acquireCR()
-                self.showfilecontent(fname)
-                self.releaseCR()
+                try:
+                    self.showfilecontent(fname)
+                finally:
+                    self.releaseCR()
     def showfilecontent(self,fname):
         try:
             self.currentSimulation().saveState()
