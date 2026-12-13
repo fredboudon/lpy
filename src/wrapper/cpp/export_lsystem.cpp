@@ -17,9 +17,6 @@ using LPY(cpp::LsysContext);
 
 using lpy::python::wrapper::filesystem_path;
 
-Lsystem* load_lsystem(const bp::object& filename)
-{ return new Lsystem(filesystem_path(filename)); }
-
 core::AxialTree axiom(const Lsystem& system) { return system.getAxiom(); }
 
 void set_axiom(Lsystem& system, const bp::object& modules)
@@ -53,8 +50,7 @@ LsysRule rule_at(const Lsystem& system, Py_ssize_t position, Py_ssize_t group)
 void export_cpp_lsystem()
 {
     auto system = bp::class_<Lsystem, boost::noncopyable>("LsystemCpp");
-    system.def("__init__", bp::make_constructor(load_lsystem, bp::default_call_policies(), bp::arg("filename")))
-        .def("makeModule", lpy::python::wrapper::moduleFactory<Lsystem>([](Lsystem& system, const std::string& name, const bp::tuple& args) {
+    system.def("makeModule", lpy::python::wrapper::moduleFactory<Lsystem>([](Lsystem& system, const std::string& name, const bp::tuple& args) {
             std::vector<ParameterValue> values;
             for (bp::stl_input_iterator<bp::object> it(args), end; it != end; ++it) values.push_back(pattern_value(*it));
             return system.makeModule(name, values);

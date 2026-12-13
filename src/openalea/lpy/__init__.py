@@ -107,6 +107,21 @@ del node_directSon
 Lsystem.iterate = Lsystem.derive
 Lsystem.homomorphism = Lsystem.interpret
 
+def _wrap_lsystem_cpp_init(init, read):
+    no_filename = object()
+
+    def __init__(self, filename=no_filename):
+        """Create a C++ L-system and optionally load a model file."""
+        init(self)
+        if filename is not no_filename:
+            read(self, filename)
+
+    return __init__
+
+
+LsystemCpp.__init__ = _wrap_lsystem_cpp_init(LsystemCpp.__init__, LsystemCpp.read)
+del _wrap_lsystem_cpp_init
+
 class Lstring (AxialTree):
     def __init__(self, input = None, lsyscontext = None):
         if lsyscontext: lsyscontext.makeCurrent()
