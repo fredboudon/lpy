@@ -29,7 +29,7 @@ python benchmarks/backend-performance/run.py --envdir "$D" --current-only --mode
 | 1 | Reviewed | Backend registration in `d406cf2`, native CTest coverage in `83f9cf4` |
 | 2 | Reviewed | Characterization `d0d08b3`, shared parser and fixture `3a02b76`, backend policies `1489fb2` |
 | 3 | Reviewed | CRTP contract, parameter ownership regressions and both Python crashes fixed |
-| 4 | Pending | Standalone fixture and repeat measurements |
+| 4 | Complete | Installed-core fixture, source diagnostics and repeat measurements |
 | 5 | Pending | Review and documentation |
 
 ## Decisions and changed files
@@ -85,6 +85,86 @@ PYTHONPATH="$D/python-current" python -m pytest -q test/test_parsing.py test/tes
 - Final review on 2026-12-13 confirmed both Release builds were up to date and reran CTest (9/9 OFF, 11/11 ON), the installed-core consumer (1/1) and the three compile-failure probes. The focused Release pytest selection for parsing, loading, tree and context behavior, copied rules and temporary destruction passed 84 cases (260 deselected, 31 warnings). The UBSan rerun passed 11/11 CTest cases and the same 10 focused Python crash and import cases (272 deselected). Logs for the Release reruns are `$D/s3-commit-ctest.log` and `$D/s3-commit-pytest.log`.
 - Built the lifetime changes independently from the backend contract in an isolated Release snapshot. `lpy_ruleindex` and `lpy_native_module` passed (2/2), and the corresponding Python ownership and exception tests passed (8 selected, 274 deselected). See `$D/s3-lifetime-build/Testing/Temporary/LastTest.log` and `$D/s3-lifetime-pytest.log`.
 
+### Session 4 decisions and changes
+
+- Started at `ea9dcc8efa7ccc4b679ee7163a4cced39b05167f` on `multilanguage`. `git diff --exit-code ea9dcc8 -- src/cpp/core/` was empty at the start and end, with no untracked core paths. The checkpoint core tree is `47735c5703d5c640a1fef428aca170d4c9a009b6`. Checksums for the two pre-existing untracked paths agree with session 3.
+- `test/core/minimal_backend/` registers `minimal` and `.lmin`, masks `!` comments, and lowers integer literals and `[[x]]`, `[[x+n]]`, `[[x*n]]` in successors with one named capture. It uses the shared document, L-string and pattern parsers, `LsystemBuilder`, staged declarations and the existing execution and turtle adapters. The builder requires `Rule::consider(Filter)` even with an empty filter. The fixture implements it using `MatchingRule`'s existing filter storage. All required extension points linked and ran against the checkpoint's installed core. The `%language` header goes before host-specific comments because the pre-dispatch scanner still uses the shared header convention.
+- `parameters.lmin` selects the backend by suffix. `parameters.lcpp` selects it by `%language: minimal` despite `.lcpp` being registered as unavailable. Both print `A(1) -> B(2) -> A(4) -> B(5)` and `F(5) ?P(0,0,0) -> F(5) ?P(0,0,5) (1 shape)`. `?P` is the canonical name for `GetPos`. `malformed.lcpp` reports `line 8: expected an integer in minimal expression` in both registry loading and `read`. Invalid input via `setCode` reports `line 4: Invalid symbol '$' in AxialTree.` under the current model's filename. The filename, declarations and derivation survive both failed reloads.
+
+### Session 4 verification
+
+- Reused the Release `OFF` and `ON` caches from session 1. For each `mode`, ran `cmake --build "$D/$mode" -j6` and `ctest -j6 --test-dir "$D/$mode" --output-on-failure --no-tests=error`. The final review checked `lpy_minimal_backend` with `--target lpy_minimal_backend` and reran both CTest suites. OFF passed 9/9 and ON passed 11/11, with zero disabled, skipped or failed tests. The ON build also ran embedding and `ruleindex`.
+- Staged the ON kernel with `stage_python_package`. The following selection passed 384 tests with 50 warnings and zero skipped. It includes the historical `test/lpytest/` models, equivalent native and Python turtle output on the branching model, and mixed production and interpretation coverage.
+
+```sh
+S=$(mktemp -d)
+PYTHONPATH=test python - "$D/ON" "$S/python-current" <<'PY'
+from pathlib import Path
+import sys
+from cembedding.test_cembedding import stage_python_package
+
+build, staging = map(Path, sys.argv[1:])
+stage_python_package(build / 'src/wrapper/__lpy_kernel__.so', staging, build / 'src/cpp')
+PY
+PYTHONPATH="$S/python-current" python -m pytest -q -rs \
+  test/test_model_language.py test/test_cpp_bindings.py test/test_backend_contract.py \
+  test/test_native_interpretation_hooks.py test/test_lpytest.py test/test_simple_lsystem.py \
+  test/test_lsystemiterator.py
+```
+
+- Standalone build from the repository root with the session 1 environment and a fresh SDK prefix. At final review, a fresh configure, compile and execution passed CTest 1/1 again. Compiler dependencies, the link line, `otool -L` and dyld traces confirm the consumer uses installed core headers and `liblpy-core` with PlantGL and its dependencies. The dependency prefix itself contains Python. The consumer's compile and runtime dependencies exclude Python, Boost.Python and the C++ backend.
+
+```sh
+cmake --install "$D/OFF" --prefix "$S/sdk"
+cmake -S test/core/minimal_backend -B "$S/consumer" -G Ninja \
+  -DCMAKE_OSX_SYSROOT="$SDKROOT" -DCMAKE_BUILD_TYPE=Release \
+  -DCMAKE_PREFIX_PATH="$S/sdk;$CONDA_PREFIX" -DCMAKE_DISABLE_FIND_PACKAGE_Python3=TRUE
+cmake --build "$S/consumer" --verbose
+ctest --test-dir "$S/consumer" -V --no-tests=error
+otool -L "$S/consumer/lpy_minimal_backend"
+DYLD_PRINT_LIBRARIES=1 "$S/consumer/lpy_minimal_backend" "$PWD/test/core/minimal_backend"
+```
+
+### Session 4 benchmarks
+
+- Repeated both session 1 commands three times with the staged `ea9dcc8` build and the saved `bcb40aa` Release build, reversing the build order on the second pass. Both builds use Apple Clang 21, C++17 and `-O2 -DNDEBUG`. Generated C++ models use the default compiler flags without an optimization level. Each process measures seven batches per phase, with three native load samples. All derived and interpreted fingerprints agree with the session 1 records and across Python and C++ for each model and iteration count.
+- Run the following from the repository root. `$D/ref` and `$D/python-ref` are the saved build and staged package for `bcb40aa`. To recreate them, configure a `bcb40aa` source archive using the session 1 ON options and stage it with the same procedure above. Set `bench_env` to each build's staging directory in alternating order and give each repetition a distinct `run`. The first two commands using `run.py` repeat session 1. The last measures the focused C++ Koch follow-up.
+
+```sh
+ln -s "$D/ON" "$S/build-current"
+mkdir "$S/reference"
+ln -s "$D/ref" "$S/reference/build-current"
+ln -s "$D/python-ref" "$S/reference/python-current"
+bench_env="$S"  # Use "$S/reference" for bcb40aa.
+run=1
+python benchmarks/backend-performance/run.py --envdir "$bench_env" --current-only \
+  --model benchmarks/backend-performance/models/ex_lsystem5-40.lpy \
+  --model share/examples/ex_vonkoch.lpy --output "$bench_env/default-$run.json"
+python benchmarks/backend-performance/run.py --envdir "$bench_env" --current-only \
+  --model share/examples/ex_vonkoch.lpy --iterations 7 --output "$bench_env/koch-$run.json"
+python benchmarks/backend-performance/run.py --envdir "$bench_env" --cpp-only \
+  --model share/examples/ex_vonkoch.lpy --iterations 7 --output "$bench_env/koch-cpp-$run.json"
+```
+
+- Values below are in ms. Each cell gives the median of the three process medians and their range. The original measurements for the two main cases are in the baseline table above. The original one-step Koch load, derive and interpret medians were 0.419, 0.00319 and 0.00481 ms in Python and 738.9, 0.00419 and 0.00606 ms in C++. One one-step C++ load sample took 3.59 s. The median for that process was 725.6 ms.
+
+| Model | Iterations | Backend | Load | Derive | Interpret |
+| --- | ---: | --- | ---: | ---: | ---: |
+| ex_lsystem5-40 | 3 | Python | 0.523 [0.403–0.623] | 0.104 [0.100–0.107] | 0.170 [0.162–0.185] |
+| ex_lsystem5-40 | 3 | C++ | 622.5 [611.8–725.3] | 0.172 [0.166–0.238] | 0.184 [0.173–0.191] |
+| ex_vonkoch | 1 | Python | 0.380 [0.361–0.399] | 0.00299 [0.00281–0.00319] | 0.00434 [0.00422–0.00456] |
+| ex_vonkoch | 1 | C++ | 663.4 [595.4–725.6] | 0.00271 [0.00261–0.00284] | 0.00493 [0.00481–0.00514] |
+| ex_vonkoch | 7 | Python | 0.313 [0.288–0.424] | 5.926 [5.492–6.310] | 13.882 [13.664–14.106] |
+| ex_vonkoch | 7 | C++ | 654.7 [490.4–666.0] | 11.005 [10.331–11.080] | 14.633 [13.949–14.650] |
+
+- The reference timed backend constructors, including model compilation for C++. Matching, parameter extraction and tree creation contribute to the measured derivation. Session 1 has no separate baselines for parser, registry, matching, extraction, tree construction, mixed rule execution or scene rendering. Mixed rules and scene rendering were exercised by tests.
+- The Python harness measured slower C++ interpretation for seven-step Koch in all seven paired runs against `bcb40aa`, including four focused repeats with alternating order. The median paired increase was 4.24% (range 0.30–11.69%). Fingerprints still matched. A direct C++ probe on the same model with 20 timed calls per process and three rotated runs measured 10.929 ms at `bcb40aa`, 10.791 ms at `597ffef` and 10.700 ms at `ea9dcc8` (medians of process medians). The slowdown reproduced in the Python harness. The direct probe did not reproduce it, and the measurements do not identify a cause. The session 4 changes are confined to the fixture and this log.
+- Session 4 logs, the repeat script and the raw measurements are under `/private/tmp/lpy-s4.pOvflb`. The final standalone rebuild and dependency audit are under `/private/tmp/lpy-s4-final.mOE9ic`. The final review reused the pytest and benchmark results after confirming that the engine, bindings, Python package and benchmark harness still match the tested inputs.
+
+### Remaining verification
+
+- The standalone build and focused tests cover macOS arm64 with the session 1 dependency environment. A prefix without Python installed, Linux and Windows, and the full Python suite remain untested. The cause of the seven-step Koch interpretation difference in the Python harness remains open.
+
 ## Resume here
 
-- Stop at the session 3 checkpoint. On request, start session 4 with the standalone registered backend and repeat the session 1 measurements.
+- Stop at the session 4 checkpoint. On request, start session 5 with the independent review and backend tutorial.

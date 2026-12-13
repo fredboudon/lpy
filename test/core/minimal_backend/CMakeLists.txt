@@ -16,7 +16,7 @@ endif()
 
 if (WIN32)
     add_test(NAME lpy_minimal_backend COMMAND "${CMAKE_COMMAND}" -E env
-        "PATH=$<TARGET_FILE_DIR:LPy::core>;$ENV{PATH}" "$<TARGET_FILE:lpy_minimal_backend>")
+        "PATH=$<TARGET_FILE_DIR:LPy::core>;$ENV{PATH}" "$<TARGET_FILE:lpy_minimal_backend>" "${CMAKE_CURRENT_SOURCE_DIR}")
 else()
-    add_test(NAME lpy_minimal_backend COMMAND lpy_minimal_backend)
+    add_test(NAME lpy_minimal_backend COMMAND lpy_minimal_backend "${CMAKE_CURRENT_SOURCE_DIR}")
 endif()
