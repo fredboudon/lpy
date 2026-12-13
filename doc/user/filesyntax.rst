@@ -1,81 +1,103 @@
 File syntax
 ###########
 
-LPy model files combine L-system declarations with host code in Python or
-C++. The examples in this chapter use Python. See
-:ref:`selecting_model_language` to choose a backend and
-:ref:`compiled_cpp_models` for the C++ syntax.
+L-Py model files combine shared L-system syntax with host code. Both
+built-in backends recognize module declarations, the axiom, rule
+sections and rule headers. The backend evaluates argument expressions
+and executes rule bodies in its own language.
 
+Model language
+==============
+
+Use ``openalea.lpy.load_model(path)`` to select the backend when opening
+a model from Python. The file suffix selects Python for ``.lpy`` and
+C++ for ``.lcpp``. An explicit ``%language: python`` or
+``%language: cpp`` header takes precedence and allows other extensions.
+
+Place the header on its own line before model code. Blank lines and
+leading comments, including an optional L-Py version tag, can precede
+it. A second header gives a duplicate declaration error on its own
+line. A suffix that the loader cannot recognize requires a header.
+The explicit ``Lsystem`` and ``LsystemCpp`` classes keep their chosen
+backend and reject a conflicting language header. These diagnostics
+use the original model line numbers. For example, an ``ignore +``
+on line 4 of a ``.lcpp`` file reports ``line 4: Cannot find ':' after
+ignore`` even when its first line is ``%language: cpp``.
+
+This file loads as Python even when named ``growth.lcpp``.
+
+.. doctest:: model-language
+
+   >>> from pathlib import Path
+   >>> from tempfile import TemporaryDirectory
+   >>> from openalea.lpy import Lsystem, load_model
+   >>> with TemporaryDirectory() as directory:
+   ...     model_path = Path(directory) / "growth.lcpp"
+   ...     _ = model_path.write_text(
+   ...         "%language: python\n"
+   ...         "length = 3\n"
+   ...         "Axiom: F(length)\n",
+   ...         encoding="utf-8",
+   ...     )
+   ...     system = load_model(model_path)
+   >>> type(system) is Lsystem
+   True
+   >>> system.axiom[0].args
+   [3]
+
+See :ref:`selecting_model_language` for loading and
+:ref:`compiled_cpp_models` for native compilation.
 
 .. _FileSyntax_Canvas_Of_LPy_File:
 
-Canvas of L-Py file
-===================
+Model layout
+============
 
-.. code-block:: python
+This Python model shows how L-Py declarations and host code fit together.
 
-    # pure python code
-    def func():
-       # python code
-       nproduce lstring # it is possible to use the nproduce statement
-                        # in this part of the file
+.. code-block:: text
 
-    module A,B   # declaration of module name
+   %language: python
+   initial_length = 1
 
-    Axiom: lstring # declaration of axiom
+   module Apex(age), Internode(length)
+   Axiom: Apex(initial_length)
+   derivation length: 3
 
-    derivation length: int # default = 1
-                           # number of derivation step to perform
-    production: # beginning of production rules
+   production:
+   Apex(age):
+       new_age = age + 1
+       produce Internode(age) Apex(new_age)
 
-    pattern :          # a production rule. Start with successor given as a pattern of module to replace
-       python code     # rule core are pure python code with production statement
-       produce lstring # production statement giving the new string pattern to produce
+   interpretation:
+   maximum depth: 1
+   Internode(length) --> F(length)
+   endlsystem
 
-    # simple rules can be expressed this way
-    pattern --> new_pattern
+Here ``module``, ``Axiom:`` and the section names are directives.
+In ``Apex(initial_length)``, the name and argument list form an
+L-Py module expression. The argument ``initial_length`` is Python.
+Similarly, ``new_age = age + 1`` is a Python statement and
+``produce Internode(age) Apex(new_age)`` is L-Py syntax embedded
+in the Python body. A C++ model instead uses C++ expressions and
+statements in those positions and may use typed declarations such
+as ``module Apex(int age), Internode(double length)``.
 
-    homomorphism: # beginning of homomorphism rules.
-                  # They are called before plotting the string or
-                  # application of rule with query modules (?[PHUR])
-    maximum depth: int # default = 1
-                       # number of homomorphism recursive step to perform.
-                       # should be defined only once
-
-    decomposition: # beginning of decomposition rules.
-                   # These rules are applied recursively after each production step
-                   # usefull to decompose a module into a structure
-    maximum depth: int # default = 1
-                       # number of decomposition recursive step to perform.
-                       # should be defined only once
-
-    group: int  # all following rules will be assign to this group
-                # to activate a group of rule see command useGroup
-                # by default group 0 is active
-
-    production: # again all types of rule can be defined
-    homomorphism:
-    decomposition:
-
-    endgroup # following rules will be assign to default 0 group
-
-    production: # again all types of rule can be defined
-    homomorphism:
-    decomposition:
-
-    endlsystem # end of rules definition
-
-    # pure python code is again possible
+Use ``-->`` for a rule with a successor expression alone. A header
+ending in ``:`` introduces a body. ``endlsystem`` closes the rule
+sections and allows host code after them.
 
 
 Rule headers
 ============
 
 A rule header contains a predecessor and may include contexts from the
-original string (< or >) and from the string
-being produced (<< or >>). A header can use a new left context or a new right
-context. For example, A(a) < D(d) << B(b) > C(c) matches B with original left
-context A, newly produced left context D, and original right context C.
+original string (``<`` or ``>``) and from the string
+being produced (``<<`` or ``>>``). A header can use a new left context or a new right
+context. For example, ``A(a) < D(d) << B(b) > C(c)`` matches ``B`` with
+original left context ``A``, newly produced left context ``D`` and
+original right context ``C``. See :doc:`rules-and-matching` for the
+meaning of contexts and captures.
 
 The declarative grammar covers the first line of production, decomposition
 and interpretation rules, including block, arrow and static forms.
@@ -124,9 +146,10 @@ check the table with the following command or add ``--write`` to regenerate it.
 Module declarations
 ===================
 
-A module declaration can list names, parameter names and aliases. Attributes
-after the colon apply to the whole declaration line. LPy reads nested
-expressions in attribute values with its Python fragment reader.
+A module declaration can list names, parameter names and aliases. For
+example, ``module Apex(age), Terminal = Apex`` declares a module and
+an alias for it. Attributes after the colon apply to the whole declaration
+line. The selected backend evaluates its attribute expressions.
 
 .. literalinclude:: module_declaration.lark
    :language: text
@@ -163,7 +186,7 @@ Add ``--write`` to regenerate the table.
     python test/check_lpy_grammars.py --grammar module_string
 
 Comparing scanner tokens on repository examples
-~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
 With Lark and a current LPy build available to the same Python interpreter,
 run the comparison from the repository root.
@@ -212,9 +235,9 @@ changes with the following commands.
    * - ``module name``
      - Declares a module.
    * - ``consider: name``
-     - Limits matching to the listed symbols.
+     - Makes only the listed symbols visible to the affected context searches.
    * - ``ignore: name``
-     - Skips the listed symbols during matching.
+     - Skips the listed symbols in the affected context searches.
    * - ``group id:``
      - Assigns subsequent rules to a group. Group zero provides fallback
        rules. Use ``useGroup`` to activate another group.
@@ -223,7 +246,7 @@ changes with the following commands.
    * - ``produce Lstring``
      - Produces an L-string and returns from the rule.
    * - ``nproduce Lstring``
-     - Produces an L-string and continues the rule.
+     - Appends an L-string to the production and continues the rule.
    * - ``derivation length: value``
      - Sets the number of derivation steps. The default is one.
    * - ``production:``
@@ -236,6 +259,6 @@ changes with the following commands.
      - Sets the recursion limit for decomposition or interpretation.
        The default is one.
    * - ``endgroup``
-     - Returns to rule group zero.
+     - Assigns subsequent rules to group zero.
    * - ``endlsystem``
      - Ends the declaration of L-system rules.

@@ -13,6 +13,8 @@ can appear inside rules. The application you use to run it is a separate choice.
    lsystems
    tutorial
    filesyntax
+   rules-and-matching
+   execution
 
 .. toctree::
    :caption: Geometry and commands
@@ -28,5 +30,9 @@ can appear inside rules. The application you use to run it is a separate choice.
    :maxdepth: 1
 
    editor
+   massart
    subtelties
    integration
+   python-usage
+   cpp-models
+   cpp-embedding

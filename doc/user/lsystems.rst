@@ -1,4 +1,4 @@
-L-Systems
+L-systems
 #########
 
 .. _LSystems_Introduction:
@@ -6,139 +6,65 @@ L-Systems
 Introduction
 ============
 
-Lindenmayer [Lin1968] proposed a model of development based on *rewriting rules* or *productions*. This model,
-known as *L-systems*, originally provided a formal description of the development of simple multicellular
-organisms and was later extended to higher plants [Prusinkiewicz, 89]. For this, the structure of the systems
-is represented as a *string* of *modules*, i.e. a label and some parameters, representing the different components
-and their states. The rewriting rules operate on components of a plant; for example an apex, an internode,
-or a leaf and describe their evolution in time.
+Lindenmayer introduced L-systems to describe how multicellular organisms
+develop. The same formalism can describe the development of plants. In a
+plant model, each *module* represents a component and its state. A rule can
+replace an apex with an internode and a new apex, for example.
 
-A rule consists of two components, a *predecessor* and a *successor*. During a *derivation step*, the predecessor
-is replaced by the successor. Even very simple L-systems can produce plant-like structures. The difference between
-L-systems and other rewritting system such as Chomsky grammars lies in the method of applying productions.
-In Chomsky grammars productions are applied sequentially, whereas in L-systems they are applied in parallel and
-simultaneously replace all letters in a given string.
-
+An L-system starts from an initial string of modules called the *axiom*.
+Each *derivation step* scans the source string and rewrites it according to
+the production rules. Ordinary production rules read their predecessor and
+contexts from the source for that step. Modules produced in that step can
+themselves be rewritten on the next step. Rules with an explicit new
+context can also inspect the already produced portion of the current
+step's output.
 
 .. _LSystems_String_Representation:
 
-String Representation
+String representation
 =====================
 
-Lindenmayer developed a string notation that makes it easy to specify productions and carry out
-simulations. Each component of the system is represented as a module. A module is characterized
-by a label, for instance **A**, and possibly a set of parameters. For instance, an apex of age
-10 can thus be represented by the module **A(10)**, an internode of length 20 and radius 3 by **I(20,3)**.
-To represent a linear structure, a *string*, called *L-string* can be created as a serie of modules. For branched
-structures such as trees, special modules [ and ] are used to represent begin and end of branches.
-After each module in the string, its lateral successors enclosed in square brackets are first given
-followed by its axial successor. For instance in the structure **A[B]C**, **A** carries a lateral module **B**
-and is followed by module **C**.
-
+A module has a name and optional arguments. ``A(10)`` could represent an
+apex aged 10 and ``I(20, 3)`` an internode with length 20 and radius 3.
+A sequence of modules is called an *L-string*. Square brackets mark
+branches. In ``A[B]C``, ``B`` is on a lateral branch attached to ``A``
+and ``C`` continues the main axis after ``A``.
 
 .. _LSystems_Geometric_Representation_Of_The_String:
 
-Geometric representation of the string
-======================================
+Geometric representation
+========================
 
-To graphically represent the string, it is possible to use a LOGO like turtle that will
-parse sequentially the string and interpret some of the modules as geometric commands
-[Prusinkiewicz, 86]. The commands will be additioned to create the geometry. For instance,
-module **F** makes the turtle draw a cylinder and move forward, **+** and **-** to rotate on the right
-or left. You can read section [Predefined Symbols] to have the list of interpretable modules.
+L-Py turns a string into geometry by reading its modules in order with a
+turtle. For example, ``F(length)`` draws a segment and moves the turtle
+forward, and ``+`` and ``-`` turn it in opposite directions. A branch
+saves the turtle state at ``[`` and restores it at ``]``, so the main
+axis can continue from its original position and orientation.
 
+See :doc:`turtleBasic` for turtle state and movement and :doc:`helpcard`
+for the predefined symbols.
 
 .. _LSystems_Rules:
 
 Rules
 =====
 
-Production rules are composed of a *predecessor* which represents the pattern of modules to match
-and replace, and *successor* which is expressed as python code containing production statements.
+A rule has a *predecessor*, the pattern it matches and replaces, and a
+*successor*, the replacement string. In ``I(length) --> I(length + 1)``,
+``length`` captures the predecessor's argument, then the successor uses
+it to compute the new length.
 
-.. code-block:: python
+A rule can also require neighboring modules. In ``I < A --> I A``, the
+preceding ``I`` is a condition for replacing ``A``. The replacement is
+applied only to the matched ``A``. The neighboring ``I`` remains
+available for its own rule. Modules without a successful production
+are copied into the next string.
 
-    # simple rule
-    predecessor --> successor
-    # equivalent to
-    predecessor : produce successor
-    # more complex rule
-    predecessor :
-      if condition:
-         produce successor
-      else:
-         produce successor2
+*Production* rules describe development. *Decomposition* rules expand
+modules after a production step. *Interpretation* rules map modules to
+their geometric representation, often by producing turtle commands.
+Decomposition and interpretation can run recursively up to their
+respective maximum depths.
 
-As an example,
-
-.. code-block:: python
-
-    I(l) --> I(l+dl)
-    A(t):
-      if t < APEX_DURATION:
-        produce I(INITIAL_LENGTH)
-      else:
-        produce  # empty production
-
-The pattern given in the successor is expressed as a set of modules represented by their labels and
-variables for the parameters. A pattern is matched to a module or a set of modules of a string only
-if labels and numbers of parameters are the same. If matched, the variables are assigned to the actual
-values in the string of the parameters and the code of the successor is called.
-
-As one can see in the example the production of the successor can be conditional. The successor can
-produce an empty string (``produce`` or ``produce *``) meaning that the successor is replaced by nothing. The
-production can also produce nothing. In this case the application will supposed to have failed and
-other rules can be tested. If no rule matches a module of the string, then identity rule will be applied
-and the module will be replaced by itself.
-
-The replacement of a successor can depend on the neighbours of the modules to replace. In this case,
-the rule is called context sensitive and the successor, now called *strict successor* is augmented with
-pattern for neighbour modules (i.e. the contexts). Lpy supports 4 types of contexts.
-
-- left and right contexts, i.e. neighbour modules on the left and on the right.
-
-.. code-block:: bash
-
-    left_context < strict_predecessor > right_context  --> successor
-
-For instance, A < B > C –> D or I < A –> IA
-
-- new left and right contexts, i.e. futur neighbour modules in the new string on the left and on the right.
-
-.. code-block:: bash
-
-    new_left_context << strict_predecessor --> successor
-                        strict_predecessor >> new_right_context   --> successor
-
-Of course, the ``new_left_context`` is only available if the rule are applied from left to right on
-the string and ``new_right_context`` from right to left.
-
-These contexts can then be combined.
-
-Cyclic contexts
-~~~~~~~~~~~~~~~
-
-Call ``SetCyclicLsystem(True)`` in a model or ``lsystem.setCyclic(True)`` from
-Python to let left and right context searches wrap around the source string.
-For example, with ``Axiom: A B``, the rule ``B < A --> C`` can use the final
-``B`` as the left context of the first ``A``. This also applies to
-``InLeftContext`` and ``InRightContext``. Each search can traverse at most one
-revolution.
-
-Strict predecessors and new contexts (``<<`` and ``>>``) keep their linear
-matching behavior. Cyclic matching is off by default. Pass ``False`` to either
-command to turn it off again.
-
-Different types of Rules
-------------------------
-
-- Production rules are intended to express the development of the modelled structure. They are applied in parallel on the L-string.
-
-- Decomposition rules are intended to decompose recursivelly a module into an L-string using a set of possibly recursive rules. To avoid infinite recursion a maximum depth of recursion can be specified.
-
-- Interpretation rules allows to specify the geometric interpretation of symbols used in a given simulation. For this, a mapping to interpretable symbols can be made. Recursive rules can be used and similarly to decomposition rules, a maximum depth of recursion can be specified. A Turtle object is managed by the simulation and L-Py translates automatically some predefined modules into the corresponding method call onto the Turtle object. It is also possible to directly access the Turtle object using the option 'Turtle in Interpretation rules'. In such case, the turtle is accessible using the ``turtle`` variable and any of its methods can be called.
-
-.. code-block:: python
-
-    Internode(t):
-        turtle.F(t)
+Start with :doc:`tutorial` or see :doc:`rules-and-matching` for
+pattern syntax, matching direction, filters, and rule groups.

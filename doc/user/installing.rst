@@ -1,164 +1,86 @@
-Installing Lpy
-##############
+Installing L-Py
+###############
 
-``L-Py`` distribution is based on the ``conda`` software environment management system.
-To install conda, you may refer to its installation page: https://docs.conda.io/projects/conda/en/latest/user-guide/install/
+Install the Conda package
+=========================
 
-
-
-Installing binaries using conda
-================================
-
-
-To install L-Py, you need to create an environment (named lpy in this case) :
+With Conda installed, create and activate an environment for L-Py. The
+``openalea3`` channel supplies L-Py and ``conda-forge`` supplies dependencies.
 
 .. code-block:: bash
 
-        conda create -n lpy openalea.lpy -c openalea3 -c conda-forge
+   conda create -n lpy -c openalea3 -c conda-forge openalea.lpy
+   conda activate lpy
 
-Then, you need to activate the L-Py environment
-
-.. code-block:: bash
-
-        conda activate lpy
-
-And then run L-Py
+Verify that the active Python can import the package, then launch Studio
+from the same environment.
 
 .. code-block:: bash
 
-        lpy
+   python -c "import openalea.lpy; print(openalea.lpy.__file__)"
+   lpy
 
+You can also run models headlessly with Python, as shown in the
+:doc:`tutorial`. The available backends depend on the installed build.
+The source build below includes the Python and C++ backends by default.
 
-Installing from sources
-=======================
+Build the Python package from source
+====================================
 
-You should first install all dependencies in a conda environment. The simplest way to do this is to call
-
-.. code-block:: bash
-    
-    conda create -n lpydev 
-    conda activate lpydev
-    conda install --only-deps openalea.lpy -c openalea3 -c conda-forge
-    conda install 
-
-You should clone the lpy project into your computer
-
-.. code-block:: bash
-    
-    git clone https://github.com/openalea/lpy.git
-
-
-Compiling on macOS and Linux
-=================
-
-This assumes you installed the usual build tools on Linux, or the Xcode Build Tools on macOS.
-
-You need then to compile lpy with the following command, on macOS and Linux:
-
-.. code-block:: bash
-        
-        mkdir build ; cd build
-        cmake -DCMAKE_INSTALL_PREFIX=${CONDA_PREFIX} \
-              -DCMAKE_PREFIX_PATH=${CONDA_PREFIX} \
-              -DCMAKE_BUILD_TYPE=Release  \
-              -LAH .. 
-        make
-
-You can use ``make -j numproc`` if you have several processors.
-To install L-Py on your environment
+Use this route to work with a specific checkout. The repository's backend CI
+environment supplies Python, PlantGL, Qt, Boost, CMake, Ninja and pytest.
+Install a C++17 toolchain for your platform. On macOS, use the Xcode command
+line tools. On Windows, run from an MSVC Developer Command Prompt and
+activate Conda there.
 
 .. code-block:: bash
 
-        make install
-        python setup.py install
+   git clone https://github.com/fredboudon/lpy.git
+   cd lpy
+   conda env create -f .github/backend-ci-environment.yml
+   conda activate lpy-ci
 
-to install it into you python system.
-
-To run test,
-
-.. code-block:: bash
-
-        cd test/
-        nosetests
-
-To launch the visual editor, you can type in your shell
+L-Py builds its Python extension using CMake through scikit-build-core. On
+Linux and macOS, pass the active Conda prefix to CMake when installing the
+checkout.
 
 .. code-block:: bash
 
-        lpy
+   python -m pip install . -C "cmake.define.CMAKE_PREFIX_PATH=$CONDA_PREFIX"
 
-Compiling on Windows
-=======
+In the Windows Developer Command Prompt, include both Conda prefixes.
 
-On Windows you must install **Visual Studio 2019** with Desktop C++ tools.
+.. code-block:: bat
 
-For your convenience a build script called `windows_build_dev.bat` has been written. If you installed **Visual Studio 2019** with Desktop C++ tools and **miniconda3** at the default location, with your environment called **lpydev**, running the script from the Windows Command Prompt should compile lpy.
+   python -m pip install . -C "cmake.define.CMAKE_PREFIX_PATH=%CONDA_PREFIX%;%CONDA_PREFIX%\Library"
 
-If you want to compile manually, open the **Developer Command Prompt for VS 2019** (search for the shortcut in the Start Menu).
+From the repository root, run the focused language and grammar tests
+against the installed checkout. Install Lark to enable the
+grammar tests.
 
-Then you should activate **conda** manually in that prompt. If you installed **miniconda3** in the default directory `C:\\Users\\YourName\\miniconda3` and if your environment is named `lpydev`, you can use the command:
+.. code-block:: bash
 
-.. code-block:: command
+   conda install -c conda-forge lark
+   python -m pytest -q test/test_model_language.py test/test_grammar_compatibility.py
 
-        %USERPROFILE%\miniconda3\Scripts\activate.bat %USERPROFILE%\miniconda3\envs\lpydev
+To reproduce the backend CI builds and tests, run the following commands
+from the same environment. The Python check stages its own build and
+excludes the legacy interactive GUI tests.
 
-Otherwise, adapt the command to the path where you installed miniconda3.
+.. code-block:: bash
 
-Then you can compile with the following commands:
+   python test/run_backend_ci.py python
+   python test/run_backend_ci.py native
 
-.. code-block:: command
-        
-        mkdir build
-        cd build
-        cmake .. -G "Visual Studio 16 2019" ^
-        -Wno-dev ^
-        -DCMAKE_INSTALL_PREFIX=%CONDA_PREFIX%\Library ^
-        -DCMAKE_PREFIX_PATH=%CONDA_PREFIX%\Library ^
-        -DCMAKE_INSTALL_RPATH:STRING=%CONDA_PREFIX%\Library\lib ^
-        -DCMAKE_INSTALL_NAME_DIR=%CONDA_PREFIX%\Library\lib ^
-        -DPython3_EXECUTABLE=%CONDA_PREFIX%\python.exe
-        
-        cmake --build . --parallel %NUMBER_OF_PROCESSORS% --config Release --target install
-        cd ..
+Install the native C++ SDK
+==========================
 
-Note: you can only compile using the config **Release** and the target **install** on Windows.
+A C++ application can link ``LPy::cpp`` to load and run native models.
+A native-only build uses ``-DLPY_BUILD_PYTHON=OFF`` and needs PlantGL, Qt
+Core and Boost headers. See :doc:`cpp-embedding` for the installed SDK
+and example application.
 
-To install L-Py on your environment
-
-.. code-block:: command
-
-        python setup.py install
-
-to install it into you python system.
-
-To run test,
-
-.. code-block:: command
-
-        cd test/
-        nosetests
-
-To launch the visual editor, you can type in your shell
-
-.. code-block:: command
-
-        lpy
-
-
-Notes on dependencies
-========================
-
-``L-Py`` core is a ``C++`` library but based on the ``Python`` language.
-The communication between both language is made using ``Boost.Python``.
-The ``PlantGL`` library is used for the 3D modelling and visualization.
-The ``Qt`` library and its python wrappers ``PyQt`` (build with ``SIP``) are used to create the visual interface.
-``PyOpenGL`` is used to display and edit the materials.
-
-To compile and install it from sources, the project requires ``cmake`` and ``setuptools``.
-
-To test it, the ``nosetests`` conventions is used.
-
-All these projects have to be correctly installed before compiling ``L-Py``.
-
-Additionally, the ``Cython`` module that make it possible to translate python code into ``C`` code is automatically integrated to the project if detected. You can install it if you want to test this extension.
-
+Loading a C++ model requires a C++17 compiler at runtime. Set ``CXX`` to
+choose the compiler if needed. On Windows, activate the MSVC tools before
+loading a model with ``cl.exe``. See :ref:`compiled_cpp_models` for the
+model workflow.
