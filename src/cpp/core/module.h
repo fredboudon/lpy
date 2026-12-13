@@ -126,28 +126,7 @@ class ParamModule : public Module {
         Arguments() : ArgumentBlock(layout) {}
         List values;
 
-        static inline const ArgumentLayout layout{
-            typeid(List), ArgumentPresentation<List>::turtle, ArgumentPresentation<List>::format,
-            ArgumentConversion<List>::convert,
-            []() -> ParameterNamesView (*)(const ArgumentBlock&) {
-                if constexpr (ArgumentNames<List>::get != nullptr)
-                    return [](const ArgumentBlock& block) { return ArgumentNames<List>::get(static_cast<const Arguments&>(block).values); };
-                else return nullptr;
-            }(),
-            [](const ArgumentBlock& block) noexcept {
-                return static_cast<const Arguments&>(block).values.size();
-            },
-            [](const ArgumentBlock& block) -> std::shared_ptr<ArgumentBlock> {
-                return std::make_shared<Arguments>(static_cast<const Arguments&>(block));
-            },
-            [](ArgumentBlock& block, std::size_t first, std::size_t last) {
-                auto& values = static_cast<Arguments&>(block).values;
-                values.erase(values.begin() + first, values.begin() + last);
-            },
-            [](const ArgumentBlock& left, const ArgumentBlock& right) {
-                return static_cast<const Arguments&>(left).values == static_cast<const Arguments&>(right).values;
-            },
-        };
+        static const ArgumentLayout layout;
     };
 
 public:
@@ -320,6 +299,30 @@ private:
 
     // make_shared retains the concrete deleter when converted to ArgumentBlock.
     std::shared_ptr<ArgumentBlock> arguments_;
+};
+
+template<class List>
+inline const ParamModule::ArgumentLayout ParamModule::Arguments<List>::layout{
+    typeid(List), ArgumentPresentation<List>::turtle, ArgumentPresentation<List>::format,
+    ArgumentConversion<List>::convert,
+    []() -> ParameterNamesView (*)(const ArgumentBlock&) {
+        if constexpr (ArgumentNames<List>::get != nullptr)
+            return [](const ArgumentBlock& block) { return ArgumentNames<List>::get(static_cast<const Arguments&>(block).values); };
+        else return nullptr;
+    }(),
+    [](const ArgumentBlock& block) noexcept {
+        return static_cast<const Arguments&>(block).values.size();
+    },
+    [](const ArgumentBlock& block) -> std::shared_ptr<ArgumentBlock> {
+        return std::make_shared<Arguments>(static_cast<const Arguments&>(block));
+    },
+    [](ArgumentBlock& block, std::size_t first, std::size_t last) {
+        auto& values = static_cast<Arguments&>(block).values;
+        values.erase(values.begin() + first, values.begin() + last);
+    },
+    [](const ArgumentBlock& left, const ArgumentBlock& right) {
+        return static_cast<const Arguments&>(left).values == static_cast<const Arguments&>(right).values;
+    },
 };
 
 // Typed access for backends and patterns. The data and its lifetime belong to ParamModule.

@@ -19,5 +19,6 @@ endfunction()
 foreach(suite IN ITEMS lsystem lsyscontext lsysrule matching module moduleclass parsing patternmodule)
     lpy_native_test(${suite})
 endforeach()
+target_link_libraries(lpy_native_lsystem PRIVATE Threads::Threads)
 
 add_subdirectory(minimal_backend)
