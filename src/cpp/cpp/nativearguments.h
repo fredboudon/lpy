@@ -226,7 +226,7 @@ inline bool hasNativeOrAbsentArguments(const core::ParamModule& module)
 
 namespace lpy::core {
 template<> struct ArgumentPresentation<cpp::NativeArguments> {
-    static constexpr auto turtle = &cpp::nativeTurtleAdapter;
+    static LPY_CPP_API const render::TurtleAdapter* const turtle;
     static constexpr auto format = &cpp::formatField;
 };
 template<> struct ArgumentNames<cpp::NativeArguments> {

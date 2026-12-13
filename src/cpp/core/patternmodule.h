@@ -37,10 +37,10 @@ private:
 
 // The default supports fixed-arity modules. An optional Access supplies stored
 // subpatterns (const and mutable) and the class ID used to index module captures.
-template<class Storage, class Access = void>
-class PatternModule : public Storage {
+template<class ModuleStorage, class Access = void>
+class PatternModule : public ModuleStorage {
 public:
-    using Storage::Storage;
+    using ModuleStorage::ModuleStorage;
 
     std::vector<std::string> getVarNames() const {
         std::vector<std::string> names;

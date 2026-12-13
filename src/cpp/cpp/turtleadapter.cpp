@@ -145,3 +145,10 @@ const core::render::TurtleAdapter nativeTurtleAdapter =
     core::render::TurtleAdapter::fromArguments<TurtleArgumentAdapter>();
 
 } // namespace lpy::cpp
+
+namespace lpy::core {
+
+const render::TurtleAdapter* const ArgumentPresentation<cpp::NativeArguments>::turtle =
+    &cpp::nativeTurtleAdapter;
+
+} // namespace lpy::core

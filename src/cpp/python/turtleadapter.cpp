@@ -136,3 +136,10 @@ void ParamModule::_setFrameValues(const TOOLS(Vector3)& position, const TOOLS(Ve
 }
 
 } // namespace lpy::python
+
+namespace lpy::core {
+
+const render::TurtleAdapter* const ArgumentPresentation<python::ModuleParameterList<boost::python::object>>::turtle =
+    &python::pythonTurtleAdapter;
+
+} // namespace lpy::core

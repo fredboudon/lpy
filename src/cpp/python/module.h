@@ -67,7 +67,7 @@ extern LPY_PYTHON_API const core::render::TurtleAdapter pythonTurtleAdapter;
 
 namespace lpy::core {
 template<> struct ArgumentPresentation<python::ModuleParameterList<boost::python::object>> {
-    static constexpr auto turtle = &python::pythonTurtleAdapter;
+    static LPY_PYTHON_API const render::TurtleAdapter* const turtle;
     static constexpr auto format = &python::formatField;
 };
 
