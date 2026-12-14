@@ -79,16 +79,71 @@
   Les nouveaux tests Qt hors écran couvrent des parcours distincts et figurent
   dans `test/test_studio_backend.py`.
 
+## Session 2 — Documents C++ dans Studio
+
+- Studio enregistre l'adaptateur `cpp` et crée les documents par **File → New
+  C++ model**. Les filtres d'ouverture et d'enregistrement utilisent les
+  extensions des adaptateurs. La lecture résout d'abord le langage sur les
+  octets via le cœur, puis applique l'encodage du backend. Le C++ utilise
+  UTF-8. Les séparateurs de paragraphes de Qt sont enregistrés en LF.
+- **Run** compile et dérive le tampon courant, y compris les modifications
+  non enregistrées. La simulation C++ reste synchrone même si l'option
+  d'exécution en arrière-plan de Studio est activée. La scène de dérivation déjà
+  calculée est utilisée si elle existe. Dans les autres cas, Studio appelle
+  `sceneInterpretation` et affiche la scène PlantGL. Le chemin du modèle
+  est transmis à `setCode` et aux directives C++ `#line`.
+- Un header valide prime sur le suffixe à l'ouverture, à la récupération
+  et au rechargement externe. Après une édition, Studio applique un changement
+  de backend à la prochaine exécution ou sauvegarde. Il conserve le document
+  Qt, le curseur et l'historique d'annulation. L'adaptateur précédent reste
+  en mémoire jusqu'à une sauvegarde ou un rechargement réussi afin de restaurer
+  ses paramètres si l'utilisateur annule le changement de langage.
+- Les tests et la revue couvrent aussi le réordonnancement des onglets,
+  le rechargement à l'activation après fermeture, les sauvegardes annulées,
+  la confirmation d'écrasement après ajout du suffixe, le respect de la
+  lecture seule et les diagnostics sans modification de l'historique d'édition.
+- Agents. Sol 6.2 en Medium pour l'éditeur Qt et ses tests. Sol 6.2 en High
+  pour le contrat natif et la conservation des chemins de diagnostic. Astra
+  6.3 en High pour la revue indépendante et les reproductions Qt. L'agent
+  principal a intégré le registre, le cycle des documents et la simulation.
+
+### Vérifications après modification
+
+- Builds Release reconstruits avec et sans bindings. CTest ON 11/11
+  sur Python 3.12 et 3.14. CTest OFF 9/9. Les tests natifs ciblés sur les
+  diagnostics et le rechargement passent 7/7 avec chacun des deux Python.
+- Suite pytest complète hors `test/test_ui.py`, 739 réussites avec
+  `plantgl-devel` et Python 3.12. Les 56 tests ciblés de Studio, de l'éditeur et
+  du résolveur passent sur cet environnement. Avec `lpy14`, ces mêmes tests
+  et le modèle de paramètres tabulaires passent en Python 3.14 (57 réussites).
+  Le passage complet dans le préfixe CI 3.14 séparé a été interrompu au
+  démarrage de la fenêtre hors écran, lors du chargement de l'icône Qt avant
+  l'initialisation des adaptateurs. Ce passage ne fournit pas de résultat global.
+- Studio hors écran ouvre `branching.lcpp` avec un onglet Python. Il
+  produit 63 formes en cinq dérivations, puis 15 formes en trois dérivations
+  après édition, sauvegarde UTF-8 et réouverture. Le programme autonome
+  `branching.py --no-viewer` garde son résultat de référence.
+- Le rendu est contrôlé par interception des scènes PlantGL sous Qt hors
+  écran. La visionneuse OpenGL interactive reste hors de ce test. Le
+  compilateur natif lance toujours la compilation dans un répertoire
+  temporaire et ne cherche pas automatiquement les en-têtes entre guillemets
+  dans le répertoire du modèle.
+
+Commits locaux de la session. `4066695` conserve le chemin dans les diagnostics
+du compilateur natif. `882a744` intègre la création, l'éditeur, l'exécution
+et leurs tests dans Studio.
+
 ## Reprise
 
-Pour la session 2, commencer par enregistrer un adaptateur `cpp` et lui donner
-un contrôle d'exécution synchrone avec rendu. Couvrir ensuite la création, le
-filtre, les règles d'édition C++ et le chemin des diagnostics. Tester un
-`.lcpp` et un `.lpy` dans les mêmes onglets. Décider comment remplacer
-l'adaptateur après un changement de langue avec un test de conservation du
-texte de l'onglet. La compilation asynchrone et les paramètres C++ ont leurs
-propres sessions dans la [feuille de route Studio](MULTILANGUAGE_GUI_ROADMAP.md).
-Les exemples natifs se trouvent sous [share/examples/lcpp](share/examples/lcpp).
+La session 3 commence avec `CppSimulation` et la capacité `RUN` synchrone.
+Étendre les contrôles compatibles et introduire une tâche de compilation avec
+un instantané de source, de chemin et de génération d'onglet. Vérifier la
+libération du GIL, les points d'annulation, la durée de vie des arbres et de
+la bibliothèque compilée, puis la publication sur le thread Qt. Couvrir
+l'édition et la fermeture pendant une compilation, l'annulation et la
+conservation du dernier résultat valide. Consulter la
+[feuille de route Studio](MULTILANGUAGE_GUI_ROADMAP.md) et les
+[exemples natifs](share/examples/lcpp).
 
 ```sh
 lpy_env="$HOME/Develop/miniforge3/envs/lpy14"

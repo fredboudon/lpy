@@ -22,10 +22,13 @@ restent des critères de validation à chaque étape.
   passer par un remplacement contrôlé de la simulation et préserver le texte.
 - **Édition et simulation**. La fenêtre pilote les onglets, la visionneuse et les
   tâches. La simulation Python conserve ses traductions, le débogueur, le profilage
-  et la console. L'édition C++ aura sa propre configuration de coloration, de
-  commentaires et d'encodage. Les capacités pilotent la disponibilité des
+  et la console. L'éditeur C++ possède sa coloration, ses commentaires et son
+  encodage UTF-8. Les capacités pilotent la disponibilité des
   commandes. Les opérations communes pourront être extraites à mesure que le
-  second adaptateur en confirme la sémantique.
+  second adaptateur en confirme la sémantique. Quand le langage déclaré change,
+  Studio remplace l'adaptateur à la prochaine exécution ou sauvegarde. Il
+  conserve le document Qt et l'état de l'adaptateur précédent jusqu'à une
+  sauvegarde ou un rechargement réussi.
 - **Paramètres**. Les widgets éditent des valeurs. `LsystemParameters` et son
   JSON actuel fournissent le modèle de données et la persistance à réutiliser.
   Chaque backend décide comment appliquer un instantané au moteur. Le chargement
@@ -47,7 +50,7 @@ restent des critères de validation à chaque étape.
 | --- | --- | --- |
 | 0 — Préparation | Relever l'environnement et l'état initial. Cartographier les points d'entrée et les écarts Python/C++. Documenter l'ordre des travaux. | Repartir du commit courant. Reproduire une référence pour les deux moteurs et lancer Studio dans l'environnement disponible. |
 | 1 — Adaptateur Python | Exposer la résolution du cœur sans chargement. Ajouter le registre Studio, l'association par onglet et la description des capacités. Adapter les points d'entrée Python. | Session 0. Vérifier la priorité du header, l'indépendance de deux documents, le cycle édition/enregistrement/exécution et les blocs Python hérités. Vérifier que les suites Python et C++ passent. |
-| 2 — Documents C++ | Brancher `LsystemCpp`, ajouter la création et les filtres, sélectionner les règles d'édition C++ et traiter les changements de langue lors d'une réouverture ou d'une édition. Préserver la source UTF-8 et le chemin de diagnostic. Connecter une première exécution avec rendu PlantGL. | Session 1. Ouvrir `share/examples/lcpp/branching.lcpp`, l'éditer, l'enregistrer, le rouvrir et le dériver à côté d'un modèle Python. Tester les erreurs et le retour à un document Python. |
+| 2 — Documents C++ ✓ | Brancher `LsystemCpp`, ajouter la création et les filtres, sélectionner les règles d'édition C++ et traiter les changements de langue lors d'une réouverture ou d'une édition. Préserver la source UTF-8 et le chemin de diagnostic. Connecter une première exécution avec rendu PlantGL. | Vérifié avec `share/examples/lcpp/branching.lcpp` à côté d'un modèle Python. Les tests couvrent les erreurs de compilation, les changements de langage et le retour aux paramètres Python. |
 | 3 — Interaction et compilation | Définir les contrôles compatibles pour les deux moteurs, isoler la compilation, transmettre les diagnostics vers Qt, sécuriser la publication et l'annulation. | Session 2. Tester la réactivité pendant une compilation, l'invalidation par édition ou fermeture, l'annulation et le maintien du dernier résultat valide après un échec. |
 | 4 — Paramètres C++ à chaud | Définir un contrat natif d'application et de lecture des paramètres. Vérifier l'ownership des valeurs et les points sûrs de mise à jour. | Session 3. Observer qu'une valeur scalaire modifie les dérivations sans recompiler. Vérifier l'absence de callback Python par production et mesurer le coût. |
 | 5 — Contrôles et JSON | Réutiliser les scalaires, catégories et schémas de `LsystemParameters`. Définir le chargement et l'enregistrement des paramètres du document C++. | Session 4. Tester valeurs par défaut, types, aller-retour JSON, diagnostics et utilisation identique hors GUI. |
