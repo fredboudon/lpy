@@ -10,23 +10,37 @@
 namespace lpy::cpp::detail {
 namespace {
 
-void writeBlock(std::ostream& output, const SourceBlock& block)
+std::string quoteSourceLabel(std::string_view label)
 {
-    output << "#line " << block.firstLine << " \"model.lcpp\"\n" << block.code;
+    std::ostringstream quoted;
+    quoted << '"' << std::oct << std::setfill('0');
+    for (unsigned char character : label) {
+        if (character == '"' || character == '\\') quoted << '\\' << character;
+        else if (character < ' ' || character == 127)
+            quoted << '\\' << std::setw(3) << static_cast<unsigned int>(character);
+        else quoted << character;
+    }
+    quoted << '"';
+    return quoted.str();
+}
+
+void writeBlock(std::ostream& output, const SourceBlock& block, std::string_view quotedLabel)
+{
+    output << "#line " << block.firstLine << ' ' << quotedLabel << '\n' << block.code;
     if (block.code.empty() || block.code.back() != '\n') output << '\n';
     output << "#line 1 \"lpy-generated.cpp\"\n";
 }
 
 void writeIntegerDirective(std::ostream& output, const std::string& symbol, const SourceBlock& expression,
-                           const char* type = "int")
+                           std::string_view quotedLabel, const char* type = "int")
 {
     output << "LPY_EXPORT int " << symbol << '(' << type << "* lpy_result) noexcept {\n"
            << "    try { *lpy_result = lpy_directive_integer<" << type << ">(\n";
-    writeBlock(output, expression);
+    writeBlock(output, expression, quotedLabel);
     output << "); return 0; } catch (...) { return -1; }\n}\n";
 }
 
-void writeTypedModules(std::ostream& output, const SourceModel& model)
+void writeTypedModules(std::ostream& output, const SourceModel& model, std::string_view quotedLabel)
 {
     for (std::size_t index = 0; index < model.typedModules.size(); ++index) {
         const auto& signature = model.typedModules[index];
@@ -42,7 +56,7 @@ void writeTypedModules(std::ostream& output, const SourceModel& model)
         declaration << "};\nconstexpr std::array<const char*, " << module.parameters.size() << "> names{";
         for (const auto& field : module.parameters) declaration << '"' << field << "\",";
         declaration << "};\n}\n";
-        writeBlock(output, {signature.line, declaration.str()});
+        writeBlock(output, {signature.line, declaration.str()}, quotedLabel);
 
         output << "using " << factory << "_fields = TypedFields<" << params << ", signature_" << index << "::names";
         for (const auto& field : module.parameters) output << ", &" << params << "::" << field;
@@ -69,8 +83,9 @@ void writeTypedModules(std::ostream& output, const SourceModel& model)
 
 } // namespace
 
-void writeSource(std::ostream& output, const SourceModel& model)
+void writeSource(std::ostream& output, const SourceModel& model, std::string_view sourceLabel)
 {
+    const auto quotedLabel = quoteSourceLabel(sourceLabel);
     // Only scalar views and opaque handles cross the shared-library boundary.
     output << R"cpp(#include <lpy/model/model.h>
 #include <lpy/model/detail/hook_dispatch.h>
@@ -92,7 +107,7 @@ using namespace lpy::cpp;
                << "template<class Module> LpyModule " << factory << "_packed(Module module);\n";
     }
     output << "} }\n";
-    for (const auto& block : model.declarations) writeBlock(output, block);
+    for (const auto& block : model.declarations) writeBlock(output, block, quotedLabel);
     for (const char* name : hookNames) {
         const std::string_view hookName(name);
         const auto dispatch = hookName == "StartInterpretation" || hookName == "EndInterpretation"
@@ -115,38 +130,38 @@ using namespace lpy::cpp;
                << "    } catch (...) { return -1; }\n}\n";
     }
     output << "namespace lpy::cpp { namespace {\n";
-    writeTypedModules(output, model);
+    writeTypedModules(output, model, quotedLabel);
     output << "} }\n";
     output << "namespace lpy::cpp {\n"
            << "LPY_EXPORT int lpy_axiom(void* output, Emit emit, BindKeywords bindKeywords) noexcept {\n"
            << "    QueryScope activeQuery(output, nullptr, bindKeywords);\n"
            << "    Producer produce{output, emit};\n"
            << "    try {\n        const auto axiom =\n";
-    writeBlock(output, *model.axiom);
+    writeBlock(output, *model.axiom, quotedLabel);
     output << "        ;\n        for (const auto& module : axiom) produce(module);\n"
            << "        return 0;\n    } catch (...) { return -1; }\n}\n";
     for (std::size_t index = 0; index < model.fixedValues.size(); ++index) {
         output << "LPY_EXPORT int " << fixedValueSymbol(index) << "(void* output, EmitScalar emit) noexcept {\n"
                << "    try {\n        const LpyScalar value(\n";
-        writeBlock(output, model.fixedValues[index]);
+        writeBlock(output, model.fixedValues[index], quotedLabel);
         output << "        );\n        emit(output, value.view());\n"
                << "        return 0;\n    } catch (...) { return -1; }\n}\n";
     }
     for (std::size_t index = 0; index < model.moduleLines.size(); ++index) {
         const auto& line = *model.moduleLines[index];
         if (!line.metadata.scale) continue;
-        writeIntegerDirective(output, scaleSymbol(index), {line.source.line, *line.metadata.scale});
+        writeIntegerDirective(output, scaleSymbol(index), {line.source.line, *line.metadata.scale}, quotedLabel);
     }
     for (std::size_t index = 0; index < model.groups.size(); ++index)
-        writeIntegerDirective(output, groupSymbol(index), model.groups[index]);
+        writeIntegerDirective(output, groupSymbol(index), model.groups[index], quotedLabel);
     for (std::size_t index = 0; index < model.numericDirectives.size(); ++index)
-        writeIntegerDirective(output, numericSymbol(index), model.numericDirectives[index], "std::size_t");
+        writeIntegerDirective(output, numericSymbol(index), model.numericDirectives[index], quotedLabel, "std::size_t");
     for (std::size_t index = 0; index < model.constraints.size(); ++index) {
         const auto& constraint = model.constraints[index];
         output << "LPY_EXPORT int " << constraintSymbol(index) << "(const CaptureView* argument) noexcept {\n"
                << "    try {\n        return [](" << (constraint.structured ? "LpyCapture " : "LpyScalar ")
                << PatternVariable(constraint.variable).varname() << ") { return static_cast<bool>((\n";
-        writeBlock(output, constraint.expression);
+        writeBlock(output, constraint.expression, quotedLabel);
         output << ")); }(LpyCapture(*argument)" << (constraint.structured ? "" : ".scalar()")
                << "); } catch (...) { return -1; }\n}\n";
     }
@@ -168,7 +183,7 @@ using namespace lpy::cpp;
             output << (capture.structured ? "LpyCapture " : "LpyScalar ") << capture.name;
         }
         output << ") {\n";
-        writeBlock(output, rule.body);
+        writeBlock(output, rule.body, quotedLabel);
         output << "        };\n        body(";
         for (std::size_t slot = 0; slot < rule.captures.size(); ++slot) {
             if (slot) output << ", ";

@@ -52,7 +52,7 @@ QString modelIncludeDirectory()
 
 } // namespace
 
-CompiledModel::CompiledModel(const SourceModel& model)
+CompiledModel::CompiledModel(const SourceModel& model, std::string_view sourceLabel)
 {
     if (!directory_.isValid()) throw std::runtime_error("cannot create temporary build directory");
     const auto source = directory_.filePath("model.cpp");
@@ -65,7 +65,7 @@ CompiledModel::CompiledModel(const SourceModel& model)
 #endif
     {
         std::ofstream output(std::filesystem::u8path(source.toUtf8().constData()));
-        writeSource(output, model);
+        writeSource(output, model, sourceLabel);
         output.close();
         if (!output) throw std::runtime_error("cannot write generated C++");
     }

@@ -366,7 +366,7 @@ public:
     void prepare(const core::syntax::SyntaxTree& tree, core::LsystemBuildPlan& plan)
     {
         source = detail::lowerModel(document.source, document.layout, tree, plan);
-        compiled = std::make_shared<CompiledModel>(source);
+        compiled = std::make_shared<CompiledModel>(source, filename);
     }
 
     int evaluateScale(const core::syntax::ModuleNode& line)

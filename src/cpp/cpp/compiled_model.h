@@ -15,7 +15,7 @@ using CompiledConstraint = int (*)(const CaptureView*) noexcept;
 
 class CompiledModel {
 public:
-    explicit CompiledModel(const SourceModel& model);
+    CompiledModel(const SourceModel& model, std::string_view sourceLabel);
     ~CompiledModel();
 
     CompiledBody body(std::size_t index)
