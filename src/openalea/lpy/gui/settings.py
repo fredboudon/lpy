@@ -136,7 +136,7 @@ def saveState(lpywidget):
     settings = getSettings()
     settings.beginGroup('history')
     settings.setValue('RecentFiles',to_qvariant(list(lpywidget.history)))
-    op = list([str(i.getStrFname()) for i in lpywidget.simulations if not i.fname is None])
+    op = [simulation.fname for simulation in lpywidget.simulations if simulation.fname is not None]
     settings.setValue('OpenedFiles',to_qvariant(op))
     settings.setValue('MaxSize',to_qvariant(lpywidget.historymaxsize))
     settings.setValue('LastFocus',to_qvariant(lpywidget.currentSimulationId))

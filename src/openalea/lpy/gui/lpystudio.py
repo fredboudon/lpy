@@ -27,7 +27,7 @@ import traceback as tb
 from . import documentation as doc
 from . import settings
 from . import lpypreferences
-from .simulation import create_simulation
+from .simulation import STUDIO_BACKENDS, create_simulation
 from .studio_backend import StudioCapability
 from .killsimulationdialog import KillSimulationDialog
 from .objectpanel import ObjectPanelManager
@@ -108,7 +108,8 @@ class LPyWindow(QMainWindow, lsmw.Ui_MainWindow, ComputationTaskManager) :
         self.editToolBar.hide()
         lpydock.initDocks(self)
 
-        QTimer.singleShot(1000, lambda: lpydock.initShell(self))
+        if self.withinterpreter:
+            QTimer.singleShot(1000, lambda: lpydock.initShell(self))
 
         self.preferences = lpypreferences.LpyPreferences(self)
         icon = QIcon()
@@ -181,7 +182,14 @@ class LPyWindow(QMainWindow, lsmw.Ui_MainWindow, ComputationTaskManager) :
         self.documentNamesMore.newDocumentRequest.connect(self.newfile) 
         # self.documentNamesMore2.newDocumentRequest = Signal() # AUTO SIGNAL TRANSLATION in class LPyWindow
         self.documentNamesMore2.newDocumentRequest.connect(self.newfile) 
-        self.actionNew.triggered.connect(self.newfile) 
+        self.actionNew.triggered.connect(self.newfile)
+        for backend in STUDIO_BACKENDS:
+            if backend is STUDIO_BACKENDS.default:
+                continue
+            action = QAction(f"New {backend.label} model", self)
+            action.setObjectName(f"new_model_{backend.language}")
+            action.triggered.connect(lambda checked=False, backend=backend: self.newfile(backend=backend))
+            self.menuFile.insertAction(self.actionOpen, action)
         self.actionOpen.triggered.connect(lambda : self.openfile()) 
         self.actionSave.triggered.connect(lambda : self.savefile()) 
         self.actionSaveAll.triggered.connect(lambda : self.saveallfiles()) 
@@ -345,6 +353,56 @@ class LPyWindow(QMainWindow, lsmw.Ui_MainWindow, ComputationTaskManager) :
         self.viewAbortFunc.shouldAbort()
     def currentSimulation(self):
         return self.simulations[self.currentSimulationId]
+    def simulationSource(self, simulation):
+        if simulation.textdocument is None:
+            return simulation.code
+        return self.codeeditor.getSourceText(simulation.textdocument)
+
+    def resolveEditedSimulation(self, simulation):
+        source = self.simulationSource(simulation)
+        try:
+            backend = STUDIO_BACKENDS.resolve(source, simulation.fname or "", simulation.backend.language)
+        except ValueError:
+            # Keep malformed or unknown language declarations editable.
+            return simulation
+        if backend is simulation.backend:
+            return simulation
+        if self.computationThread is not None:
+            raise RuntimeError("Wait for the current model run before changing the document's language.")
+        if simulation.isCurrent():
+            simulation.saveState()
+        alternate_adapters = simulation.alternate_adapters.copy()
+        replacement = alternate_adapters.pop(backend.language, None)
+        if replacement is None:
+            replacement = backend.simulation_type(self, simulation.index, backend=backend)
+        replacement.index = simulation.index
+        replacement.adoptEditorState(simulation, source)
+        self.replaceSimulation(simulation, replacement)
+        # Keep backend state available when the user undoes an unsaved language change.
+        simulation.alternate_adapters = {}
+        alternate_adapters[simulation.backend.language] = simulation
+        replacement.alternate_adapters = alternate_adapters
+        return replacement
+
+    def simulationForAction(self, capability):
+        if self.isRunning():
+            return None
+        simulation = self.resolveEditedSimulation(self.currentSimulation())
+        if capability in simulation.backend.capabilities:
+            return simulation
+        return None
+
+    def replaceSimulation(self, previous, replacement):
+        index = previous.index
+        if index >= len(self.simulations) or self.simulations[index] is not previous:
+            raise ValueError("Cannot change the backend of a document outside Studio")
+        was_displayed = previous.isCurrent() and self.codeeditor.document() is previous.textdocument
+        self.simulations[index] = replacement
+        replacement.updateTabName()
+        if was_displayed:
+            replacement.restoreState()
+            self.updateSimulationActions(not self.isRunning())
+
     def changeDocument(self,id):
         if self.currentSimulationId != id and id >= 0:
             if not self.currentSimulationId is None:
@@ -372,40 +430,53 @@ class LPyWindow(QMainWindow, lsmw.Ui_MainWindow, ComputationTaskManager) :
             if not id is None:
                 self.changeDocument(id)
                 self.codeeditor.gotoLine(line)
-    def switchDocuments(self,id1,id2):
-        self.simulations[id1],self.simulations[id2] = self.simulations[id2],self.simulations[id1]
-        self.simulations[id1].index = id1
-        self.simulations[id2].index = id2
-        self.simulations[id1].updateTabName(True)
-        self.simulations[id2].updateTabName(True)
-        self.documentNames.currentChanged.disconnect(self.changeDocument)
-        self.documentNames.setCurrentIndex(id1)
-        self.documentNames.currentChanged.connect(self.changeDocument)
+    def switchDocuments(self, id1, id2):
+        active = self.currentSimulation()
+        self.simulations[id1], self.simulations[id2] = self.simulations[id2], self.simulations[id1]
+        for index in (id1, id2):
+            self.simulations[index].index = index
+            self.simulations[index].updateTabName(True)
+        self.currentSimulationId = active.index
+        signals_blocked = self.documentNames.blockSignals(True)
+        try:
+            self.documentNames.setCurrentIndex(active.index)
+        finally:
+            self.documentNames.blockSignals(signals_blocked)
     def focusInEvent ( self, event ):
         self.currentSimulation().monitorfile()
         return QMainWindow.focusInEvent ( self, event )
     def closeDoc(self):
         self.closeDocument()
-    def closeDocument(self,id = None):
+    def closeDocument(self, id=None):
         if id is None:
             id = self.currentSimulationId
-        if self.simulations[id].close():
+        if not self.simulations[id].close():
+            return
+        active = self.currentSimulation()
+        closing = self.simulations[id]
+        signals_blocked = self.documentNames.blockSignals(True)
+        try:
             self.documentNames.removeTab(id)
-            for i in range(id+1,len(self.simulations)):
-                self.simulations[i].index = i-1
-
-            self.textEditionWatch = False
-            defaultdoc = self.codeeditor.defaultdoc
-            self.codeeditor.setLpyDocument(defaultdoc)
             self.simulations.pop(id)
-            self.textEditionWatch = True
-
-            if len(self.simulations) == 0:
-                self.currentSimulationId = None
-                self.newfile()
+            for index in range(id, len(self.simulations)):
+                self.simulations[index].index = index
+            if self.simulations:
+                self.currentSimulationId = min(id, len(self.simulations) - 1) if active is closing else active.index
+                self.documentNames.setCurrentIndex(self.currentSimulationId)
             else:
-                self.currentSimulation().restoreState()
-                self.updateSimulationActions(not self.isRunning())
+                self.currentSimulationId = None
+        finally:
+            self.documentNames.blockSignals(signals_blocked)
+        if not self.simulations:
+            self.textEditionWatch = False
+            self.codeeditor.setLpyDocument(self.codeeditor.defaultdoc)
+            self.textEditionWatch = True
+            self.newfile()
+        elif active is closing:
+            self.currentSimulation().monitorfile()
+            self.currentSimulation().restoreState()
+        self.updateSimulationActions(not self.isRunning())
+
     def end(self,force = False):
         if force:
             self.exitWithoutPrompt = force
@@ -431,7 +502,7 @@ class LPyWindow(QMainWindow, lsmw.Ui_MainWindow, ComputationTaskManager) :
                 e.accept()
         else:
             e.accept()            
-        if e.isAccepted():
+        if e.isAccepted() and self.interpreter is not None:
             self.interpreter.locals.clear()
     def saveSession(self):
         settings.saveState(self)        
@@ -450,11 +521,11 @@ class LPyWindow(QMainWindow, lsmw.Ui_MainWindow, ComputationTaskManager) :
         self.updateSimulationActions(enabled)
         self.actionClose.setEnabled(enabled)
         self.actionClear.setEnabled(enabled)
-        self.actionStop.setEnabled(not enabled)
         self.documentNames.setEnabled(enabled)
 
     def updateSimulationActions(self, idle):
         capabilities = None if self.currentSimulationId is None else self.currentSimulation().backend.capabilities
+        self.actionStop.setEnabled(not idle and capabilities is not None and StudioCapability.CANCEL in capabilities)
         for action, capability, available in (
             (self.actionRun, StudioCapability.RUN, idle),
             (self.actionAutoRun, StudioCapability.RUN, True),
@@ -491,6 +562,8 @@ class LPyWindow(QMainWindow, lsmw.Ui_MainWindow, ComputationTaskManager) :
         if not self.currentSimulation().autorun:
             QCoreApplication.instance().processEvents()
     def cancelTask(self):
+        if StudioCapability.CANCEL not in self.currentSimulation().backend.capabilities:
+            return
         if self.debugMode:
             self.debugger.stop()
             if not self.debugger.running:
@@ -541,7 +614,13 @@ class LPyWindow(QMainWindow, lsmw.Ui_MainWindow, ComputationTaskManager) :
                 stacksummary = stacksummary[:fid]
                 break
         self.lastexception = v
-        if t == SyntaxError:
+        simulation = self.currentSimulation()
+        backend_line = simulation.errorLine(v)
+        if backend_line is not None:
+            errorfile = simulation.fname or '<string>'
+            lineno = backend_line
+            self.codeeditor.hightlightError(lineno)
+        elif t == SyntaxError:
             errorfile = v.filename
             lineno = v.lineno
         else:
@@ -552,9 +631,9 @@ class LPyWindow(QMainWindow, lsmw.Ui_MainWindow, ComputationTaskManager) :
             else:
                 errorfile = None
                 lineno = None
-        fnames = ['<string>',self.currentSimulation().getBaseName()]
+        fnames = ['<string>', simulation.getBaseName(), simulation.fname]
 
-        if errorfile in fnames :
+        if backend_line is None and errorfile is not None and errorfile in fnames:
             lerrorfile, lineno = self.findFileNLineno(lineno)
             if lerrorfile is None:
                 self.codeeditor.hightlightError(lineno)
@@ -570,7 +649,7 @@ class LPyWindow(QMainWindow, lsmw.Ui_MainWindow, ComputationTaskManager) :
 
         if displayDialog:
             dialog = QMessageBox(QMessageBox.Warning, "Exception", (os.path.basename(errorfile)+':' if errorfile else '')+ (str(lineno)+':' if lineno else '')+errmsg, QMessageBox.Ok, self)
-            if errorfile and (not errorfile in fnames) :
+            if errorfile and errorfile not in fnames :
                 showbutton = dialog.addButton("Show file", QMessageBox.ApplyRole)
                 showbutton.clicked.connect(showErrorOnFile)
             if len(stacksummary) > 0:
@@ -635,9 +714,9 @@ class LPyWindow(QMainWindow, lsmw.Ui_MainWindow, ComputationTaskManager) :
         dialog.setWindowTitle("Print Document");
         if dialog.exec_() != QDialog.Accepted: return
         self.codeeditor.print_(printer)
-    def createNewLsystem(self, fname=None, *, recovery_file=None):
+    def createNewLsystem(self, fname=None, *, backend=None, recovery_file=None):
         i = len(self.simulations)
-        self.simulations.append(create_simulation(self, i, fname, recovery_file=recovery_file))
+        self.simulations.append(create_simulation(self, i, fname, backend=backend, recovery_file=recovery_file))
         self.currentSimulationId = i
         self.currentSimulation().registerTab()
     def setTimeStep(self,val):
@@ -652,12 +731,12 @@ class LPyWindow(QMainWindow, lsmw.Ui_MainWindow, ComputationTaskManager) :
             self.animtimeSpinBox.setValue(t*0.001)
         if self.currentSimulation().setAnimationTimeStep(t*0.001):
             self.projectEdited()
-    def newfile(self):
+    def newfile(self, *, backend=None):
         self.acquireCR()
         try:
             if self.currentSimulationId is not None:
                 self.currentSimulation().saveState()
-            self.createNewLsystem()
+            self.createNewLsystem(backend=backend)
         finally:
             self.releaseCR()
         self.currentSimulation().restoreState()
@@ -691,32 +770,29 @@ class LPyWindow(QMainWindow, lsmw.Ui_MainWindow, ComputationTaskManager) :
                 return sim.index
         return None
 
-    def openfile(self,fname = None):
+    def openfile(self, fname=None):
         if fname is None:
-            initialname = os.path.dirname(self.currentSimulation().fname) if self.currentSimulation().fname else '.'
-            fname = QFileDialog.getOpenFileName(self, "Open  L-Py file",
-                                                    initialname,
-                                                    "L-Py Files (*.lpy);;All Files (*.*)")
-            if not fname: return
-            fname = fname[0]
-            self.appendInHistory(fname)
-        else :
-         if not os.path.exists(fname):
+            current_path = self.currentSimulation().fname
+            initial = os.path.dirname(current_path) if current_path else '.'
+            fname, _ = QFileDialog.getOpenFileName(self, "Open L-Py model", initial, STUDIO_BACKENDS.open_filter())
+        if not fname:
+            return
+        fname = os.path.abspath(fname)
+        if not os.path.exists(fname):
             self.removeInHistory(fname)
-            QMessageBox.warning(self,"Inexisting file","File '"+fname+"' does not exist anymore.",QMessageBox.Ok)
-            fname = None
-         else:
-            self.appendInHistory(fname)
-        if fname:
-            ind = self.getSimuIndex(fname)
-            if not ind is None:
-                self.simulations[ind].makeCurrent()
-            else:
-                self.acquireCR()
-                try:
-                    self.showfilecontent(fname)
-                finally:
-                    self.releaseCR()
+            QMessageBox.warning(self, "Inexisting file", "File '" + fname + "' does not exist anymore.", QMessageBox.Ok)
+            return
+        self.appendInHistory(fname)
+        index = self.getSimuIndex(fname)
+        if index is not None:
+            self.simulations[index].makeCurrent()
+        else:
+            self.acquireCR()
+            try:
+                self.showfilecontent(fname)
+            finally:
+                self.releaseCR()
+
     def showfilecontent(self,fname):
         try:
             self.currentSimulation().saveState()
@@ -735,8 +811,7 @@ class LPyWindow(QMainWindow, lsmw.Ui_MainWindow, ComputationTaskManager) :
     def saveallfiles(self):
         nbsaving = 0
         for sim in self.simulations:
-            if sim.isEdited():
-                sim.save()
+            if sim.isEdited() and sim.save():
                 nbsaving += 1
         self.saveSession()
         self.statusBar().showMessage("No file to save." if nbsaving == 0 else "%i file(s) saved." % nbsaving)
@@ -780,32 +855,38 @@ class LPyWindow(QMainWindow, lsmw.Ui_MainWindow, ComputationTaskManager) :
                 except:
                     self.graberror()
                 self.releaseCR()
-    def run(self,rerun=False,primitiveChanged=False):
-      self.acquireCR()
-      try:
-        if not self.use_own_view3D:
-            self.viewAbortFunc.reset()
-        simu = self.currentSimulation()
-        self.viewer.start()
-        if not rerun :
-            self.viewer.setAnimation(eStatic)
-        else:
-            if primitiveChanged or simu.getOptimisationLevel() < 2:
+    def run(self, rerun=False, primitiveChanged=False):
+        self.acquireCR()
+        try:
+            simulation = self.resolveEditedSimulation(self.currentSimulation())
+            if not self.use_own_view3D:
+                self.viewAbortFunc.reset()
+            self.viewer.start()
+            if not rerun:
+                self.viewer.setAnimation(eStatic)
+            elif primitiveChanged or simulation.getOptimisationLevel() < 2:
                 self.viewer.setAnimation(eAnimatedPrimitives)
             else:
                 self.viewer.setAnimation(eAnimatedScene)
-        simu.updateLsystemCode()
-        simu.isTextEdited()
-        task = ComputationTask(simu.run,simu.post_run,simu.pre_run,cleanupprocess=simu.cleanup)
-        task.checkRerun = True
-        task.fitRunView = self.fitRunView
-        self.registerTask(task)
-      except:
-        self.graberror()
-        self.releaseCR()
+            simulation.updateLsystemCode()
+            simulation.isTextEdited()
+            task = ComputationTask(simulation.run, simulation.post_run, simulation.pre_run,
+                                   cleanupprocess=simulation.cleanup)
+            task.checkRerun = True
+            task.fitRunView = self.fitRunView
+        except BaseException:
+            try:
+                self.graberror()
+            finally:
+                self.releaseCR()
+        else:
+            self.registerTask(task, threaded=simulation.backend.threaded_run)
+
     def step(self):
+      simu = self.simulationForAction(StudioCapability.STEP)
+      if simu is None:
+        return
       self.acquireCR()
-      simu = self.currentSimulation()
       if not self.use_own_view3D:
         self.viewAbortFunc.reset()
       try:
@@ -816,8 +897,10 @@ class LPyWindow(QMainWindow, lsmw.Ui_MainWindow, ComputationTaskManager) :
         self.graberror()
         self.releaseCR()      
     def stepInterpretation(self):
+      simu = self.simulationForAction(StudioCapability.STEP_INTERPRETATION)
+      if simu is None:
+        return
       self.acquireCR()
-      simu = self.currentSimulation()
       if not self.use_own_view3D:
         self.viewAbortFunc.reset()
       try:
@@ -828,7 +911,9 @@ class LPyWindow(QMainWindow, lsmw.Ui_MainWindow, ComputationTaskManager) :
         self.graberror()
         self.releaseCR()      
     def iterateTo(self):
-      simu = self.currentSimulation()
+      simu = self.simulationForAction(StudioCapability.ITERATE)
+      if simu is None:
+        return
       initval = simu.iterateStep
       if initval is None:  initval = 1
       val,ok = QInputDialog.getInteger(self,"Number of Iterations","Choose number of iterations",initval,1)
@@ -836,7 +921,9 @@ class LPyWindow(QMainWindow, lsmw.Ui_MainWindow, ComputationTaskManager) :
         simu.iterateStep = val
         self.nextIterate()
     def nextIterate(self):
-      simu = self.currentSimulation()
+      simu = self.simulationForAction(StudioCapability.ITERATE)
+      if simu is None:
+        return
       if simu.iterateStep is None:
         self.iterateTo()
       else:
@@ -855,11 +942,13 @@ class LPyWindow(QMainWindow, lsmw.Ui_MainWindow, ComputationTaskManager) :
       if self.debugMode == True:
         next(self.debugger)
       else:
+        simu = self.simulationForAction(StudioCapability.DEBUG)
+        if simu is None:
+            return
         self.debugMode = True
         self.acquireCR()
         if not self.use_own_view3D:
             self.viewAbortFunc.reset()
-        simu = self.currentSimulation()
         try:
             simu.debug()
         except :
@@ -867,9 +956,11 @@ class LPyWindow(QMainWindow, lsmw.Ui_MainWindow, ComputationTaskManager) :
         self.releaseCR()
         self.debugMode = False
     def profile(self):
+      simu = self.simulationForAction(StudioCapability.PROFILE)
+      if simu is None:
+        return
       self.profilerDock.show()
       self.acquireCR()
-      simu = self.currentSimulation()
       if not self.use_own_view3D:
         self.viewAbortFunc.reset()
       try:
@@ -882,15 +973,20 @@ class LPyWindow(QMainWindow, lsmw.Ui_MainWindow, ComputationTaskManager) :
         self.graberror()
         self.releaseCR()
     def rewind(self):
+        simulation = self.simulationForAction(StudioCapability.REWIND)
+        if simulation is None:
+            return
         self.acquireCR()
         try:
-            self.currentSimulation().rewind()
+            simulation.rewind()
         except:
             self.graberror()
         self.releaseCR()
     def animate(self):
+      simu = self.simulationForAction(StudioCapability.ANIMATE)
+      if simu is None:
+        return
       self.acquireCR()
-      simu = self.currentSimulation()
       if not self.use_own_view3D:
         self.viewAbortFunc.reset()
       try:
@@ -901,9 +997,10 @@ class LPyWindow(QMainWindow, lsmw.Ui_MainWindow, ComputationTaskManager) :
         self.graberror()
         self.releaseCR()
     def record(self):
-        fname = '.'
-        if len(self.currentSimulation().fname) > 0:
-            fname = os.path.splitext(self.currentSimulation().fname)[0]+'.png'
+        simulation = self.simulationForAction(StudioCapability.RECORD)
+        if simulation is None:
+            return
+        fname = os.path.splitext(simulation.fname)[0] + '.png' if simulation.fname else '.'
         fname = QFileDialog.getSaveFileName(self,'Choose template image file name',fname,'Images (*.png,*.bmp,*.jpg);;All Files (*)')
         if fname:
               fname = str(fname[0])
@@ -1017,6 +1114,8 @@ class LPyWindow(QMainWindow, lsmw.Ui_MainWindow, ComputationTaskManager) :
         if len(self.cCompilerPath) != 0 and not self.cCompilerPath in os.environ['PATH']:
             os.environ['PATH']+=';'+self.cCompilerPath
     def executeCode(self):
+        if self.simulationForAction(StudioCapability.EXECUTE_IN_SHELL) is None:
+            return
         cmd = self.codeeditor.codeToExecute()
         #print ('... '+'\n... '.join(cmd.splitlines()))
         #self.interpreter.runcode(cmd)

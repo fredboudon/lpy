@@ -2,7 +2,7 @@
 
 from dataclasses import dataclass
 from enum import Enum, auto
-from typing import TYPE_CHECKING
+from typing import Optional, TYPE_CHECKING
 
 from openalea.lpy import resolve_model_language
 
@@ -21,6 +21,7 @@ class StudioCapability(Enum):
     DEBUG = auto()
     PROFILE = auto()
     EXECUTE_IN_SHELL = auto()
+    CANCEL = auto()
 
 
 @dataclass(frozen=True)
@@ -29,6 +30,15 @@ class StudioBackend:
     template: str
     simulation_type: type["AbstractSimulation"]
     capabilities: frozenset[StudioCapability]
+    label: str = "Python"
+    extension: str = ".lpy"
+    editor_mode: str = "python"
+    encoding: Optional[str] = None
+    threaded_run: bool = True
+
+    @property
+    def file_filter(self):
+        return f"{self.label} Models (*{self.extension})"
 
 
 class StudioBackendRegistry:
@@ -43,7 +53,18 @@ class StudioBackendRegistry:
             raise ValueError(f"Studio backend '{backend.language}' is already registered")
         self._backends[backend.language] = backend
 
-    def resolve_for_editor(self, source: str, filename):
+    def __iter__(self):
+        return iter(self._backends.values())
+
+    def open_filter(self):
+        patterns = " ".join(f"*{backend.extension}" for backend in self)
+        return ";;".join([f"L-Py Models ({patterns})", *(backend.file_filter for backend in self), "All Files (*)"])
+
+    def resolve(self, source, filename="", fallback=None):
+        language = resolve_model_language(source, filename, fallback or self.default.language)
+        return self._get_backend(language, filename)
+
+    def resolve_for_editor(self, source, filename):
         """Return the adapter and whether the language permits model initialization."""
         try:
             language = resolve_model_language(source, filename, self.default.language)
@@ -54,6 +75,9 @@ class StudioBackendRegistry:
             if language not in self._backends:
                 raise
             return self._backends[language], False
+        return self._get_backend(language, filename), True
+
+    def _get_backend(self, language, filename):
         if language not in self._backends:
             raise ValueError(f"{filename}: model backend '{language}' is unavailable in Studio")
-        return self._backends[language], True
+        return self._backends[language]
