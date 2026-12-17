@@ -3,6 +3,7 @@
 #include "../module_factory.h"
 #include "export_cpp.h"
 #include "matching_conversions.h"
+#include "cpp/compilation.h"
 #include "cpp/lsystem.h"
 #include "python/lsystem.h"
 
@@ -16,6 +17,12 @@ using LPY(cpp::LsysRule);
 using LPY(cpp::LsysContext);
 
 using lpy::python::wrapper::filesystem_path;
+
+// Reacquire the GIL before Boost.Python translates either a result or an exception.
+struct ReleasedGIL {
+    PyThreadState* thread = PyEval_SaveThread();
+    ~ReleasedGIL() { PyEval_RestoreThread(thread); }
+};
 
 core::AxialTree axiom(const Lsystem& system) { return system.getAxiom(); }
 
@@ -49,6 +56,25 @@ LsysRule rule_at(const Lsystem& system, Py_ssize_t position, Py_ssize_t group)
 
 void export_cpp_lsystem()
 {
+    bp::class_<Compilation, boost::noncopyable>("CppCompilation",
+            bp::init<std::string, std::string>((bp::arg("source"), bp::arg("filename"))))
+        .def("compile", +[](Compilation& job) {
+            ReleasedGIL release;
+            job.compile();
+        }, "Prepare a native model once, without the GIL or loading the library.")
+        .def("cancel", &Compilation::cancel, "Request cancellation without waiting for the worker.")
+        .def("canTrackDependencies", &Compilation::canTrackDependencies)
+        .def("isCurrent", +[](const Compilation& job) {
+            return job.isCurrent();
+        })
+        .def("isCurrent", +[](const Compilation& job, const Compilation& candidate) {
+            ReleasedGIL release;
+            return job.isCurrent(candidate);
+        }, bp::arg("candidate"), "Check compiler and header inputs for the same source and path.")
+        .def("load", +[](Compilation& job) { return job.load().release(); },
+             bp::return_value_policy<bp::manage_new_object>(),
+             "Load an independent copy of the prepared library on the model thread.");
+
     auto system = bp::class_<Lsystem, boost::noncopyable>("LsystemCpp");
     system.def("makeModule", lpy::python::wrapper::moduleFactory<Lsystem>([](Lsystem& system, const std::string& name, const bp::tuple& args) {
             std::vector<ParameterValue> values;
@@ -97,6 +123,12 @@ void export_cpp_lsystem()
         .def("plot", +[](const Lsystem& system, const bp::object& source, bool checkLastComputedScene) {
             system.plot(module_string<core::ParamModule>(source), checkLastComputedScene);
         }, (bp::arg("source"), bp::arg("checkLastComputedScene") = false))
+        .def("_prepareAnimationFrame", +[](Lsystem& system, const core::AxialTree& source, const bp::object& step) {
+            std::optional<std::size_t> index;
+            if (!step.is_none()) index = bp::extract<std::size_t>(step)();
+            auto frame = system.prepareAnimationFrame(source, index);
+            return bp::make_tuple(frame.tree, frame.scene, frame.stopped);
+        }, (bp::arg("source"), bp::arg("step") = bp::object()))
         .def("decompose", +[](const Lsystem& system, const bp::object& source) {
             return system.decompose(module_string(source));
         }, bp::arg("source"))

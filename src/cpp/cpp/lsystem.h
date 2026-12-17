@@ -5,7 +5,6 @@
 #include "../core/systemexecution.h"
 
 namespace lpy {
-namespace core::syntax { struct SourceDocument; }
 
 namespace cpp {
 
@@ -50,9 +49,9 @@ private:
     const core::render::TurtleAdapter& turtleFallbackAdapter() const { return nativeTurtleAdapter; }
     using ModuleFactory = std::function<ParamModule(const std::string&, const std::vector<ParameterValue>&)>;
     ModuleFactory moduleFactory_;
+    friend class Compilation;
     class SourceBuilder;
     LPY_CPP_API void reloadModel(std::string source, const std::string& filename);
-    void loadDocument(const core::syntax::SourceDocument& document, const std::string& filename, const std::string& label);
 
     mutable LsysContext context_;
 };

@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #include "lsystem.h"
+#include "compilation.h"
 #include "lpy_parser.h"
 #include "model_source.h"
 #include "compiled_model.h"
@@ -13,6 +14,7 @@
 #include <boost/container/small_vector.hpp>
 
 #include <exception>
+#include <thread>
 #include <type_traits>
 #include <unordered_map>
 
@@ -354,19 +356,30 @@ int queryContext(void* output, bool left, std::size_t index, void* target, Captu
     }
 }
 
+// Keep the AST at a fixed address until the last plan and source references
+// have been consumed. No loaded library, context or turtle is needed here.
+struct PreparedSource {
+    core::syntax::SourceDocument document;
+    core::LsystemBuildPlan plan;
+    SourceModel source;
+    std::unique_ptr<QTemporaryDir> directory;
+};
+
 } // namespace
 
 class Lsystem::SourceBuilder : public core::LsystemBuildNotifications {
 public:
     using Builder = core::LsystemBuilder<LsysRule>;
 
-    SourceBuilder(const core::syntax::SourceDocument& document, LsysContext& context, const std::string& filename)
-        : document(document), context(context), filename(filename) {}
+    SourceBuilder(const PreparedSource& prepared, LsysContext& context, const std::string& filename,
+                  std::unique_ptr<QTemporaryDir> library)
+        : document(prepared.document), context(context), filename(filename),
+          source(prepared.source), buildPlan(prepared.plan),
+          compiled(std::make_shared<CompiledModel>(std::move(library))) {}
 
-    void prepare(const core::syntax::SyntaxTree& tree, core::LsystemBuildPlan& plan)
+    void prepare(const core::syntax::SyntaxTree&, core::LsystemBuildPlan& plan)
     {
-        source = detail::lowerModel(document.source, document.layout, tree, plan);
-        compiled = std::make_shared<CompiledModel>(source, filename);
+        plan = buildPlan;
     }
 
     int evaluateScale(const core::syntax::ModuleNode& line)
@@ -526,7 +539,8 @@ private:
     const core::syntax::SourceDocument& document;
     LsysContext& context;
     const std::string& filename;
-    SourceModel source;
+    const SourceModel& source;
+    const core::LsystemBuildPlan& buildPlan;
     std::shared_ptr<CompiledModel> compiled;
     std::shared_ptr<ModuleBindings> bindings = std::make_shared<ModuleBindings>();
     core::StagedModuleDeclarations modules{*bindings};
@@ -541,15 +555,9 @@ std::unique_ptr<Lsystem> Lsystem::loadModelSource(std::string source, const std:
 
 void Lsystem::reloadModel(std::string source, const std::string& filename)
 {
-    core::syntax::takeModelLanguage(source, filename, modelLanguage);
-    const auto label = filename.empty() ? std::string("<string>") : filename;
-    try {
-        loadDocument(LpyParsing::parseDocument(std::move(source)), filename, label);
-    } catch (const core::syntax::ParseError& error) {
-        throw std::runtime_error(label + ": line " + std::to_string(error.line) + ": " + error.what());
-    } catch (const std::exception& error) {
-        throw std::runtime_error(label + ": " + error.what());
-    }
+    Compilation job(std::move(source), filename);
+    job.compile(false);
+    job.install(*this, false);
 }
 
 ParamModule Lsystem::makeBackendModule(const std::string& name, const std::vector<ParameterValue>& values) const {
@@ -557,18 +565,139 @@ ParamModule Lsystem::makeBackendModule(const std::string& name, const std::vecto
     return dynamicModule(resolveModuleClass(name), values);
 }
 
-void Lsystem::loadDocument(const core::syntax::SourceDocument& document, const std::string& filename,
-                           const std::string& label)
+struct Compilation::State {
+    enum class Phase { Pending, Compiling, Ready };
+    const std::thread::id owner = std::this_thread::get_id();
+    std::atomic<Phase> phase{Phase::Pending};
+    std::atomic<bool> cancelled{false};
+    std::string source, filename, label;
+    detail::ModuleNames names;
+    detail::Compiler compiler;
+    std::unique_ptr<PreparedSource> prepared;
+
+    void checkCancelled() const {
+        if (cancelled) throw std::runtime_error("C++ compilation cancelled");
+    }
+
+    void parse(PreparedSource& prepared, std::string input) const {
+        auto& document = prepared.document;
+        document = LpyParsing::parseDocument(std::move(input));
+        checkCancelled();
+        prepared.source = detail::lowerModel(document.source, document.layout, document.tree,
+                                             prepared.plan, names);
+        checkCancelled();
+    }
+
+    bool reusable() const {
+        return !cancelled && phase == Phase::Ready;
+    }
+};
+
+Compilation::Compilation(std::string source, std::string filename) : state_(std::make_unique<State>())
 {
-    SourceBuilder backend(document, context_, label);
-    reloadPreparedModel(filename, [&](core::Lsystem& loaded) {
-        SourceBuilder::Builder(loaded).buildStaged(document.tree, backend);
-    }, [&] {
-        auto factory = backend.moduleFactory();
-        backend.publish();
-        clearDebugger();
-        moduleFactory_ = std::move(factory);
-    });
+    state_->source = std::move(source);
+    state_->filename = std::move(filename);
+    state_->label = state_->filename.empty() ? "<string>" : state_->filename;
+    core::render::initializeModuleClasses();
+    const auto& table = core::ModuleClassTable::get();
+    for (const auto& name : table.getNames()) {
+        if (const auto type = table.find(name)) {
+            state_->names.kinds.emplace(name, type->kind());
+            state_->names.longest = std::max(state_->names.longest, name.size());
+        }
+    }
+}
+
+Compilation::~Compilation() = default;
+
+void Compilation::compile() { compile(true); }
+
+void Compilation::compile(bool trackDependencies)
+{
+    auto& job = *state_;
+    auto expected = State::Phase::Pending;
+    if (!job.phase.compare_exchange_strong(expected, State::Phase::Compiling))
+        throw std::runtime_error("C++ compilation already started");
+    job.checkCancelled();
+    auto input = job.source;
+    core::syntax::takeModelLanguage(input, job.filename, Lsystem::modelLanguage);
+    try {
+        auto prepared = std::make_unique<PreparedSource>();
+        job.parse(*prepared, std::move(input));
+        prepared->directory = job.compiler.compile(prepared->source, job.label, job.cancelled, trackDependencies);
+        job.checkCancelled();
+        job.prepared = std::move(prepared);
+        job.phase = State::Phase::Ready;
+    } catch (const core::syntax::ParseError& error) {
+        throw std::runtime_error(job.label + ": line " + std::to_string(error.line) + ": " + error.what());
+    } catch (const std::exception& error) {
+        throw std::runtime_error(job.label + ": " + error.what());
+    }
+}
+
+void Compilation::cancel() noexcept { state_->cancelled = true; }
+
+bool Compilation::canTrackDependencies() const
+{
+    return state_->reusable() && state_->compiler.canTrackDependencies();
+}
+
+bool Compilation::isCurrent() const
+{
+    return canTrackDependencies() && isCurrent(Compilation(state_->source, state_->filename));
+}
+
+bool Compilation::isCurrent(const Compilation& candidate) const
+{
+    const auto& next = *candidate.state_;
+    if (!canTrackDependencies() || next.cancelled || next.source != state_->source ||
+        next.filename != state_->filename) return false;
+    // A previous load may have registered new classes, including this model's
+    // own declarations. Replay name resolution only when the snapshot differs.
+    if (next.names.kinds != state_->names.kinds) {
+        try {
+            auto input = next.source;
+            core::syntax::takeModelLanguage(input, next.filename, Lsystem::modelLanguage);
+            PreparedSource parsed;
+            next.parse(parsed, std::move(input));
+            if (parsed.source.resolution != state_->prepared->source.resolution) return false;
+        } catch (const std::exception&) {
+            return false;
+        }
+    }
+    return state_->compiler.isCurrent(next.compiler, *state_->prepared->directory, next.cancelled);
+}
+
+std::unique_ptr<Lsystem> Compilation::load()
+{
+    if (std::this_thread::get_id() != state_->owner)
+        throw std::runtime_error("Load the C++ model on the constructing thread");
+    auto system = std::make_unique<Lsystem>();
+    install(*system, true);
+    return system;
+}
+
+void Compilation::install(Lsystem& system, bool keepLibrary)
+{
+    auto& job = *state_;
+    job.checkCancelled();
+    if (job.phase != State::Phase::Ready) throw std::runtime_error("No prepared C++ model available");
+    const auto& prepared = job.prepared;
+    try {
+        auto library = keepLibrary ? CompiledModel::copyLibrary(*prepared->directory) : std::move(prepared->directory);
+        job.checkCancelled();
+        Lsystem::SourceBuilder backend(*prepared, system.context_, job.label, std::move(library));
+        system.reloadPreparedModel(job.filename, [&](core::Lsystem& loaded) {
+            Lsystem::SourceBuilder::Builder(loaded).buildStaged(prepared->document.tree, backend);
+        }, [&] {
+            auto factory = backend.moduleFactory();
+            backend.publish();
+            system.clearDebugger();
+            system.moduleFactory_ = std::move(factory);
+        });
+    } catch (const std::exception& error) {
+        throw std::runtime_error(job.label + ": " + error.what());
+    }
 }
 
 } // namespace lpy::cpp

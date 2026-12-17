@@ -165,15 +165,15 @@ void parseCppModuleParameters(Text source, Text layout, bool allowVariadic, synt
     addParameter(layout.size());
 }
 
-core::ModuleKind patternKind(Text name, const SourceModel& model);
+core::ModuleKind patternKind(Text name, SourceModel& model);
 
-syntax::ModuleResolver cppModuleResolver(Text layout, const SourceModel& model,
+syntax::ModuleResolver cppModuleResolver(Text layout, SourceModel& model,
                                          syntax::ModuleForm reference = syntax::ModuleForm::Plain)
 {
     return [layout, &model, reference](syntax::SourceSpan name) {
         const auto token = name.text(layout);
-        std::size_t length = 0;
-        core::ModuleClassTable::get().findPrefix(token.begin(), token.end(), length);
+        auto length = std::min(model.names.longest, token.size());
+        while (length && !model.names.kinds.count(token.substr(0, length))) --length;
         for (const auto& line : model.moduleLines) {
             for (const auto& module : line->declarations) {
                 if (module.name.size() > length && token.substr(0, module.name.size()) == module.name)
@@ -181,6 +181,7 @@ syntax::ModuleResolver cppModuleResolver(Text layout, const SourceModel& model,
             }
         }
         if (!length && !token.empty() && syntax::isLetter(token.front())) length = 1;
+        model.resolution.emplace_back(length);
         const auto form = reference != syntax::ModuleForm::Plain && length &&
                           patternKind(token.substr(0, length), model) == core::ModuleKind::ModuleCapture
                           ? reference : syntax::ModuleForm::Plain;
@@ -188,7 +189,7 @@ syntax::ModuleResolver cppModuleResolver(Text layout, const SourceModel& model,
     };
 }
 
-syntax::LstringNode parseCppLstring(Text source, Text layout, syntax::SourceSpan span, const SourceModel& model,
+syntax::LstringNode parseCppLstring(Text source, Text layout, syntax::SourceSpan span, SourceModel& model,
                                    bool production = false)
 {
     syntax::LstringOptions options;
@@ -197,7 +198,7 @@ syntax::LstringNode parseCppLstring(Text source, Text layout, syntax::SourceSpan
     return syntax::parseLstring(source, layout, span, options, cppModuleResolver(layout, model, reference));
 }
 
-core::ModuleKind patternKind(Text name, const SourceModel& model)
+core::ModuleKind patternKind(Text name, SourceModel& model)
 {
     // Resolve file-local aliases in reverse declaration order, before publishing them.
     for (auto line = model.moduleLines.rbegin(); line != model.moduleLines.rend(); ++line) {
@@ -205,8 +206,10 @@ core::ModuleKind patternKind(Text name, const SourceModel& model)
             if (module->alias && name == module->name) name = *module->alias;
         }
     }
-    const auto type = core::ModuleClassTable::get().find(std::string(name));
-    return type ? type->kind() : core::ModuleKind::Symbol;
+    const auto type = model.names.kinds.find(name);
+    const auto kind = type == model.names.kinds.end() ? core::ModuleKind::Symbol : type->second;
+    model.resolution.emplace_back(kind);
+    return kind;
 }
 
 const std::vector<syntax::SourceSpan>& checkedArguments(const syntax::LstringModule& module)
@@ -294,7 +297,7 @@ SourcePattern readPattern(Text source, Text layout, syntax::SourceSpan span, Sou
 }
 
 void collectCaptures(const SourcePattern& pattern, std::vector<SourceCapture>& captures,
-                     std::set<std::string>& names, const SourceModel& model, bool structured = false)
+                     std::set<std::string>& names, SourceModel& model, bool structured = false)
 {
     for (const auto& module : pattern) {
         const auto kind = patternKind(module.name, model);
@@ -472,7 +475,8 @@ SourceRule readRule(Text source, Text layout, const syntax::RuleNode& node,
 // to resolve module names. Runtime bindings and rule registration happen later.
 class CppLowerer {
 public:
-    CppLowerer(Text source, Text layout, std::size_t& line) : source(source), layout(layout), line(line) {}
+    CppLowerer(Text source, Text layout, std::size_t& line, ModuleNames names)
+        : source(source), layout(layout), line(line) { model.names = std::move(names); }
 
     void operator()(const syntax::HostCodeNode& host)
     {
@@ -559,10 +563,11 @@ private:
 
 } // namespace
 
-SourceModel lowerModel(std::string_view source, std::string_view layout, const syntax::SyntaxTree& tree, core::LsystemBuildPlan& plan)
+SourceModel lowerModel(std::string_view source, std::string_view layout, const syntax::SyntaxTree& tree,
+                       core::LsystemBuildPlan& plan, ModuleNames names)
 {
     std::size_t line = 1;
-    CppLowerer lower(source, layout, line);
+    CppLowerer lower(source, layout, line, std::move(names));
     try {
         plan.collect(tree, [&](const auto& node) {
             line = node.source.line;

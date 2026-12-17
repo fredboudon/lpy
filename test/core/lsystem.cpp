@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #include "cpp/lsystem.h"
+#include "cpp/compilation.h"
 #include "core/model_loader.h"
 #include "core/parsing/lpy_parser.h"
 #include "core/render/plot.h"
@@ -44,6 +45,30 @@ LsysRule rename(const char* input, const char* output)
     return LsysRule({capture(input, "value")}, [output](const MatchArguments& arguments) {
         return AxialTree{numbered(output, std::get<std::int64_t>(std::get<PatternValue>(arguments[0].value)))};
     });
+}
+
+void compile_on_worker_and_load_on_host()
+{
+    const std::string source = "module PendingNative(int i)\nAxiom: PendingNative(4)QZT\n";
+    const std::string filename = "pending.lcpp";
+    const auto& classes = lpy::core::ModuleClassTable::get();
+    AxialTree retained;
+    {
+        lpy::cpp::Compilation job(source, filename);
+        assert(!job.isCurrent());
+        // The worker must use the original snapshot, in which QZT means
+        // three single-letter modules. A later compilation would see one.
+        auto added = lpy::core::ModuleClassTable::get().declare("QZT");
+        std::thread worker([&] { job.compile(); });
+        worker.join();
+        assert(!classes.find("PendingNative"));
+        assert(!job.isCurrent());
+        auto loaded = job.load();
+        assert(loaded->getFilename() == filename);
+        retained = loaded->getAxiom();
+        assert(retained.size() == 4 && retained[1].name() == "Q");
+    }
+    assert(value(retained[0]) == 4);
 }
 
 void load_registered_model()
@@ -589,6 +614,7 @@ int main()
 {
     static_assert(std::is_base_of_v<LPY(core::Lsystem), Lsystem>);
     load_registered_model();
+    compile_on_worker_and_load_on_host();
     derive_with_polymorphic_core();
     run_with_a_minimal_backend();
     apply_shared_module_declarations();

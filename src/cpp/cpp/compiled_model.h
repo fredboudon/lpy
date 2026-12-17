@@ -4,7 +4,10 @@
 #include "codegen/source_generator.h"
 #include "nativearguments.h"
 #include "model_source.h"
+#include <atomic>
+#include <QDir>
 #include <QLibrary>
+#include <QProcessEnvironment>
 #include <QTemporaryDir>
 
 namespace lpy::cpp::detail {
@@ -13,9 +16,29 @@ using CompiledBody = int (*)(const CaptureView*, void*, Emit, Query, BindKeyword
 using CompiledAxiom = int (*)(void*, Emit, BindKeywords) noexcept;
 using CompiledConstraint = int (*)(const CaptureView*) noexcept;
 
+class Compiler {
+public:
+    Compiler();
+    std::unique_ptr<QTemporaryDir> compile(const SourceModel& model, std::string_view sourceLabel,
+                                           const std::atomic<bool>& cancelled, bool trackDependencies);
+    bool canTrackDependencies() const { return !preprocessedDigest_.isEmpty() && !compilerDigest_.isEmpty(); }
+    bool isCurrent(const Compiler& candidate, const QTemporaryDir& directory,
+                   const std::atomic<bool>& cancelled) const;
+
+private:
+    void preprocess(const QDir& input, const QString& output, const std::atomic<bool>& cancelled) const;
+
+    QProcessEnvironment environment_;
+    QString compiler_;
+    QString includeDirectory_;
+    QByteArray preprocessedDigest_;
+    QByteArray compilerDigest_;
+};
+
 class CompiledModel {
 public:
-    CompiledModel(const SourceModel& model, std::string_view sourceLabel);
+    static std::unique_ptr<QTemporaryDir> copyLibrary(const QTemporaryDir& from);
+    explicit CompiledModel(std::unique_ptr<QTemporaryDir> directory);
     ~CompiledModel();
 
     CompiledBody body(std::size_t index)
@@ -89,7 +112,7 @@ private:
         return reinterpret_cast<Function>(address);
     }
 
-    QTemporaryDir directory_;
+    std::unique_ptr<QTemporaryDir> directory_;
     QLibrary library_;
 };
 
