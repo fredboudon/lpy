@@ -29,6 +29,7 @@ from . import settings
 from . import lpypreferences
 from .simulation import STUDIO_BACKENDS, create_simulation
 from .studio_backend import StudioCapability
+from .studio_compilation import StudioCompilation
 from .killsimulationdialog import KillSimulationDialog
 from .objectpanel import ObjectPanelManager
 
@@ -117,6 +118,7 @@ class LPyWindow(QMainWindow, lsmw.Ui_MainWindow, ComputationTaskManager) :
         self.menuRecents.setIcon(icon)
         self.simulations = []
         self.currentSimulationId = None
+        self.compilation = StudioCompilation(self)
         self.history = []
         self.historymaxsize = 50 
         self.fileBackupEnabled = True
@@ -351,6 +353,14 @@ class LPyWindow(QMainWindow, lsmw.Ui_MainWindow, ComputationTaskManager) :
     #    self.panelmanager.createNewPanel(above)
     def abortViewer(self):
         self.viewAbortFunc.shouldAbort()
+    def legacyTaskRunning(self):
+        return ComputationTaskManager.isRunning(self)
+
+    def isRunning(self):
+        return self.legacyTaskRunning() or (
+            self.currentSimulationId is not None and self.currentSimulation() in self.compilation.pending
+        )
+
     def currentSimulation(self):
         return self.simulations[self.currentSimulationId]
     def simulationSource(self, simulation):
@@ -387,7 +397,11 @@ class LPyWindow(QMainWindow, lsmw.Ui_MainWindow, ComputationTaskManager) :
     def simulationForAction(self, capability):
         if self.isRunning():
             return None
-        simulation = self.resolveEditedSimulation(self.currentSimulation())
+        try:
+            simulation = self.resolveEditedSimulation(self.currentSimulation())
+        except Exception:
+            self.graberror()
+            return None
         if capability in simulation.backend.capabilities:
             return simulation
         return None
@@ -397,6 +411,7 @@ class LPyWindow(QMainWindow, lsmw.Ui_MainWindow, ComputationTaskManager) :
         if index >= len(self.simulations) or self.simulations[index] is not previous:
             raise ValueError("Cannot change the backend of a document outside Studio")
         was_displayed = previous.isCurrent() and self.codeeditor.document() is previous.textdocument
+        self.compilation.cancel(previous)
         self.simulations[index] = replacement
         replacement.updateTabName()
         if was_displayed:
@@ -406,6 +421,7 @@ class LPyWindow(QMainWindow, lsmw.Ui_MainWindow, ComputationTaskManager) :
     def changeDocument(self,id):
         if self.currentSimulationId != id and id >= 0:
             if not self.currentSimulationId is None:
+                self.compilation.leave(self.currentSimulation())
                 self.currentSimulation().saveState()
             self.currentSimulationId = id        
             self.currentSimulation().monitorfile()
@@ -454,6 +470,7 @@ class LPyWindow(QMainWindow, lsmw.Ui_MainWindow, ComputationTaskManager) :
             return
         active = self.currentSimulation()
         closing = self.simulations[id]
+        self.compilation.cancel(closing)
         signals_blocked = self.documentNames.blockSignals(True)
         try:
             self.documentNames.removeTab(id)
@@ -502,8 +519,10 @@ class LPyWindow(QMainWindow, lsmw.Ui_MainWindow, ComputationTaskManager) :
                 e.accept()
         else:
             e.accept()            
-        if e.isAccepted() and self.interpreter is not None:
-            self.interpreter.locals.clear()
+        if e.isAccepted():
+            self.compilation.shutdown()
+            if self.interpreter is not None:
+                self.interpreter.locals.clear()
     def saveSession(self):
         settings.saveState(self)        
     def showEvent(self,event):
@@ -524,7 +543,10 @@ class LPyWindow(QMainWindow, lsmw.Ui_MainWindow, ComputationTaskManager) :
         self.documentNames.setEnabled(enabled)
 
     def updateSimulationActions(self, idle):
-        capabilities = None if self.currentSimulationId is None else self.currentSimulation().backend.capabilities
+        simulation = self.currentSimulation() if self.currentSimulationId is not None else None
+        self.compilation.watch(simulation)
+        idle = idle and simulation not in self.compilation.pending
+        capabilities = simulation.backend.capabilities if simulation is not None else None
         self.actionStop.setEnabled(not idle and capabilities is not None and StudioCapability.CANCEL in capabilities)
         for action, capability, available in (
             (self.actionRun, StudioCapability.RUN, idle),
@@ -538,7 +560,7 @@ class LPyWindow(QMainWindow, lsmw.Ui_MainWindow, ComputationTaskManager) :
             (self.actionStepInterpretation, StudioCapability.STEP_INTERPRETATION, True),
             (self.actionIterateTo, StudioCapability.ITERATE, True),
             (self.actionNextIterate, StudioCapability.ITERATE, True),
-            (self.actionRecord, StudioCapability.RECORD, True),
+            (self.actionRecord, StudioCapability.RECORD, idle),
         ):
             action.setEnabled(available and (capabilities is None or capability in capabilities))
 
@@ -562,6 +584,10 @@ class LPyWindow(QMainWindow, lsmw.Ui_MainWindow, ComputationTaskManager) :
         if not self.currentSimulation().autorun:
             QCoreApplication.instance().processEvents()
     def cancelTask(self):
+        if self.currentSimulation() in self.compilation.pending:
+            self.compilation.cancel(self.currentSimulation())
+            self.statusBar().showMessage("Stopped", 2000)
+            return
         if StudioCapability.CANCEL not in self.currentSimulation().backend.capabilities:
             return
         if self.debugMode:
@@ -615,11 +641,13 @@ class LPyWindow(QMainWindow, lsmw.Ui_MainWindow, ComputationTaskManager) :
                 break
         self.lastexception = v
         simulation = self.currentSimulation()
-        backend_line = simulation.errorLine(v)
+        backend_line, diagnostic = simulation.errorDiagnostic(v)
         if backend_line is not None:
             errorfile = simulation.fname or '<string>'
             lineno = backend_line
             self.codeeditor.hightlightError(lineno)
+        elif diagnostic is not None:
+            errorfile, lineno = None, None
         elif t == SyntaxError:
             errorfile = v.filename
             lineno = v.lineno
@@ -648,11 +676,13 @@ class LPyWindow(QMainWindow, lsmw.Ui_MainWindow, ComputationTaskManager) :
             self.codeeditor.hightlightError(lineno)
 
         if displayDialog:
-            dialog = QMessageBox(QMessageBox.Warning, "Exception", (os.path.basename(errorfile)+':' if errorfile else '')+ (str(lineno)+':' if lineno else '')+errmsg, QMessageBox.Ok, self)
+            dialog = QMessageBox(QMessageBox.Warning, "Exception", (os.path.basename(errorfile)+':' if errorfile else '')+ (str(lineno)+':' if lineno else '')+(diagnostic or errmsg), QMessageBox.Ok, self)
             if errorfile and errorfile not in fnames :
                 showbutton = dialog.addButton("Show file", QMessageBox.ApplyRole)
                 showbutton.clicked.connect(showErrorOnFile)
-            if len(stacksummary) > 0:
+            if diagnostic:
+                dialog.setDetailedText(str(v))
+            elif len(stacksummary) > 0:
                 dialog.setDetailedText(errmsg+'\n\n'+'\n'.join(tb.format_list(stacksummary)))
             dialog.exec_()
             #showError = QMessageBox.warning(self,"Exception", msg, QMessageBox.Ok)
@@ -715,6 +745,8 @@ class LPyWindow(QMainWindow, lsmw.Ui_MainWindow, ComputationTaskManager) :
         if dialog.exec_() != QDialog.Accepted: return
         self.codeeditor.print_(printer)
     def createNewLsystem(self, fname=None, *, backend=None, recovery_file=None):
+        if self.currentSimulationId is not None:
+            self.compilation.leave(self.currentSimulation())
         i = len(self.simulations)
         self.simulations.append(create_simulation(self, i, fname, backend=backend, recovery_file=recovery_file))
         self.currentSimulationId = i
@@ -855,10 +887,23 @@ class LPyWindow(QMainWindow, lsmw.Ui_MainWindow, ComputationTaskManager) :
                 except:
                     self.graberror()
                 self.releaseCR()
+    def startCompiledAction(self, simulation, action, **options):
+        if simulation.backend.compilation_factory is None:
+            return False
+        try:
+            if not self.use_own_view3D:
+                self.viewAbortFunc.reset()
+            self.compilation.start(simulation, action, **options)
+        except Exception:
+            self.graberror()
+        return True
+
     def run(self, rerun=False, primitiveChanged=False):
+        simulation = self.simulationForAction(StudioCapability.RUN)
+        if simulation is None or self.startCompiledAction(simulation, 'run'):
+            return
         self.acquireCR()
         try:
-            simulation = self.resolveEditedSimulation(self.currentSimulation())
             if not self.use_own_view3D:
                 self.viewAbortFunc.reset()
             self.viewer.start()
@@ -884,7 +929,7 @@ class LPyWindow(QMainWindow, lsmw.Ui_MainWindow, ComputationTaskManager) :
 
     def step(self):
       simu = self.simulationForAction(StudioCapability.STEP)
-      if simu is None:
+      if simu is None or self.startCompiledAction(simu, 'step'):
         return
       self.acquireCR()
       if not self.use_own_view3D:
@@ -974,7 +1019,7 @@ class LPyWindow(QMainWindow, lsmw.Ui_MainWindow, ComputationTaskManager) :
         self.releaseCR()
     def rewind(self):
         simulation = self.simulationForAction(StudioCapability.REWIND)
-        if simulation is None:
+        if simulation is None or self.startCompiledAction(simulation, 'rewind'):
             return
         self.acquireCR()
         try:
@@ -984,7 +1029,7 @@ class LPyWindow(QMainWindow, lsmw.Ui_MainWindow, ComputationTaskManager) :
         self.releaseCR()
     def animate(self):
       simu = self.simulationForAction(StudioCapability.ANIMATE)
-      if simu is None:
+      if simu is None or self.startCompiledAction(simu, 'animate'):
         return
       self.acquireCR()
       if not self.use_own_view3D:
@@ -1001,21 +1046,28 @@ class LPyWindow(QMainWindow, lsmw.Ui_MainWindow, ComputationTaskManager) :
         if simulation is None:
             return
         fname = os.path.splitext(simulation.fname)[0] + '.png' if simulation.fname else '.'
-        fname = QFileDialog.getSaveFileName(self,'Choose template image file name',fname,'Images (*.png,*.bmp,*.jpg);;All Files (*)')
-        if fname:
-              fname = str(fname[0])
-              self.acquireCR()
-              simu = self.currentSimulation()
-              if not self.use_own_view3D:
+        fname, _ = QFileDialog.getSaveFileName(self, 'Choose template image file name', fname,
+                                              'Images (*.png *.bmp *.jpg);;All Files (*)')
+        if not fname or self.currentSimulation() is not simulation:
+            return
+        prefix, extension = os.path.splitext(fname)
+        recording = dict(recording=prefix + '-', recording_suffix=extension[1:] or 'png')
+        if self.startCompiledAction(simulation, 'record', **recording):
+            return
+        self.acquireCR()
+        try:
+            if not self.use_own_view3D:
                 self.viewAbortFunc.reset()
-              try:
-                task = ComputationTask(simu.animate,simu.post_animate,simu.pre_animate,cleanupprocess=simu.cleanup)
-                task.fitAnimationView = self.fitAnimationView
-                task.recording = os.path.splitext(fname)[0]+'-'
-                task.recording_suffix = os.path.splitext(fname)[1][1:]
-                self.registerTask(task)
-              except:
+            task = ComputationTask(simulation.animate, simulation.post_animate, simulation.pre_animate,
+                                   cleanupprocess=simulation.cleanup)
+            task.fitAnimationView = self.fitAnimationView
+            task.recording = recording['recording']
+            task.recording_suffix = recording['recording_suffix']
+            self.registerTask(task)
+        except Exception:
+            try:
                 self.graberror()
+            finally:
                 self.releaseCR()
     def clear(self):
         self.acquireCR()

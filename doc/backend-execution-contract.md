@@ -52,6 +52,47 @@ checkpoints.
 The [load traces](developer/parsing-and-loading.rst) show how the built-in
 backends preserve source locations and apply these two reload strategies.
 
+### Compiling a native Studio document
+
+Create a `CppCompilation(source, filename)` on the model thread to capture the
+parser's module names and the compiler environment. Call `compile()` once on a
+worker. It prepares the source and build plan and runs the toolchain. The Python
+binding releases the GIL for this operation and for `cached.isCurrent(candidate)`.
+A candidate captures inputs for a new request. Keep the prepared compilation
+alive while checking or loading it.
+
+Call `load()` on the constructing thread. Each load owns a separate copy of the
+compiled library, so a new Run can reset C++ globals and context state without
+recompilation. Step and a resumed animation use their existing engine and tree.
+Rules, hooks and typed native values retain ownership of the library whose
+functions they call. A build failure leaves the previously displayed engine,
+tree and scene available.
+
+The cache is per document, not a persistent binary cache. Reuse requires the
+same source, filename, relevant module-name resolution, compiler driver path
+and contents, compiler environment, model include directory, and preprocessed
+source digest. Re-running preprocessing at the original generated source path
+detects changes even when header timestamps are preserved, an earlier include
+directory gains a header, or `__has_include` changes. The compiler builds the
+very snapshot that was hashed, so edits between preprocessing and code
+generation cannot produce a falsely validated library. A driver replaced
+during compilation makes the result non-cacheable. If validation is unavailable
+(for example with implicit MSVC `CL` options), Run and Rewind rebuild; a
+continuation may still use the already loaded engine for its existing tree.
+Changes to downstream toolchain binaries or external libraries that leave the
+driver and preprocessed output unchanged are not tracked.
+
+Studio serializes compilations per window. It associates each request with the
+simulation, document generation, source and filename. Editing, closing, changing
+the path or stopping invalidates the request before cancellation. A background
+tab can finish compiling. Studio checks the document snapshot before delivering
+results or diagnostics, and revalidates successful background builds before
+execution. Timed frames, library loading, derivation, native hooks and viewer
+operations execute on the Qt thread. Stop can cancel a build or the next
+animation frame. On Unix cancellation terminates the compiler process group;
+on Windows Studio discards the result and waits for the compiler to finish.
+A running native call returns at its own boundary.
+
 ### Optional `SystemExecution` overrides
 
 - `clearBackendState()` for host resources after the shared derivation,

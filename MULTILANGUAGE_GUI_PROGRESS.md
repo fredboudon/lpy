@@ -133,38 +133,119 @@ Commits locaux de la session. `4066695` conserve le chemin dans les diagnostics
 du compilateur natif. `882a744` intègre la création, l'éditeur, l'exécution
 et leurs tests dans Studio.
 
-## Reprise
+## Session 3 — Interaction et compilation
 
-La session 3 commence avec `CppSimulation` et la capacité `RUN` synchrone.
-Étendre les contrôles compatibles et introduire une tâche de compilation avec
-un instantané de source, de chemin et de génération d'onglet. Vérifier la
-libération du GIL, les points d'annulation, la durée de vie des arbres et de
-la bibliothèque compilée, puis la publication sur le thread Qt. Couvrir
-l'édition et la fermeture pendant une compilation, l'annulation et la
-conservation du dernier résultat valide. Consulter la
+- Les capacités C++ couvrent Run, Step, Rewind, Animate, Record et Stop.
+  La dérivation, les hooks natifs, l'interprétation et la publication des
+  scènes restent sur le thread Qt. Un QTimer cadence les images d'animation ;
+  les hooks peuvent masquer une image ou interrompre la dérivation.
+  Le débogage, le profilage et les paramètres C++ restent hors périmètre.
+- `CppCompilation` sépare l'analyse, la génération et le compilateur natif
+  (worker sans GIL) du chargement des bibliothèques et de la construction
+  du moteur (thread propriétaire). Le worker dispose d'une copie des noms
+  de modules : il ne manipule ni les classes globales, ni PlantGL, ni Qt GUI.
+  Les arbres et valeurs typées gardent vivante la bibliothèque dont ils
+  dépendent. Chaque chargement du résultat compilé utilise une copie distincte
+  de la bibliothèque, afin de réinitialiser ses globals C++ lors d'un Run.
+- Studio associe chaque requête à la simulation, au texte, au chemin et à
+  la génération du document. L'édition, le changement de chemin, la fermeture
+  et Stop invalident la requête ; les résultats et diagnostics périmés ne
+  sont pas publiés. Les builds d'onglets en arrière-plan sont revalidés avant
+  exécution. Le dernier arbre et la dernière scène affichés sont conservés
+  en cas d'échec. Les diagnostics conservent les lignes du texte source.
+- Correctif final du cache : abandon de la dépendance au manifeste d'en-têtes
+  et aux horodatages. La clé inclut la résolution des modules, la source, le
+  chemin, l'environnement, le driver et le SHA-256 du texte prétraité. La
+  bibliothèque est compilée à partir de ce même instantané ; un changement
+  d'en-tête entre les deux étapes ne peut donc pas produire un résultat
+  incohérent avec l'empreinte. Une nouvelle vérification du prétraitement
+  détecte les en-têtes transitifs, les nouveaux en-têtes prioritaires et
+  `__has_include`. Un driver remplacé pendant le build rend le résultat
+  non réutilisable. Le cache reste en mémoire, par document. Une reprise
+  d'exécution non revalidable conserve la bibliothèque de l'arbre en cours.
+  Le contrat et les limites sont décrits dans
+  [backend-execution-contract.md](doc/backend-execution-contract.md).
+
+### Vérifications après modification
+
+- Les résultats retrouvés avant le dernier correctif étaient 762 réussites
+  en Python 3.12 et 748 réussites, 14 ignorés en Python 3.14
+  (dépendance `lark` absente). Ils ne constituaient pas une validation
+  du correctif inachevé.
+- Après finalisation, reconstruction CMake Release des trois configurations :
+  Python 3.12 et Python 3.14 avec bindings, CTest 11/11 chacun ;
+  `LPY_BUILD_PYTHON=OFF`, CTest 9/9.
+- Les huit tests ciblés de compilation/cache passent dans chacun des deux
+  environnements. Les régressions supplémentaires couvrent les modifications
+  d'en-têtes pendant la compilation, le remplacement du driver pendant le
+  build et la revalidation d'un build terminé dans un onglet en arrière-plan.
+- Suites pytest complètes, hors `test/test_ui.py` (comme en CI), sur les
+  kernels reconstruits : 764 réussites, 0 échec, 0 ignoré, 269 warnings
+  en Python 3.12 (150,63 s) ; mêmes résultats en Python 3.14 (148,73 s).
+  En 3.14, `lark` et les dépendances pytest ont été chargés depuis le cache
+  Conda, sans installation dans le préfixe. Le test supplémentaire de
+  revalidation en arrière-plan, ajouté après le lancement de ces suites,
+  passe séparément sur les deux versions : 765 tests distincts validés
+  par version. Le passage ciblé émet un avertissement Qt à la destruction
+  d'un timer, sans échec ; aucun avertissement de ce type n'est apparu
+  dans les journaux des deux suites complètes.
+- L'intégration Studio est vérifiée avec Qt hors écran et interception des
+  scènes PlantGL. Le rendu OpenGL interactif n'est pas revalidé à cette reprise.
+  L'annulation tue le groupe de processus du compilateur sur Unix ; sur Windows
+  elle invalide la requête, mais laisse le compilateur et ses descendants
+  terminer. Les outils MSVC/clang-cl ne sont pas vérifiés sur cet hôte.
+  Les appels natifs en cours restent synchrones, l'annulation s'opère à leur
+  frontière. La détection des modifications du compilateur ne couvre pas
+  les changements d'outils secondaires ou de bibliothèques externes lorsque
+  le driver et le texte prétraité ne changent pas.
+
+### Commits locaux
+
+La session est reprise sur `multilanguage-gui`, au commit `6ea9f75`.
+Les modifications de la session sont conservées dans l'arbre de travail.
+À la reprise, `git add` est bloqué par l'accès en lecture seule à `.git`
+(`index.lock: Operation not permitted`). Les commits restent à effectuer
+dans un environnement autorisé ; aucun push n'a été tenté.
+Les fichiers indépendants `MULTIRUNTIME_ROADMAP.md` et
+`share/tutorial/03 - subdivision-curves/lane-riesenfeld.lpy` restent hors
+du périmètre des commits.
+
+## Reprise — Session 4
+
+Après enregistrement des commits de la session 3, définir le contrat natif
+des paramètres à chaud (types, lecture, écriture, validation et ownership).
+Le moteur doit pouvoir appliquer une valeur scalaire à la frontière sûre
+d'une dérivation sans recompiler et sans callback Python par production.
+Conserver les invariants de publication sur le thread Qt, de durée de vie
+des objets natifs et de réinitialisation du modèle. Consulter la
 [feuille de route Studio](MULTILANGUAGE_GUI_ROADMAP.md) et les
 [exemples natifs](share/examples/lcpp).
 
+### Environnement de validation
+
+Les builds de la session 3 se trouvent dans `/private/tmp/lpy-s3-312`,
+`/private/tmp/lpy-s3-314` et `/private/tmp/lpy-s3-OFF`. Pour reproduire la
+validation avec bindings sur cet hôte, choisir la variante 312 ou 314 :
+
 ```sh
-lpy_env="$HOME/Develop/miniforge3/envs/lpy14"
-build_dir=/private/tmp/lpy-pr-ci-python314
-export PATH="$lpy_env/bin:$PATH"
+variant=314
+envname=lpy14  # plantgl-devel pour 312
+export CONDA_PREFIX="$HOME/Develop/miniforge3/envs/$envname"
+export PATH="$CONDA_PREFIX/bin:$HOME/Develop/miniforge3/envs/plantgl-devel/bin:$PATH"
 export SDKROOT="$HOME/Develop/SDK/MacOSX14.5.sdk"
 export CXX=/usr/bin/c++
 export QT_QPA_PLATFORM=offscreen
-cmake --build "$build_dir" --parallel 6
-ctest -j6 --test-dir "$build_dir" --output-on-failure --no-tests=error
+build_dir="/private/tmp/lpy-s3-$variant"
+cmake --build "$build_dir" --parallel 4
+ctest -j4 --test-dir "$build_dir" --output-on-failure --no-tests=error
+export LPY_TEST_BUILD_DIR="$build_dir"
 ```
 
-Cette commande de test utilise le kernel reconstruit sans réinstaller LPy
-dans l'environnement Conda. Sur cet hôte, le préfixe de validation est
-`/private/tmp/lpy-pr-ci-conda-arm64` pour Python 3.14. Avec `plantgl-devel`,
-utiliser le build `/private/tmp/lpy-merge.xEF3mH/ON` pour Python 3.12.
+Tester directement le kernel reconstruit dans un paquet temporaire, sans
+réinstaller LPy dans Conda. Les chemins de cache ci-dessous correspondent aux
+dépendances Python pures disponibles localement lors de la session 3.
 
 ```sh
-export CONDA_PREFIX=/private/tmp/lpy-pr-ci-conda-arm64
-export PATH="$CONDA_PREFIX/bin:$PATH"
-export LPY_TEST_BUILD_DIR="$build_dir"
 python - <<'PY'
 import os
 from pathlib import Path
@@ -176,9 +257,18 @@ sys.path.insert(0, str(Path("test").resolve()))
 from cembedding.test_cembedding import stage_python_package
 
 build = Path(os.environ["LPY_TEST_BUILD_DIR"])
-with TemporaryDirectory() as staging:
+with TemporaryDirectory() as tmp:
+    staging = Path(tmp)
     env = stage_python_package(build / "src/wrapper/__lpy_kernel__.so",
-                               Path(staging), build / "src/cpp")
+                               staging, build / "src/cpp")
+    env.update(XDG_CONFIG_HOME=str(staging / "config"),
+               MPLCONFIGDIR=str(staging / "mpl"))
+    if sys.version_info[:2] == (3, 14):
+        packages = ("pytest-8.4.2-pyhd8ed1ab_0", "iniconfig-2.0.0-pyhd8ed1ab_1",
+                    "pluggy-1.6.0-pyhd8ed1ab_0", "lark-1.2.2-pyhd8ed1ab_1")
+        cache = Path(sys.prefix).parents[1] / "pkgs"
+        env["PYTHONPATH"] += os.pathsep + os.pathsep.join(
+            str(cache / package / "site-packages") for package in packages)
     subprocess.run([sys.executable, "-m", "pytest", "-q", "test",
                     "--ignore=test/test_ui.py"], env=env, check=True)
 PY

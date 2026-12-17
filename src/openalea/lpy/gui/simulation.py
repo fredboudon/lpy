@@ -5,8 +5,10 @@ from . import optioneditordelegate as oed
 import os, re, shutil, sys, traceback
 from abc import ABC, abstractmethod
 from codecs import BOM_UTF8
+from dataclasses import dataclass
 from io import BytesIO, TextIOWrapper
-from time import time
+from time import monotonic, time
+from typing import Callable, Optional
 from .lpystudiodebugger import AbortDebugger
 from openalea.lpy.lsysparameters.scalar import *
 import cProfile as profiling
@@ -16,7 +18,7 @@ from . import pymodulemonitoring as pm
 from .studio_backend import StudioBackend, StudioBackendRegistry, StudioCapability
 
 
-from openalea.plantgl.gui.qt.QtCore import QObject, Signal
+from openalea.plantgl.gui.qt.QtCore import QObject, QTimer, Signal
 from openalea.plantgl.gui.qt.QtGui import QBrush, QColor, QFont, QIcon, QPainter, QPixmap, QStandardItem, QStandardItemModel
 from openalea.plantgl.gui.qt.QtWidgets import QFileDialog, QLineEdit, QMessageBox
 
@@ -34,6 +36,8 @@ class AbstractSimulation(ABC):
         self.index = index
         self._fname = fname
         self._tmpfname = None
+        self.documentGeneration = 0
+        self.compilationCache = None
 
         self.textedition = False
         self._edited = False
@@ -60,6 +64,8 @@ class AbstractSimulation(ABC):
 
     def getFname(self) : return self._fname
     def setFname(self,value) :
+        if self._fname != value:
+            self.invalidateSource()
         self._fname = value
         self.tabbar().setTabText(self.index,self.getShortName())
     fname = property(getFname,setFname)
@@ -72,7 +78,12 @@ class AbstractSimulation(ABC):
         self.updateTabName()
     edited = property(isEdited,setEdited)
 
+    def invalidateSource(self):
+        self.documentGeneration += 1
+        self.lpywidget.compilation.cancel(self)
+
     def textEdited(self):
+        self.invalidateSource()
         self.textedition = True
         self._edited = True
         self.lpywidget.printTitle()
@@ -381,6 +392,7 @@ class AbstractSimulation(ABC):
             self.setSourceText(source)
 
     def setSourceText(self, source):
+        self.invalidateSource()
         self.code = source
         if self.textdocument is not None:
             watch = self.lpywidget.textEditionWatch
@@ -405,8 +417,8 @@ class AbstractSimulation(ABC):
     def getOptimisationLevel(self):
         return 0
 
-    def errorLine(self, error):
-        return None
+    def errorDiagnostic(self, error):
+        return None, None
 
     @abstractmethod
     def opencode(self, txt):
@@ -1073,13 +1085,22 @@ class LpySimulation (AbstractSimulation):
         self.lsystem.clear()
 
 
+@dataclass
+class _CppExecution:
+    model: LsystemCpp
+    on_done: Callable[[], None]
+    timer: Optional[QTimer] = None
+
+
 class CppSimulation(AbstractSimulation):
-    """Edit a C++ model and execute it synchronously with the native engine."""
+    """Edit a C++ model and publish results from the Qt thread."""
 
     def __init__(self, lpywidget, index=0, *, backend):
         super().__init__(lpywidget, index, backend=backend)
         self.lsystem = LsystemCpp()
         self.material_preview = PglTurtle()
+        self.firstView = True
+        self._execution = None
 
     def opencode(self, source):
         self.setSourceText(source)
@@ -1089,7 +1110,8 @@ class CppSimulation(AbstractSimulation):
             stream.write(self.code)
 
     def updateRuntimeFilename(self):
-        self.lsystem.filename = self.fname or ""
+        # A compiled model retains the source path it was prepared with.
+        pass
 
     def isDefault(self):
         if self.isCurrent():
@@ -1120,6 +1142,7 @@ class CppSimulation(AbstractSimulation):
                 self.tabbar().setCurrentIndex(self.index)
             if self.fname:
                 os.chdir(os.path.dirname(self.fname))
+            widget.setTimeStep(int(self.timestep))
             self.updateReadOnly()
         finally:
             widget.textEditionWatch = watch
@@ -1127,38 +1150,165 @@ class CppSimulation(AbstractSimulation):
     def updateReadOnly(self):
         widget = self.lpywidget
         widget.codeeditor.setReadOnly(self.readonly)
+        widget.animtimeSpinBox.setEnabled(True)
         for editor in (widget.parametersTable, widget.materialed, widget.scalarEditor,
-                       widget.animtimeSpinBox, widget.profileView, *widget.desc_items.values()):
+                       widget.profileView, *widget.desc_items.values()):
             editor.setEnabled(False)
 
-    def updateLsystemCode(self):
-        self.backupEditedCode()
-        self.code = self.lpywidget.codeeditor.getCode()
-        self.updateRuntimeFilename()
-        self.lsystem.setCode(self.code)
+    def resumesExecution(self, action):
+        if self.tree is None or self.nbiterations >= self.lsystem.derivationLength:
+            return False
+        return action == 'step' or (action in ('animate', 'record') and self.nbiterations > 0)
 
-    def run(self, task):
-        start = time()
-        task.result = self.lsystem.derive()
-        task.dl = self.lsystem.context().getIterationNb()
-        task.timing = time() - start
+    def executeAction(self, action, compiled_model, fresh, on_done, *,
+                      recording=None, recording_suffix="png"):
+        execution = _CppExecution(compiled_model, on_done)
+        self._execution = execution
+        continued = not fresh and self.lsystem is compiled_model and self.tree is not None
+        try:
+            if action in ('animate', 'record'):
+                self._scheduleFrames(execution, continued, recording, recording_suffix)
+                return
 
-    def post_run(self, task):
-        start = time()
-        scene = self.lsystem.getLastComputedScene()
-        if scene is None:
-            scene = self.lsystem.sceneInterpretation(task.result)
-        self.lpywidget.viewer_plot(scene)
-        self.setTree(task.result, task.dl, task.timing, time() - start)
+            model = compiled_model
+            begin = monotonic()
+            derived = False
+            if action == 'run':
+                tree = model.derive()
+                iteration = model.context().getIterationNb()
+                derived = True
+            elif action == 'step' and continued and self.nbiterations < model.derivationLength:
+                tree = model.derive(self.tree, self.nbiterations, 1)
+                iteration = self.nbiterations + 1
+                derived = True
+            elif action in ('step', 'rewind'):
+                tree, iteration = model.axiom, 0
+            else:
+                raise ValueError(f"Unknown C++ simulation action {action!r}")
 
-    def errorLine(self, error):
+            evaluated = monotonic()
+            scene = model.getLastComputedScene() if derived else None
+            if scene is None:
+                scene = model.sceneInterpretation(tree)
+            fit = self.firstView or (action == 'run' and self.lpywidget.fitRunView)
+            mode = eStatic if fit else eAnimatedPrimitives
+            self._publishFrame(execution, tree, iteration, scene, evaluated - begin,
+                               mode, start_viewer=True, plot_start=evaluated)
+        except BaseException:
+            self._finishExecution(execution, notify=False)
+            raise
+        self._finishExecution(execution)
+
+    def _scheduleFrames(self, execution, continued, recording, suffix):
+        model = execution.model
+        length = model.derivationLength
+        if continued and 0 < self.nbiterations < length:
+            tree, iteration = self.tree, self.nbiterations
+        else:
+            tree, iteration = model.axiom, 0
+        if recording is not None:
+            recording = os.path.abspath(recording)
+        digits = len(str(length))
+        initial = True
+        fit = self.firstView and self.lpywidget.fitAnimationView
+        started = monotonic()
+        timer = execution.timer = QTimer(self.lpywidget)
+        timer.setSingleShot(True)
+
+        def next_frame():
+            nonlocal tree, iteration, initial, fit
+            if self._execution is not execution or not self.isCurrent():
+                self._finishExecution(execution)
+                return
+            try:
+                if initial:
+                    tree, scene, stopped = model._prepareAnimationFrame(tree)
+                else:
+                    tree, scene, stopped = model._prepareAnimationFrame(tree, iteration)
+                    iteration += 1
+
+                mode = None
+                if initial:
+                    mode = eStatic if fit else eAnimatedPrimitives
+                elif fit and scene is not None:
+                    # The first displayed scene fitted the camera.
+                    mode = eAnimatedPrimitives
+                    fit = False
+                if not self._publishFrame(execution, tree, iteration, scene,
+                                          monotonic() - started, mode, start_viewer=initial):
+                    self._finishExecution(execution)
+                    return
+                if recording is not None:
+                    self.lpywidget.plotter.save(f"{recording}{iteration:0{digits}d}.{suffix}", suffix)
+            except Exception:
+                if self._execution is execution:
+                    try:
+                        self.lpywidget.graberror()
+                    finally:
+                        self._finishExecution(execution)
+                return
+
+            if self._execution is not execution:
+                return
+            if iteration >= length or stopped:
+                self._finishExecution(execution)
+                return
+            initial = False
+            timer.start(int(self.timestep) if recording is None and scene is not None else 0)
+
+        timer.timeout.connect(next_frame)
+        timer.start(0)
+
+    def _publishFrame(self, execution, tree, iteration, scene, timing,
+                      mode, *, start_viewer, plot_start=None):
+        if self._execution is not execution or not self.isCurrent():
+            return False
+        widget = self.lpywidget
+        if scene is not None:
+            if start_viewer:
+                widget.viewer.start()
+            if mode is not None:
+                widget.viewer.setAnimation(mode)
+            if self._execution is not execution or not self.isCurrent():
+                return False
+            widget.viewer_plot(scene)
+            if self._execution is not execution or not self.isCurrent():
+                return False
+            self.firstView = False
+        self.lsystem = execution.model
+        self.setTree(tree, iteration, timing,
+                     None if plot_start is None else monotonic() - plot_start)
+        return self._execution is execution
+
+    def _finishExecution(self, execution, *, notify=True):
+        if self._execution is execution:
+            self._execution = None
+            if execution.timer is not None:
+                execution.timer.stop()
+                execution.timer.deleteLater()
+            if notify:
+                execution.on_done()
+
+    def cancelExecution(self):
+        if self._execution is not None:
+            self._finishExecution(self._execution)
+
+    def errorDiagnostic(self, error):
+        # #line preserves the model line. Columns refer to generated C++.
         labels = (self.fname,) if self.fname else ('<string>', 'model.lcpp')
+        first_error = None
         for line in str(error).splitlines():
+            line = line.strip()
             for label in labels:
-                match = re.match(rf"{re.escape(label)}(?::(?: line )?(\d+):|\((\d+)(?:,\d+)?\)\s*:)", line.lstrip())
-                if match:
-                    return int(match.group(1) or match.group(2))
-        return None
+                location = re.match(
+                    rf"{re.escape(label)}(?::(?: line )?(\d+)(?::\d+)?:|\((\d+)(?:,\d+)?\)\s*:)\s*(.*)",
+                    line,
+                )
+                if location and not re.match(r"(?:warning|note|remark)\b", location[3], re.I):
+                    return int(location[1] or location[2]), location[3]
+            if first_error is None and re.search(r":\s*(?:fatal )?error\b", line, re.I):
+                first_error = line
+        return None, first_error or str(error)
 
 
 def _named_backup_path(filename):
@@ -1212,12 +1362,19 @@ CPP_BACKEND = StudioBackend(
     language="cpp",
     template="%language: cpp\n" + defaultcode.replace("Axiom: ", "Axiom: F(1)"),
     simulation_type=CppSimulation,
-    capabilities=frozenset({StudioCapability.RUN}),
+    capabilities=frozenset({
+        StudioCapability.RUN,
+        StudioCapability.STEP,
+        StudioCapability.REWIND,
+        StudioCapability.ANIMATE,
+        StudioCapability.RECORD,
+        StudioCapability.CANCEL,
+    }),
     label="C++",
     extension=".lcpp",
     editor_mode="cpp",
     encoding="utf-8",
-    threaded_run=False,
+    compilation_factory=CppCompilation,
 )
 STUDIO_BACKENDS = StudioBackendRegistry(PYTHON_BACKEND)
 STUDIO_BACKENDS.register(CPP_BACKEND)

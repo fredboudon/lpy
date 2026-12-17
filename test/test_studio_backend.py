@@ -1,6 +1,8 @@
 import os
 from pathlib import Path
 import sys
+import shutil
+from time import monotonic, sleep
 from types import SimpleNamespace
 
 import pytest
@@ -25,9 +27,16 @@ def test_studio_registers_an_adapter_under_its_core_language():
         registry.register(native)
 
 
+@pytest.fixture(scope="session")
+def studio_app():
+    with pytest.MonkeyPatch.context() as environment:
+        environment.setenv("QT_QPA_PLATFORM", "offscreen")
+        widgets = pytest.importorskip("openalea.plantgl.gui.qt.QtWidgets")
+        yield widgets.QApplication.instance() or widgets.QApplication([])
+
+
 @pytest.fixture
-def studio(monkeypatch, tmp_path):
-    monkeypatch.setenv("QT_QPA_PLATFORM", "offscreen")
+def studio(monkeypatch, tmp_path, studio_app):
     qtwidgets = pytest.importorskip("openalea.plantgl.gui.qt.QtWidgets")
     module = pytest.importorskip("openalea.lpy.gui.lpystudio")
     from openalea.plantgl.gui.qt.QtCore import QSettings
@@ -48,7 +57,6 @@ def studio(monkeypatch, tmp_path):
         def display(self, scene):
             self.scenes.append(scene)
 
-    app = qtwidgets.QApplication.instance() or qtwidgets.QApplication([])
     monkeypatch.chdir(tmp_path)
     monkeypatch.setattr(
         module.settings, "getSettings",
@@ -56,7 +64,7 @@ def studio(monkeypatch, tmp_path):
     )
     window = module.LPyWindow(withinterpreter=False)
     window.viewer = Viewer()
-    window.viewAbortFunc = SimpleNamespace(reset=lambda: None)
+    window.viewAbortFunc = SimpleNamespace(reset=lambda: None, shouldAbort=lambda: None)
     window.interpreter = SimpleNamespace(locals={})
     errors = []
     monkeypatch.setattr(window, "graberror", lambda: errors.append(sys.exc_info()[1]))
@@ -66,7 +74,22 @@ def studio(monkeypatch, tmp_path):
     yield window, errors, qtwidgets.QMessageBox
     window.end(force=True)
     lpy.cleanPlotter()
-    app.processEvents()
+    studio_app.processEvents()
+
+
+def wait_until(predicate):
+    from openalea.plantgl.gui.qt.QtWidgets import QApplication
+
+    deadline = monotonic() + 40
+    while not predicate():
+        assert monotonic() < deadline, "Studio did not reach the expected state"
+        QApplication.processEvents()
+        sleep(0.005)
+
+
+def run_model(window):
+    window.actionRun.trigger()
+    wait_until(lambda: not window.isRunning())
 
 
 def model_source(expression):
@@ -162,16 +185,17 @@ def test_cpp_example_can_be_edited_and_reopened_alongside_python(studio, tmp_pat
     assert cpp.tree is None
     assert window.codeeditor.editorMode == "cpp"
     assert window.actionRun.isEnabled()
-    assert not window.actionStep.isEnabled()
+    assert window.actionStep.isEnabled()
     assert not window.actionExecute.isEnabled()
     assert not window.scalarEditor.isEnabled()
     assert "lsystem" not in window.interpreter.locals
 
     window.with_thread = True
-    window.actionRun.trigger()
+    run_model(window)
     assert window.computationThread is None
     assert cpp.nbiterations == 5
-    assert len(window.viewer.scenes[-1]) == 63
+    original_tree, original_scene = cpp.tree, window.viewer.scenes[-1]
+    assert len(original_scene) == 63
     window.with_thread = False
 
     changed = "// 枝・葉 🌿\n" + window.codeeditor.getSourceText().replace("derivation length: 5", "derivation length: 3")
@@ -183,14 +207,17 @@ def test_cpp_example_can_be_edited_and_reopened_alongside_python(studio, tmp_pat
     assert cpp_file.read_text(encoding="utf-8") == changed
     assert python_file.read_text() == model_source(8)
     window.closeDocument()
+    del cpp
+    assert original_tree[0].args == [5]
+    assert len(original_scene) == 63
     assert window.currentSimulation() is python
     assert window.actionStep.isEnabled()
     assert window.scalarEditor.isEnabled()
-    window.actionRun.trigger()
+    run_model(window)
     assert python.tree[0].args == [8]
     window.openfile(cpp_file)
     assert window.codeeditor.getSourceText() == changed
-    window.actionRun.trigger()
+    run_model(window)
     assert window.currentSimulation().nbiterations == 3
     assert len(window.viewer.scenes[-1]) == 15
     assert not errors
@@ -205,7 +232,7 @@ def test_new_cpp_model_save_as_and_open_filters(studio, tmp_path, monkeypatch):
     simulation = window.currentSimulation()
     assert simulation.backend.language == "cpp"
     assert window.codeeditor.getSourceText().startswith("%language: cpp\n")
-    window.actionRun.trigger()
+    run_model(window)
     assert simulation.tree[0].args == [1]
 
     def save_dialog(parent, caption, initial, filters):
@@ -252,7 +279,7 @@ def test_editing_language_preserves_document_and_undo(studio, tmp_path):
     editor.setTextCursor(cursor)
     position = cursor.position()
 
-    window.actionRun.trigger()
+    run_model(window)
     native = window.currentSimulation()
     assert native is not original
     assert native.fname == original.fname
@@ -263,7 +290,7 @@ def test_editing_language_preserves_document_and_undo(studio, tmp_path):
     assert editor.textCursor().position() == position
     assert document.isUndoAvailable()
     editor.undo()
-    window.actionRun.trigger()
+    run_model(window)
     python = window.currentSimulation()
     assert python is original
     assert python.backend.language == "python"
@@ -294,7 +321,7 @@ def test_reloading_switches_backend_and_uses_header_over_suffix(studio, tmp_path
     assert python.backend.language == "python"
     assert window.codeeditor.getCode().startswith("%language: python\n")
     assert window.actionStep.isEnabled()
-    window.actionRun.trigger()
+    run_model(window)
     assert python.tree[0].args == [5]
 
     window.changeDocument(window.getSimuIndex(str(other)))
@@ -303,8 +330,8 @@ def test_reloading_switches_backend_and_uses_header_over_suffix(studio, tmp_path
     window.closeDocument()
     native = window.currentSimulation()
     assert native.backend.language == "cpp"
-    assert not window.actionStep.isEnabled()
-    window.actionRun.trigger()
+    assert window.actionStep.isEnabled()
+    run_model(window)
     assert native.tree[0].args == [7]
     assert not errors
 
@@ -314,8 +341,9 @@ def test_cpp_parser_and_compiler_errors_use_original_editor_lines(studio, tmp_pa
     model = tmp_path / "modèle fleurs.lcpp"
     model.write_text(model_source(2))
     window.openfile(model)
-    window.actionRun.trigger()
+    run_model(window)
     simulation = window.currentSimulation()
+    compiled = simulation.lsystem
     tree = simulation.tree
     scene = window.viewer.scenes[-1]
     lines = []
@@ -330,16 +358,18 @@ def test_cpp_parser_and_compiler_errors_use_original_editor_lines(studio, tmp_pa
     for source in (model_source(2).replace("length: 1", "length: broken"),
                    model_source(2).replace("Axiom: F(2)\n", "// code\nAxiom: F(missing_value)\n")):
         window.codeeditor.setPlainText(source)
-        window.actionRun.trigger()
+        run_model(window)
         assert str(model) in str(errors[-1])
         assert lines[-1] == 2
+        assert simulation.lsystem is compiled
+        assert compiled.derive()[0].args == [2]
         assert simulation.tree is tree
         assert window.viewer.scenes[-1] is scene
         assert window.actionRun.isEnabled()
         assert not window.isRunning()
 
     window.codeeditor.setPlainText(model_source(4))
-    window.actionRun.trigger()
+    run_model(window)
     assert simulation.tree[0].args == [4]
     assert len(errors) == 2
 
@@ -405,7 +435,7 @@ def test_failed_python_thread_setup_releases_studio(studio, monkeypatch):
             raise RuntimeError("viewer setup failed")
 
     monkeypatch.setattr(window.viewer, "start", start)
-    window.actionRun.trigger()
+    run_model(window)
     assert str(errors.pop()) == "viewer setup failed"
     assert window.computationThread is None
     assert not window.isRunning()
@@ -435,6 +465,260 @@ def test_recovery_resolves_the_selected_backup_source(studio, tmp_path, monkeypa
     assert recovered.fname is None
     assert recovered.isEdited()
     assert recovered.getBackupName() == str(temporary)
-    window.actionRun.trigger()
+    run_model(window)
     assert recovered.tree[0].args == [4]
+    assert not errors
+
+
+@pytest.fixture
+def compiler_gate(tmp_path, monkeypatch):
+    """Hold the real compiler at a deterministic point while Qt processes events."""
+    if os.name == 'nt':
+        pytest.skip("This compiler driver fixture uses a POSIX executable script")
+    compiler = shutil.which(os.environ.get("CXX", "c++"))
+    assert compiler
+    calls = tmp_path / "compiler calls"
+    release = tmp_path / "release compiler"
+    driver = tmp_path / "c++"
+    driver.write_text(
+        f"#!{sys.executable}\n"
+        "import os, sys, time\n"
+        f"if '-E' in sys.argv: os.execv({compiler!r}, [{compiler!r}, *sys.argv[1:]])\n"
+        f"with open({str(calls)!r}, 'a') as log: log.write('compile\\n')\n"
+        "deadline = time.monotonic() + 30\n"
+        f"while not os.path.exists({str(release)!r}):\n"
+        "    if time.monotonic() > deadline: sys.exit(1)\n"
+        "    time.sleep(0.01)\n"
+        f"os.execv({compiler!r}, [{compiler!r}, *sys.argv[1:]])\n"
+    )
+    driver.chmod(0o755)
+    monkeypatch.setenv("CXX", str(driver))
+    try:
+        yield calls, release
+    finally:
+        release.touch()
+
+
+@pytest.mark.parametrize("operation", ["edit", "stop", "close", "save_as"])
+def test_pending_compile_can_be_invalidated(studio, compiler_gate, operation, tmp_path):
+    window, errors, _ = studio
+    calls, release = compiler_gate
+    path = tmp_path / "first.lcpp"
+    path.write_text(model_source(1))
+    window.openfile(path)
+    native = window.currentSimulation()
+    window.actionRun.trigger()
+    wait_until(calls.exists)
+    assert window.actionStop.isEnabled()
+    assert window.documentNames.isEnabled() and window.actionClose.isEnabled()
+    future = window.compilation.pending[native].future
+    if operation == "edit":
+        window.codeeditor.setPlainText(model_source(9))
+    elif operation == "stop":
+        window.actionStop.trigger()
+    elif operation == "save_as":
+        native.saveNamedDocument(str(tmp_path / "second.lcpp"))
+    else:
+        window.closeDocument()
+    assert not window.isRunning()
+    wait_until(future.done)
+    assert native.tree is None
+    assert not window.viewer.scenes and not errors
+    release.touch()
+    if operation != "close":
+        run_model(window)
+        assert native.tree[0].args == [9 if operation == "edit" else 1]
+        assert not errors
+
+
+def test_background_compile_is_delivered_to_its_own_tab(studio, compiler_gate, tmp_path):
+    from openalea.plantgl.gui.qt.QtCore import QTimer
+
+    window, errors, _ = studio
+    calls, release = compiler_gate
+    path = tmp_path / "background.lcpp"
+    path.write_text(model_source(6))
+    window.openfile(path)
+    native = window.currentSimulation()
+    window.actionRun.trigger()
+    # This timer can fire while the real native binding is waiting for the compiler.
+    ticks = []
+    wait_until(calls.exists)
+    QTimer.singleShot(0, lambda: ticks.append(True))
+    wait_until(lambda: ticks)
+    future = window.compilation.pending[native].future
+    assert not future.done()
+    window.newfile()
+    window.codeeditor.setPlainText(model_source(3))
+    run_model(window)
+    python_scene = window.viewer.scenes[-1]
+    release.touch()
+    wait_until(future.done)
+    assert native.tree is None
+    assert window.viewer.scenes[-1] is python_scene
+    window.changeDocument(native.index)
+    wait_until(lambda: not window.isRunning())
+    assert native.tree[0].args == [6]
+    assert len(calls.read_text().splitlines()) == 1
+    assert not errors
+
+
+def test_compiler_cache_tracks_included_headers(studio, compiler_gate, tmp_path):
+    window, errors, _ = studio
+    calls, release = compiler_gate
+    release.touch()
+    header = tmp_path / "model values.hpp"
+    nested = tmp_path / "nested values.hpp"
+    header.write_text(f'#include "{nested.name}"\n')
+    nested.write_text("#define LENGTH 2\n")
+    model = tmp_path / "cache.lcpp"
+    model.write_text(f'#include "{header}"\n' + model_source("LENGTH"))
+    window.openfile(model)
+    simulation = window.currentSimulation()
+    run_model(window)
+    previous = simulation.compilationCache[1]
+    tree, scene = simulation.tree, window.viewer.scenes[-1]
+    run_model(window)
+    assert simulation.compilationCache[1] is previous
+    assert len(calls.read_text().splitlines()) == 1
+    old_time = nested.stat()
+    nested.write_text("#define LENGTH 8\n")
+    os.utime(nested, ns=(old_time.st_atime_ns, old_time.st_mtime_ns))
+    run_model(window)
+    assert simulation.compilationCache[1] is not previous
+    assert simulation.tree[0].args == [8] and tree[0].args == [2]
+    assert len(scene) == 1
+    assert len(calls.read_text().splitlines()) == 2
+    assert not errors
+
+
+def test_python_simulation_controls_after_cpp_tab(studio, tmp_path):
+    window, errors, _ = studio
+    cpp = tmp_path / "cpp.lcpp"
+    cpp.write_text(model_source(6))
+    window.openfile(cpp)
+    window.newfile()
+    window.codeeditor.setPlainText(
+        "module Grow(x)\nAxiom: Grow(1)\nderivation length: 3\nproduction:\n"
+        "Grow(x) --> Grow(x+1)\ninterpretation:\nGrow(x) --> F(x)\nendlsystem\n"
+    )
+    simulation = window.currentSimulation()
+    simulation.timestep = 0
+    window.fitAnimationView = False
+    for action, step, value in ((window.actionRun, 3, 4), (window.actionRewind, 0, 1),
+                                (window.actionStep, 1, 2), (window.actionAnimate, 3, 4)):
+        action.trigger()
+        assert (simulation.nbiterations, simulation.tree[0].args) == (step, [value])
+    assert not errors
+
+
+def test_native_diagnostic_skips_warnings_and_notes(studio, tmp_path):
+    window, _, _ = studio
+    model = tmp_path / "flower.lcpp"
+    model.write_text(model_source(2))
+    window.openfile(model)
+    simulation = window.currentSimulation()
+    for location in (f"{model}:3:7: error: invalid value", f"{model}(3,7): error C1: invalid value"):
+        line, message = simulation.errorDiagnostic(RuntimeError(
+            f"{model}:1:2: warning: preceding warning\n{model}:2:3: note: a note\n{location}"
+        ))
+        assert line == 3 and "invalid value" in message
+    line, message = simulation.errorDiagnostic(RuntimeError("header.hpp:3:5: error: external value"))
+    assert line is None and "header.hpp:3" in message
+
+
+def test_latest_request_wins_when_previous_compiler_is_stopping(studio, compiler_gate, tmp_path):
+    window, errors, _ = studio
+    calls, release = compiler_gate
+    path = tmp_path / "successive.lcpp"
+    path.write_text(model_source("undefined_name"))
+    window.openfile(path)
+    simulation = window.currentSimulation()
+    window.actionRun.trigger()
+    wait_until(calls.exists)
+    window.codeeditor.setPlainText(model_source(7))
+    window.actionRun.trigger()
+    release.touch()
+    wait_until(lambda: not window.isRunning())
+    assert simulation.tree[0].args == [7]
+    assert len(window.viewer.scenes) == 1
+    assert not errors
+
+
+def test_window_close_reaps_compilation_without_publication(studio, compiler_gate, tmp_path):
+    window, errors, _ = studio
+    calls, _ = compiler_gate
+    path = tmp_path / "closing.lcpp"
+    path.write_text(model_source(1))
+    window.openfile(path)
+    simulation = window.currentSimulation()
+    window.actionRun.trigger()
+    wait_until(calls.exists)
+    future = window.compilation.pending[simulation].future
+    window.end(force=True)
+    wait_until(future.done)
+    assert simulation.tree is None
+    assert not window.compilation.pending and not window.compilation.timer.isActive()
+    assert not errors
+
+
+def test_run_restarts_native_globals_without_recompiling(studio, compiler_gate, tmp_path):
+    window, errors, _ = studio
+    calls, release = compiler_gate
+    release.touch()
+    model = tmp_path / "restart.lcpp"
+    model.write_text("int counter = 0;\nAxiom: F(0)\nderivation length: 1\nproduction:\nF(x) --> F(++counter)\n")
+    window.openfile(model)
+    simulation = window.currentSimulation()
+    for _ in range(2):
+        run_model(window)
+        assert simulation.tree[0].args == [1]
+    assert len(calls.read_text().splitlines()) == 1
+    assert not errors
+
+
+def test_cache_notices_a_new_higher_priority_include(studio, compiler_gate, tmp_path, monkeypatch):
+    window, errors, _ = studio
+    calls, release = compiler_gate
+    release.touch()
+    first, second = tmp_path / "first", tmp_path / "second"
+    first.mkdir()
+    second.mkdir()
+    monkeypatch.setenv("CPLUS_INCLUDE_PATH", os.pathsep.join(map(str, (first, second))))
+    name = "studio-test-length.hpp"
+    (second / name).write_text("#define LENGTH 2\n")
+    model = tmp_path / "search-path.lcpp"
+    model.write_text(f"#include <{name}>\n" + model_source("LENGTH"))
+    window.openfile(model)
+    simulation = window.currentSimulation()
+    run_model(window)
+    assert simulation.tree[0].args == [2]
+    (first / name).write_text("#define LENGTH 9\n")
+    run_model(window)
+    assert simulation.tree[0].args == [9]
+    assert len(calls.read_text().splitlines()) == 2
+    assert not errors
+
+
+def test_background_build_rechecks_headers_before_publication(studio, compiler_gate, tmp_path):
+    window, errors, _ = studio
+    calls, release = compiler_gate
+    header = tmp_path / "changing_background.hpp"
+    header.write_text("#define LENGTH 2\n")
+    model = tmp_path / "background-cache.lcpp"
+    model.write_text(f'#include "{header.as_posix()}"\n' + model_source("LENGTH"))
+    window.openfile(model)
+    simulation = window.currentSimulation()
+    window.actionRun.trigger()
+    wait_until(calls.exists)
+    future = window.compilation.pending[simulation].future
+    window.newfile()
+    header.write_text("#define LENGTH 9\n")
+    release.touch()
+    wait_until(future.done)
+    assert simulation.tree is None
+    window.changeDocument(simulation.index)
+    wait_until(lambda: not window.isRunning())
+    assert simulation.tree[0].args == [9]
+    assert len(calls.read_text().splitlines()) == 2
     assert not errors

@@ -35,6 +35,7 @@ class StudioBackend:
     editor_mode: str = "python"
     encoding: Optional[str] = None
     threaded_run: bool = True
+    compilation_factory: Optional[type] = None
 
     @property
     def file_filter(self):
