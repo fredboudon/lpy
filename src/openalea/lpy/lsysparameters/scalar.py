@@ -193,9 +193,33 @@ class EnumScalar (BaseScalar):
     def is_compatible(self, value):
         return value in self.values
 
-ScalarTypes = [ BoolScalar , IntegerScalar, FloatScalar, CategoryScalar, EnumScalar]
+class StringScalar(BaseScalar):
+    targettype = str
+
+    def __init__(self, name, value=""):
+        super().__init__(name)
+        if not isinstance(value, str):
+            raise TypeError("String scalar values must be strings")
+        self.value = value
+
+    def importValue(self, other):
+        self.name = other.name
+        self.value = other.value
+
+    def __eq__(self, other):
+        return isinstance(other, StringScalar) and (self.name, self.value) == (other.name, other.value)
+
+    def totuple(self):
+        return self.name, self.scalartype(), self.value
+
+    def todict(self, **args):
+        return super().todict(type=self.scalartype(), **args)
+
+
+ScalarTypes = [ BoolScalar , IntegerScalar, FloatScalar, CategoryScalar, EnumScalar, StringScalar]
 ScalarTypesDict = {stype.scalartype(): stype for stype in ScalarTypes}
-Type2ScalarTypesDict = {stype.targettype: stype for stype in ScalarTypes}
+# Preserve the legacy interpretation of untagged string values as enums.
+Type2ScalarTypesDict = {stype.targettype: stype for stype in ScalarTypes if stype is not StringScalar}
 
 def ProduceScalar(v):
     potentialtype = v[1]
