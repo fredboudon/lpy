@@ -131,7 +131,14 @@ class StudioCompilation:
             cached = simulation.compilationCache
             resume = (cached is not None and cached[1] is artifact
                       and simulation.resumesExecution(request.action))
-            model = simulation.lsystem if resume else artifact.load()
+            if resume:
+                model = simulation.lsystem
+            elif cached is not None and cached[1] is artifact:
+                # A fresh library resets ordinary C++ globals, but the
+                # document's explicitly managed values survive Run/Rewind.
+                model = artifact.load(simulation.lsystem.runtimeParameterValues())
+            else:
+                model = artifact.load()
 
             def done():
                 if simulation.lsystem is model:

@@ -93,6 +93,87 @@ animation frame. On Unix cancellation terminates the compiler process group;
 on Windows Studio discards the result and waits for the compiler to finish.
 A running native call returns at its own boundary.
 
+### Native runtime parameters
+
+Declare a parameter at namespace scope in a compiled C++ model.
+
+```cpp
+LPY_PARAMETER(double, growthRate, 1.0);
+```
+
+The declaration exposes a typed const reference named `growthRate` backed by
+a writable slot in the model library. Each independent load owns its slots
+and its ordinary C++ globals. Rules, hooks and interpretation code read the
+reference directly with no per-rule host callback or name lookup. This
+mechanism works in builds without Python bindings.
+
+The host exchanges owning scalar values through `core::RuntimeParameterValue`,
+a variant of `bool`, signed and unsigned 64-bit integers, `double` and
+`std::string`. Models may declare bool, signed or unsigned integer types up to
+64 bits, float, double and std::string. Bool requires a boolean. Integers
+require an integer within the destination type's range. Real updates require
+real (not integer) values representable as finite float or double; declarations
+may use integer default expressions. Text updates require a string (UTF-8
+when crossing the Python API). An invalid name or value rejects the whole
+batch before any slot changes.
+
+| Method | Contract |
+| --- | --- |
+| `runtimeParameters()` | Return owning metadata snapshots. C++ returns a vector of records with name, default and current scalar values. The scalar variant identifies the value type. Python returns a dict keyed by parameter name whose entries have `type`, `default` and `value` fields. |
+| `runtimeParameterValues()` | Return the current values as a C++ name-to-value map or Python dict. |
+| `runtimeParameter(name)` | Return the current scalar for a known name. |
+| `setRuntimeParameter(name, value)` | Apply a single update. |
+| `setRuntimeParameters(values)` | Validate and apply a C++ map or Python dict atomically. |
+
+`CppCompilation.load()` starts from the library defaults. The C++ overload
+accepts a map of overrides, and Python accepts an optional overrides dict.
+The model's C++ static initialization, including default expressions, runs
+when its library loads, before the overrides are applied. Load then applies
+overrides before staged initialization evaluates the axiom, numeric directives,
+static rule successors and fixed pattern expressions.
+Changing a live slot affects later reads by dynamic rules, hooks and
+interpretation. Previously constructed axioms, trees and static successors
+keep their values, and fixed patterns and numeric directives retain their
+load-time values. A successful update clears the cached scene. Setters only
+write the declared slots. Model code must not cast away constness or
+retain string buffers/references to elements across parameter updates.
+
+For a new Studio Run or Rewind using the same compiled artifact, Studio passes
+the current values as overrides to a fresh library before initialization.
+Step resumes the existing engine and tree. A new artifact or source edit
+starts from defaults. A successful explicit reload starts from defaults and
+a failed reload preserves the current model and values. Fresh library loads
+also reset ordinary globals through normal C++ initialization.
+
+Getters and setters acquire the owning model's execution guard. Exported rule
+or context copies retain a lease on the slots and freeze updates for the
+lifetime of the copy, since another engine can execute that code under its
+own guard. A copied C++ system shares the source library and cannot update its
+parameters; use another `Compilation::load()` for an independent mutable instance,
+or move the owning unique pointer instead of copying the system. Copied
+standalone constrained predicates guard their individual reads against a
+write, but do not establish an execution-wide snapshot. Callers must externally
+serialize borrowed direct rule bodies and context hooks with parameter writes,
+and standalone pattern operations if consistency across multiple calls is
+needed. Model code must also synchronize native work it starts outside L-Py's
+execution guard.
+
+The generated native slots retain normal typed C++ expressions and keep
+reads independent of the host. A host map would centralize values but
+require a name lookup and a callback into the host from model code. Atomic
+wrappers or per-rule locking would add synchronization to execution and
+would still require coordination for strings and consistent batch updates.
+The execution boundary applies a validated batch once before any subsequent
+derivation reads it.
+
+The owning metadata and value contract can also serve a Julia backend.
+That backend can implement its own transport to Julia-side storage and
+synchronize updates at its execution boundary. The C++ slot ABI is specific
+to the C++ backend. Serialization and parameter editing in Studio are outside
+this contract. The new scalar transport uses the model's existing POD scalar
+view ABI, and independent DLLs never exchange ownership of STL values.
+Native C++ consumers must rebuild against the updated class layouts.
+
 ### Optional `SystemExecution` overrides
 
 - `clearBackendState()` for host resources after the shared derivation,

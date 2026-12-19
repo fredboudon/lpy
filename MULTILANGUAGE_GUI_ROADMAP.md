@@ -33,12 +33,18 @@ restent des critères de validation à chaque étape.
   JSON actuel fournissent le modèle de données et la persistance à réutiliser.
   Chaque backend décide comment appliquer un instantané au moteur. Le chargement
   et l'enregistrement Python conservent les blocs intégrés et leurs conventions
-  historiques. Le choix du lien entre un document C++ et ses paramètres persistés
-  appartient à la session 5.
+  historiques. En C++, `LPY_PARAMETER` déclare des slots scalaires typés,
+  indépendants pour chaque chargement de bibliothèque ; le moteur permet de lire
+  et de modifier leur valeur sans compilation. Run et Rewind réutilisent les
+  valeurs courantes si l'artefact compilé reste le même ; un chargement
+  indépendant ou un nouvel artefact repart des valeurs par défaut. Le choix du
+  lien entre un document C++ et ses paramètres persistés appartient à la session 5.
 - **Concurrence**. L'interface et les documents Qt restent sur le thread GUI.
   Une tâche de compilation reçoit désormais un instantané de source, de chemin,
-  de génération et de l’environnement du compilateur. Les paramètres seront
-  ajoutés dans les sessions suivantes.
+  de génération et de l’environnement du compilateur. Les valeurs scalaires
+  natives sont indépendantes de cet instantané de compilation ; leur application
+  est coordonnée avec les opérations du moteur, et les règles qui partagent
+  une bibliothèque retiennent un snapshot stable.
   La publication vérifie la génération et l'identité de l'onglet. Le moteur, les
   arbres et les objets natifs doivent garder leur bibliothèque compilée vivante
   jusqu'à la fin des opérations et à la destruction des valeurs associées.
@@ -54,7 +60,7 @@ restent des critères de validation à chaque étape.
 | 1 — Adaptateur Python | Exposer la résolution du cœur sans chargement. Ajouter le registre Studio, l'association par onglet et la description des capacités. Adapter les points d'entrée Python. | Session 0. Vérifier la priorité du header, l'indépendance de deux documents, le cycle édition/enregistrement/exécution et les blocs Python hérités. Vérifier que les suites Python et C++ passent. |
 | 2 — Documents C++ ✓ | Brancher `LsystemCpp`, ajouter la création et les filtres, sélectionner les règles d'édition C++ et traiter les changements de langue lors d'une réouverture ou d'une édition. Préserver la source UTF-8 et le chemin de diagnostic. Connecter une première exécution avec rendu PlantGL. | Vérifié avec `share/examples/lcpp/branching.lcpp` à côté d'un modèle Python. Les tests couvrent les erreurs de compilation, les changements de langage et le retour aux paramètres Python. |
 | 3 — Interaction et compilation ✓ | Définir les contrôles compatibles pour les deux moteurs, isoler la compilation, transmettre les diagnostics vers Qt, sécuriser la publication et l'annulation. | Session 2. Tester la réactivité pendant une compilation, l'invalidation par édition ou fermeture, l'annulation et le maintien du dernier résultat valide après un échec. |
-| 4 — Paramètres C++ à chaud | Définir un contrat natif d'application et de lecture des paramètres. Vérifier l'ownership des valeurs et les points sûrs de mise à jour. | Session 3. Observer qu'une valeur scalaire modifie les dérivations sans recompiler. Vérifier l'absence de callback Python par production et mesurer le coût. |
+| 4 — Paramètres C++ à chaud ✓ | Définir un contrat natif d'application et de lecture des paramètres. Vérifier l'ownership des valeurs et les points sûrs de mise à jour. | Validé : deux suites pytest complètes (791/791 chacune), CTest avec Python 3.12, 3.14 et sans bindings ; exemple avec changement scalaire sans recompilation ni callback Python et mesures de performance consignées dans le suivi. |
 | 5 — Contrôles et JSON | Réutiliser les scalaires, catégories et schémas de `LsystemParameters`. Définir le chargement et l'enregistrement des paramètres du document C++. | Session 4. Tester valeurs par défaut, types, aller-retour JSON, diagnostics et utilisation identique hors GUI. |
 | 6 — Objets graphiques | Connecter matériaux, courbes, fonctions et objets PlantGL au stockage et au transport natif. | Sessions 4 et 5. Vérifier rendu, durée de vie après remplacement et aller-retour des objets. |
 | 7 — Consolidation | Étendre les tests d'intégration, mesurer les régressions et documenter l'ajout d'un backend tiers. | Sessions 1 à 6. Tester les workflows des deux langages, la coexistence des onglets et la dérivation hors GUI. |

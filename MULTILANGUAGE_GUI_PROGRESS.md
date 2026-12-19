@@ -201,25 +201,146 @@ et leurs tests dans Studio.
 
 ### Commits locaux
 
-La session est reprise sur `multilanguage-gui`, au commit `6ea9f75`.
-Les modifications de la session sont conservées dans l'arbre de travail.
-À la reprise, `git add` est bloqué par l'accès en lecture seule à `.git`
-(`index.lock: Operation not permitted`). Les commits restent à effectuer
-dans un environnement autorisé ; aucun push n'a été tenté.
-Les fichiers indépendants `MULTIRUNTIME_ROADMAP.md` et
-`share/tutorial/03 - subdivision-curves/lane-riesenfeld.lpy` restent hors
-du périmètre des commits.
+La reprise de la session 3 avait été bloquée par l'accès en lecture seule
+à `.git`. Les commits ont ensuite été effectués par l'utilisateur :
+`90fdd06` (compilation native et cache) et `b160177` (contrôles Studio
+asynchrones et suivi). La session 4 démarre sur ce dernier commit.
 
-## Reprise — Session 4
+## Session 4 — Paramètres C++ à chaud (18 décembre 2026)
 
-Après enregistrement des commits de la session 3, définir le contrat natif
-des paramètres à chaud (types, lecture, écriture, validation et ownership).
-Le moteur doit pouvoir appliquer une valeur scalaire à la frontière sûre
-d'une dérivation sans recompiler et sans callback Python par production.
-Conserver les invariants de publication sur le thread Qt, de durée de vie
-des objets natifs et de réinitialisation du modèle. Consulter la
-[feuille de route Studio](MULTILANGUAGE_GUI_ROADMAP.md) et les
-[exemples natifs](share/examples/lcpp).
+- Contrat scalaire indépendant du langage dans
+  `src/cpp/core/runtimeparameters.h` : nom, valeur par défaut et valeur
+  courante, variant propriétaire (booléen, entiers 64 bits signés/non
+  signés, réel double, texte). Pas de dépendance envers Python.
+  Le backend C++ valide également le type et les limites du type C++ déclaré.
+- Déclaration C++ opt-in `LPY_PARAMETER(double, growth, 1.5);` à portée
+  de namespace. Une référence constante typée expose un slot mutable
+  privé dans la bibliothèque. Chaque chargement indépendant a ses propres
+  slots et globals. Un ABI POD utilisant `ScalarView` énumère les paramètres
+  et écrit un lot validé atomiquement (préparation, commit sans exception,
+  discard en cas d'erreur). Aucune valeur STL propriétaire ne traverse
+  l'ABI des bibliothèques. La lecture de règle n'effectue ni lookup de nom
+  ni callback côté hôte. Aucun changement de grammaire commune.
+- `LsystemCpp.runtimeParameters()`, `runtimeParameterValues()`,
+  `runtimeParameter(name)`, `setRuntimeParameter(name, value)` et
+  `setRuntimeParameters(values)`, en C++ et en Python. En C++, les
+  snapshots sont des valeurs propriétaires ; en Python ce sont des dicts
+  ou scalaires ordinaires. `CppCompilation.load(overrides)` permet
+  d'appliquer les valeurs avant le chargement de l'axiome, des directives,
+  des règles statiques et des motifs fixes. Les valeurs sont absentes de
+  la clé de compilation. Les déclarations sans macro et les globals
+  existants restent compatibles.
+- Les mises à jour acquièrent le verrou d'exécution de l'instance et
+  invalident la scène calculée seulement après succès. Les règles importées
+  ou les copies de modèles et de contextes à hooks partageant leur bibliothèque
+  retiennent le snapshot via un lease et interdisent les mises à jour pendant leur
+  durée de vie. Une contrainte de motif détachée acquiert un lease temporaire
+  pendant son évaluation ; pas de verrou tenu pendant le code de règle.
+  Les appels directs empruntés hors moteur doivent être sérialisés par
+  l'appelant. Un modèle C++ copié n'est pas une nouvelle instance mutable ;
+  charger une nouvelle bibliothèque via Compilation pour ce cas.
+- Une mise à jour ne modifie pas rétroactivement l'axiome, les arbres,
+  les valeurs chargées des directives ni les successeurs statiques. Run et
+  Rewind utilisant le même artefact chargent une bibliothèque neuve avec
+  les valeurs courantes comme overrides ; Step continue l'instance.
+  Un nouvel artefact (dont source modifiée) ou reload réussi remet les
+  valeurs par défaut ; reload échoué conserve les valeurs et le modèle.
+  Les autres globals sont réinitialisés normalement à chaque chargement.
+- Choix d'architecture : préférer les slots natifs aux callbacks vers une map
+  hôte (lookup et traversée de frontière par lecture) ou aux wrappers
+  atomiques/verrous par production (complexité des chaînes et cohérence
+  par dérivation). Le contrat scalaire propriétaire pourra servir à un backend
+  Julia avec son transport propre. Les widgets, plages métier, catégories
+  et la persistance JSON sont reportés à la session 5.
+- Exemple `share/examples/lcpp/runtime_parameters.lcpp` et pilote Python
+  `runtime_parameters.py` : surcharge de la longueur initiale, puis
+  modification du facteur de croissance entre deux pas, sans compilation.
+  Tests dans `test/test_cpp_runtime_parameters.py`, `test/core/lsystem.cpp`
+  et `test/test_studio_backend.py` ; benchmark autonome
+  `benchmarks/backend-performance/runtime_parameters.py`.
+- Agents : Astra 6.3 High pour l'analyse architecturale et un autre Astra
+  6.3 High pour la revue indépendante ; Sol 6.2 Medium pour les slots/ABI
+  (intégration CompiledModel et fin du macro par l'agent principal), les
+  bindings et les tests/exemple ; Sol 6.2 Low pour les scripts de validation,
+  la documentation et le benchmark. L'agent principal a intégré le moteur,
+  les leases, le cycle Studio, la correction du cache test et les validations.
+  La revue a détecté et fait corriger une référence temporaire pendante
+  dans les valeurs par défaut, le default string nullptr, la concurrence
+  des prédicats détachés et la compatibilité de l'overload load() existant.
+  Elle n'a pas relevé de blocage restant après les corrections.
+
+### Vérifications après modification
+
+- Builds Release reconstruits dans les trois configurations établies en
+  session 3. CTest final, y compris les tests natifs d'ownership, de copie
+  et du verrou concurrent : 11/11 en Python 3.12, 11/11 en Python 3.14,
+  9/9 sans bindings.
+- Le premier passage ciblé puis les premières suites complètes ont montré
+  un échec du test de cache : la fixture compilait dans la phase setup de
+  pytest, et la variable d'environnement `PYTEST_CURRENT_TEST` changeait
+  à la phase call. Ce changement invalide légitimement le cache de la
+  session 3. Reproducer hors pytest : changer cette variable retourne
+  isCurrent=false, la restaurer retourne true ; sans changement de
+  l'environnement les loads et mises à jour restent courants. La
+  compilation du test a été déplacée dans sa phase call, et l'assertion
+  isCurrent et le test par wrapper compilateur ont été conservés.
+  Passage ciblé final : 26/26 sur chacun des deux Python.
+- Les suites complètes finales passent sur les deux versions :
+  Python 3.12, 791 réussites en 171,90 s ; Python 3.14,
+  791 réussites en 169,59 s. Chaque suite signale 269 avertissements,
+  aucun échec. Les premières suites comptaient 789 réussites et un échec
+  de mise en place du test décrit ci-dessus sur chaque version ; le
+  dernier passage inclut en plus le test d'interprétation à chaud.
+- Validation GUI Qt hors écran comme la session 3 ; test historique
+  `test/test_ui.py` exclu conformément à la CI. Pas de validation
+  Windows/macOS OpenGL interactive ou Julia. Les consommateurs C++ doivent
+  être reconstruits avec les nouveaux layouts de classes.
+
+### Mesures de performance
+
+Benchmark comparatif `benchmarks/backend-performance/runtime_parameters.py` :
+deux modèles équivalents (global double ordinaire et runtime parameter
+double), même production typée et résultat, 50 000 modules × 8 pas,
+8 répétitions par variante avec alternance de l'ordre. Compilation et
+vérification des résultats hors chronométrage. Builds Release macOS arm64,
+compilateur natif /usr/bin/c++, SDK 14.5, sans autre suite de test concurrente
+au moment de la mesure. Temps par production en nanosecondes :
+
+| Environnement | Global (médiane, plage) | Paramètre (médiane, plage) | Écart apparié médian |
+| --- | ---: | ---: | ---: |
+| Python 3.12 | 508,51 [501,21 ; 518,15] | 511,95 [502,78 ; 534,59] | +4,05 ns (+0,80 %) |
+| Python 3.14 | 511,60 [498,84 ; 522,58] | 511,81 [495,94 ; 527,47] | +0,13 ns (+0,03 %) |
+
+Les plages se chevauchent ; aucun surcoût important n'est détecté sur ce
+cas de production dynamique simple. Le benchmark mesure le moteur de
+dérivation complet, pas l'accès isolé au slot. Il ne couvre ni les motifs
+contraints (lease temporaire), ni le coût des mises à jour elles-mêmes.
+Le benchmark vérifie la même sortie avec la valeur par défaut et la valeur
+obtenue après modification à chaud. L'exemple exécuté sur les deux versions
+produit une longueur initiale de 3,0, puis 4,5 et 9,0 après mise à jour
+de growth à 2,0.
+
+### Commits locaux
+
+La reprise a confirmé la validation des trois configurations CTest et
+les preuves de validation des deux suites Python. La revue ciblée
+supplémentaire a vérifié l'ABI, les écritures atomiques, la durée de vie
+des bibliothèques et les lectures dans les hooks après une mise à jour.
+Astra 6.3 High a revu le cœur natif et Sol 6.2 Medium a revérifié les
+bindings, Studio, l'exemple et les résultats du benchmark.
+
+Sur `multilanguage-gui`, le commit `5a43a8d` ajoute le contrat natif,
+les slots et les bindings. Le commit d'intégration suivant ajoute le
+cycle Studio, l'exemple, le benchmark et le suivi. Aucun push.
+
+## Reprise — Session 5
+
+Après validation et commits de la session 4, connecter les scalaires natifs
+aux catégories, schémas et widgets de `LsystemParameters`, définir la
+persistance JSON et le lien document/paramètres, en conservant le contrat
+natif et les points sûrs. Tester la valeur par défaut, les types, les
+diagnostics, la restauration après chargement et l'utilisation hors GUI.
+Ne pas entamer les objets graphiques avant la session 6.
 
 ### Environnement de validation
 

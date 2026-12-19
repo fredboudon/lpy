@@ -722,3 +722,47 @@ def test_background_build_rechecks_headers_before_publication(studio, compiler_g
     assert simulation.tree[0].args == [9]
     assert len(calls.read_text().splitlines()) == 2
     assert not errors
+
+
+def test_runtime_parameters_survive_same_artifact_restart_and_rewind(studio, compiler_gate, tmp_path):
+    window, errors, _ = studio
+    calls, release = compiler_gate
+    release.touch()
+    source = (
+        "LPY_PARAMETER(double, gain, 2.0);\n"
+        "Axiom: F(gain)\nderivation length: 2\nproduction:\n"
+        "F(x) --> F(x + gain)\n"
+    )
+    path = tmp_path / "hot_parameters.lcpp"
+    path.write_text(source)
+    window.openfile(path)
+    simulation = window.currentSimulation()
+    run_model(window)
+    artifact = simulation.compilationCache[1]
+    assert simulation.tree[0].args == [6.0]
+    simulation.lsystem.setRuntimeParameter("gain", 4.0)
+    assert simulation.tree[0].args == [6.0]
+
+    window.actionRewind.trigger()
+    wait_until(lambda: not window.isRunning())
+    assert simulation.tree[0].args == [4.0]
+    assert simulation.lsystem.runtimeParameter("gain") == 4.0
+    assert simulation.compilationCache[1] is artifact
+
+    window.actionStep.trigger()
+    wait_until(lambda: not window.isRunning())
+    assert simulation.tree[0].args == [8.0]
+    run_model(window)
+    assert simulation.tree[0].args == [12.0]
+    assert simulation.lsystem.runtimeParameter("gain") == 4.0
+    assert len(calls.read_text().splitlines()) == 1
+
+    # A new artifact defines a new schema/defaults: do not inject values from
+    # the previous source, even if a parameter happens to have the same name.
+    window.codeeditor.setPlainText(source.replace("2.0", "3.0"))
+    run_model(window)
+    assert simulation.tree[0].args == [9.0]
+    assert simulation.lsystem.runtimeParameter("gain") == 3.0
+    assert simulation.compilationCache[1] is not artifact
+    assert len(calls.read_text().splitlines()) == 2
+    assert not errors
