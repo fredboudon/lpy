@@ -47,6 +47,68 @@ filename supplies the extension and the diagnostic path. An optional
 ``fallback`` supplies a registered language for buffers with neither a
 declaration nor a recognized extension.
 
+.. _cpp_parameter_companion:
+
+C++ parameter files
+===================
+
+Studio uses a companion file named after the complete source filename. For
+``forest.lcpp``, use ``forest.lcpp.json`` in the same directory. The mechanism also
+works for C++ models whose language header overrides their filename extension.
+
+Run or rewind the model to populate Studio's scalar table. You can edit the
+values after a successful load. Names and types come from the C++ declarations.
+The JSON categories group the rows, and numeric bounds constrain edits. The
+category's ``enabled`` field is preserved as presentation metadata. The
+companion uses the existing L-Py JSON schema for scalars. It accepts boolean,
+integer, finite real and text values. Use decimal or exponent notation such as
+``2.0`` for a real parameter.
+
+Here is a companion for a C++ model declaring
+``LPY_PARAMETER(double, growth, 1.5);``.
+
+.. code-block:: json
+
+    {
+      "schema": "lpy",
+      "version": "1.0",
+      "parameters": [
+        {
+          "name": "Growth",
+          "enabled": true,
+          "items": [],
+          "scalars": [
+            {"name": "growth", "type": "Float", "value": 2.0,
+             "min": 0.1, "max": 10.0, "precision": 3}
+          ]
+        }
+      ]
+    }
+
+A widget edit updates the live engine and subsequent derivations. To apply a
+changed value to load-time expressions such as the axiom, use Run or Rewind.
+Save writes the explicit scalar values and their categories and leaves
+omitted values to the C++ defaults. Save As copies the companion under the
+new source name. If the companion changes externally, the next simulation
+command loads its values with a fresh engine. If there are unsaved scalar
+edits, Studio reports the conflict so you can keep a copy of the external
+file or reload the document. An invalid companion reports its path and
+reason. The source remains editable and Studio keeps the last valid result.
+
+Use the same companion outside Studio with the Python helper below. It applies
+the overrides before the engine builds its axiom and rules. Pass
+``parameters=None`` to use the model defaults, or supply an explicit
+``LsystemParameters`` object. The standard ``load_model()`` and
+``LsystemCpp(path)`` entry points use the model declarations directly.
+
+.. code-block:: python
+
+    from openalea.lpy.lsysparameters.native import load_cpp_model
+
+    system = load_cpp_model("forest.lcpp")
+    print(system.runtimeParameterValues())
+    tree = system.derive()
+
 Parallel C++ production
 =======================
 

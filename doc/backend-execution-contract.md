@@ -169,8 +169,8 @@ derivation reads it.
 The owning metadata and value contract can also serve a Julia backend.
 That backend can implement its own transport to Julia-side storage and
 synchronize updates at its execution boundary. The C++ slot ABI is specific
-to the C++ backend. Serialization and parameter editing in Studio are outside
-this contract. The new scalar transport uses the model's existing POD scalar
+to the C++ backend. See the [C++ parameter companion](user/integration.rst#cpp-parameter-companion)
+for Studio editing and serialization. The new scalar transport uses the model's existing POD scalar
 view ABI, and independent DLLs never exchange ownership of STL values.
 Native C++ consumers must rebuild against the updated class layouts.
 

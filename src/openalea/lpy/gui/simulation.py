@@ -6,11 +6,17 @@ import os, re, shutil, sys, traceback
 from abc import ABC, abstractmethod
 from codecs import BOM_UTF8
 from dataclasses import dataclass
+from hashlib import sha256
 from io import BytesIO, TextIOWrapper
+from pathlib import Path
+from tempfile import TemporaryDirectory
 from time import monotonic, time
 from typing import Callable, Optional
 from .lpystudiodebugger import AbortDebugger
 from openalea.lpy.lsysparameters.scalar import *
+from openalea.lpy.lsysparameters.native import (
+    parameter_overrides, parameters_from_runtime, read_parameters, sidecar_path, write_parameters,
+)
 import cProfile as profiling
 from .lpyprofiling import *
 from .lpytmpfile import *
@@ -175,12 +181,21 @@ class AbstractSimulation(ABC):
         if not self.fname and not backup.endswith(self.backend.extension):
             # Keep the previous recovery file until the new backend's source is written.
             new_backup = getNewTmpLpyFile(self.backend.extension)
-            self.saveToFile(new_backup)
+            self.saveRecovery(new_backup)
             self._tmpfname = new_backup
             if os.path.exists(backup):
-                os.remove(backup)
+                self.removeRecovery(backup)
         else:
-            self.saveToFile(backup)
+            self.saveRecovery(backup)
+
+    def saveRecovery(self, filename):
+        self.saveToFile(filename)
+
+    def removeRecovery(self, filename):
+        remove_recovery_files(filename)
+
+    def writeDocument(self, filename, previous_filename):
+        self.saveToFile(filename)
 
     def close(self):
         if self._edited:
@@ -194,7 +209,7 @@ class AbstractSimulation(ABC):
                 return False
             elif answer == QMessageBox.Discard:
                 bckupname = self.getBackupName()
-                if bckupname and os.path.exists(bckupname): os.remove(bckupname)
+                if bckupname and os.path.exists(bckupname): self.removeRecovery(bckupname)
         return True
 
     def save(self):
@@ -222,7 +237,7 @@ class AbstractSimulation(ABC):
         try:
             # Python's initialization printer resolves asset paths against the destination.
             self._fname = filename
-            self.saveToFile(filename)
+            self.writeDocument(filename, previous_filename)
             mtime = os.stat(filename).st_mtime
         except (OSError, ValueError):
             self.lpywidget.graberror()
@@ -242,7 +257,7 @@ class AbstractSimulation(ABC):
             self.updateReadOnly()
         if os.path.exists(backup):
             try:
-                os.remove(backup)
+                self.removeRecovery(backup)
             except OSError as error:
                 print(f"Cannot remove recovery file {backup!r}: {error}")
         return True
@@ -602,6 +617,7 @@ class LpySimulation (AbstractSimulation):
             panelinfo,objects = data
             panel.setInfo(panelinfo)
             panel.setObjects(objects)
+        self.lpywidget.scalarEditor.setRuntimeMode(False)
         self.lpywidget.scalarEditor.setScalars(self.scalars)
         if not self.lpywidget.interpreter is None:
             self.lpywidget.interpreter.locals['lstring'] = self.tree
@@ -1090,6 +1106,7 @@ class _CppExecution:
     model: LsystemCpp
     on_done: Callable[[], None]
     timer: Optional[QTimer] = None
+    parameters: Optional[tuple] = None
 
 
 class CppSimulation(AbstractSimulation):
@@ -1101,6 +1118,13 @@ class CppSimulation(AbstractSimulation):
         self.material_preview = PglTurtle()
         self.firstView = True
         self._execution = None
+        self.runtimeParameters = None
+        self.parameterEdits = {}
+        self.parameterFileState = None
+        self.parameterGeneration = None
+        self.configuredRuntimeParameters = None
+        self.parameterRecovery = None
+        self.recoveryDestinationState = None
 
     def opencode(self, source):
         self.setSourceText(source)
@@ -1108,6 +1132,140 @@ class CppSimulation(AbstractSimulation):
     def saveToFile(self, filename):
         with open(filename, 'w', encoding='utf-8', newline='\n') as stream:
             stream.write(self.code)
+
+    def loadFileSource(self, fname, source, recovered, initialize):
+        super().loadFileSource(fname, source, recovered, initialize)
+        backup = _named_backup_path(fname)
+        self.resetParameterState(backup if recovered and sidecar_path(backup).exists() else None)
+
+    def loadRecoveredSource(self, filename, source, initialize):
+        super().loadRecoveredSource(filename, source, initialize)
+        self.resetParameterState(filename if sidecar_path(filename).exists() else None)
+
+    def resetParameterState(self, recovery):
+        self.parameterRecovery = recovery
+        self.recoveryDestinationState = None
+        if recovery and self.fname:
+            try:
+                self.recoveryDestinationState = self.parameterState(self.fname)
+            except OSError:
+                # A save over the original must read and compare its companion.
+                pass
+        self.parameterFileState = None
+        self.parameterGeneration = None
+        self.configuredRuntimeParameters = None
+        self.parameterEdits.clear()
+        self.runtimeParameters = None
+
+    @staticmethod
+    def parameterState(filename):
+        if not filename:
+            return None, None
+        path = sidecar_path(filename)
+        try:
+            return path, sha256(path.read_bytes()).digest()
+        except FileNotFoundError:
+            return path, None
+
+    def configuredParameters(self, filename):
+        filename = self.parameterRecovery or filename
+        state = self.parameterState(filename)
+        if self.parameterEdits and state != self.parameterFileState:
+            raise ValueError(f"{state[0]} changed on disk while runtime parameters were edited. "
+                             "Use Save As to keep the edited values, or reload the document.")
+        parameters = read_parameters(filename) if filename else None
+        if state != self.parameterState(filename):
+            raise ValueError(f"{state[0]} changed while being read. Retry the operation.")
+        return parameters, state
+
+    def saveNamedDocument(self, filename):
+        filename = os.fspath(filename)
+        if filename != self.fname and os.path.lexists(sidecar_path(filename)):
+            if QMessageBox.question(
+                self.lpywidget, "Replace runtime parameters",
+                f"Replace the parameter companion '{sidecar_path(filename)}'?",
+                QMessageBox.Yes | QMessageBox.No, QMessageBox.No,
+            ) != QMessageBox.Yes:
+                return False
+        return super().saveNamedDocument(filename)
+
+    def writeDocument(self, filename, previous_filename):
+        save_parameters = self.parameterEdits or self.parameterRecovery or filename != previous_filename
+        if not save_parameters:
+            self.saveToFile(filename)
+            return
+        destination_state = self.parameterState(filename)
+        if (self.parameterRecovery and filename == previous_filename
+                and self.recoveryDestinationState != destination_state):
+            raise ValueError(f"{destination_state[0]} changed after recovery. "
+                             "Use Save As to keep the recovered parameters separately.")
+        if filename != previous_filename and self.parameterEdits:
+            # Save As can keep edited values without touching an external
+            # change at the original path.
+            configured = self.configuredRuntimeParameters
+        else:
+            configured, _ = self.configuredParameters(previous_filename)
+        parameters = self.parametersToSave(configured) if self.parameterEdits else configured
+        destination, _ = destination_state
+        if destination.exists() and not os.access(destination, os.W_OK):
+            raise OSError(f"{destination}: read-only parameter companion")
+        # Validate and serialize before writing the source. Keep replacement
+        # on the same filesystem so readers always see complete JSON.
+        with TemporaryDirectory(dir=destination.parent) as temp:
+            staged_path = None
+            if parameters is not None:
+                staged_path = write_parameters(os.path.join(temp, "parameters"), parameters)
+                if destination.exists():
+                    os.chmod(staged_path, os.stat(destination).st_mode & 0o777)
+            if self.parameterState(filename) != destination_state:
+                raise ValueError(f"{destination} changed while preparing the save. Retry the operation.")
+            self.publishDocumentFiles(filename, destination, staged_path)
+        self.parameterRecovery = None
+        self.recoveryDestinationState = None
+        self.parameterEdits.clear()
+        self.parameterFileState = self.parameterState(filename)
+        self.configuredRuntimeParameters = parameters
+
+    def publishDocumentFiles(self, filename, destination, staged_path):
+        previous_source = Path(filename)
+        previous_content = previous_source.read_bytes() if previous_source.exists() else None
+        try:
+            self.saveToFile(filename)
+            if staged_path is not None:
+                os.replace(staged_path, destination)
+            else:
+                destination.unlink(missing_ok=True)
+        except OSError as error:
+            # The two paths are independent filesystem entries. If committing
+            # the companion fails, restore the source to match it.
+            try:
+                if previous_content is None:
+                    previous_source.unlink(missing_ok=True)
+                else:
+                    previous_source.write_bytes(previous_content)
+            except OSError as rollback_error:
+                raise OSError(f"{error}. Cannot restore '{filename}': {rollback_error}") from error
+            raise
+
+    def parametersToSave(self, configured):
+        # Persist only previously configured names and explicit widget edits.
+        # Undeclared overrides can then be diagnosed without freezing future defaults.
+        explicit = parameter_overrides(configured).keys() | self.parameterEdits.keys()
+        parameters = parameters_from_runtime(self.lsystem.runtimeParameters(), configured)
+        for category in parameters.categories.values():
+            for name in tuple(category.scalars):
+                if name not in explicit:
+                    del category.scalars[name]
+        return parameters
+
+    def saveRecovery(self, filename):
+        if self.parameterEdits:
+            # Recovery preserves the last accepted editor state even when the
+            # external companion has since changed or become unreadable.
+            write_parameters(filename, self.parametersToSave(self.configuredRuntimeParameters))
+        elif self.parameterRecovery and os.fspath(filename) != self.parameterRecovery:
+            shutil.copyfile(sidecar_path(self.parameterRecovery), sidecar_path(filename))
+        self.saveToFile(filename)
 
     def updateRuntimeFilename(self):
         # A compiled model retains the source path it was prepared with.
@@ -1131,12 +1289,13 @@ class CppSimulation(AbstractSimulation):
             for editor in widget.desc_items.values():
                 editor.clear()
             widget.setObjectPanelNb(0)
-            widget.scalarEditor.setScalars([])
+            widget.scalarEditor.setRuntimeMode(True)
+            self.showRuntimeParameters()
             widget.materialed.setTurtle(self.material_preview)
             if widget.interpreter is not None:
                 widget.interpreter.locals.pop('lsystem', None)
                 widget.interpreter.locals.pop('lstring', None)
-            widget.actionAutoRun.setChecked(False)
+            widget.actionAutoRun.setChecked(self.autorun)
             widget.printTitle()
             if self.tabbar().currentIndex() != self.index:
                 self.tabbar().setCurrentIndex(self.index)
@@ -1151,9 +1310,66 @@ class CppSimulation(AbstractSimulation):
         widget = self.lpywidget
         widget.codeeditor.setReadOnly(self.readonly)
         widget.animtimeSpinBox.setEnabled(True)
-        for editor in (widget.parametersTable, widget.materialed, widget.scalarEditor,
+        self.updateParameterEditor(not widget.isRunning())
+        for editor in (widget.parametersTable, widget.materialed,
                        widget.profileView, *widget.desc_items.values()):
             editor.setEnabled(False)
+
+    def showRuntimeParameters(self):
+        parameters = self.runtimeParameters
+        self.lpywidget.scalarEditor.setScalars(parameters.get_scalar_list() if parameters is not None else [])
+
+    def textEdited(self):
+        super().textEdited()
+        self.updateParameterEditor(False)
+
+    def updateParameterEditor(self, idle):
+        has_values = self.runtimeParameters is not None and bool(self.runtimeParameters.get_scalars())
+        current_schema = self.parameterGeneration == self.documentGeneration
+        self.lpywidget.scalarEditor.setEnabled(idle and has_values and current_schema and not self.readonly)
+
+    def editRuntimeParameter(self, scalar):
+        old_value = self.lsystem.runtimeParameter(scalar.name)
+        if self.readonly or self.lpywidget.isRunning() or self.parameterGeneration != self.documentGeneration:
+            scalar.value = old_value
+            return
+        try:
+            if self.parameterState(self.parameterRecovery or self.fname) != self.parameterFileState:
+                raise ValueError("The parameter companion changed on disk. Run the model to refresh the controls.")
+            self.lsystem.setRuntimeParameter(scalar.name, scalar.value)
+            value = self.lsystem.runtimeParameter(scalar.name)
+            if isinstance(scalar, (IntegerScalar, FloatScalar)) and not scalar.minvalue <= value <= scalar.maxvalue:
+                self.lsystem.setRuntimeParameter(scalar.name, old_value)
+                raise ValueError(f"{scalar.name}: the C++ value rounds outside the companion's range.")
+        except (OSError, RuntimeError, ValueError, OverflowError, TypeError) as error:
+            scalar.value = old_value
+            self.lpywidget.statusBar().showMessage(str(error), 6000)
+            return
+        scalar.value = value
+        if not self.lpywidget.scalarEditor.sameValue(old_value, value):
+            self.parameterEdits[scalar.name] = value
+            self.setEdited(True)
+            self.lpywidget.projectParameterEdited()
+
+    def prepareExecution(self, artifact, same_artifact, resume):
+        configured, state = self.configuredParameters(self.fname)
+        same_parameters = state == self.parameterFileState
+        # A changed companion starts a new execution so load-time expressions
+        # and the starting tree see its overrides together.
+        resume = resume and same_parameters
+        overrides = {}
+        if same_artifact and same_parameters:
+            overrides.update(self.lsystem.runtimeParameterValues())
+        overrides.update(parameter_overrides(configured))
+        overrides.update(self.parameterEdits)
+        try:
+            model = self.lsystem if resume else artifact.load(overrides)
+            parameters = parameters_from_runtime(model.runtimeParameters(), configured)
+        except (RuntimeError, ValueError, OverflowError, TypeError) as error:
+            if configured is None:
+                raise
+            raise ValueError(f"{state[0]}: {error}") from error
+        return model, not resume, {"parameters": (parameters, configured, state)}
 
     def resumesExecution(self, action):
         if self.tree is None or self.nbiterations >= self.lsystem.derivationLength:
@@ -1161,8 +1377,8 @@ class CppSimulation(AbstractSimulation):
         return action == 'step' or (action in ('animate', 'record') and self.nbiterations > 0)
 
     def executeAction(self, action, compiled_model, fresh, on_done, *,
-                      recording=None, recording_suffix="png"):
-        execution = _CppExecution(compiled_model, on_done)
+                      recording=None, recording_suffix="png", parameters=None):
+        execution = _CppExecution(compiled_model, on_done, parameters=parameters)
         self._execution = execution
         continued = not fresh and self.lsystem is compiled_model and self.tree is not None
         try:
@@ -1276,6 +1492,11 @@ class CppSimulation(AbstractSimulation):
                 return False
             self.firstView = False
         self.lsystem = execution.model
+        if execution.parameters is not None:
+            self.runtimeParameters, self.configuredRuntimeParameters, self.parameterFileState = execution.parameters
+            self.parameterGeneration = self.documentGeneration
+            execution.parameters = None
+            self.showRuntimeParameters()
         self.setTree(tree, iteration, timing,
                      None if plot_start is None else monotonic() - plot_start)
         return self._execution is execution
@@ -1315,6 +1536,11 @@ def _named_backup_path(filename):
     return os.path.join(os.path.dirname(filename), '#' + os.path.basename(filename) + '#')
 
 
+def remove_recovery_files(filename):
+    os.remove(filename)
+    sidecar_path(filename).unlink(missing_ok=True)
+
+
 def _read_source(path, filename):
     with open(path, 'rb') as stream:
         raw = stream.read()
@@ -1335,7 +1561,7 @@ def _read_document_source(widget, filename):
         )
         recovered = answer == QMessageBox.Ok
         if answer == QMessageBox.Discard:
-            os.remove(backup)
+            remove_recovery_files(backup)
     backend, source, initialize = _read_source(backup if recovered else filename, filename)
     return backend, source, recovered, initialize
 
@@ -1369,6 +1595,7 @@ CPP_BACKEND = StudioBackend(
         StudioCapability.ANIMATE,
         StudioCapability.RECORD,
         StudioCapability.CANCEL,
+        StudioCapability.RUNTIME_PARAMETERS,
     }),
     label="C++",
     extension=".lcpp",

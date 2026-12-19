@@ -333,14 +333,81 @@ Sur `multilanguage-gui`, le commit `5a43a8d` ajoute le contrat natif,
 les slots et les bindings. Le commit d'intégration suivant ajoute le
 cycle Studio, l'exemple, le benchmark et le suivi. Aucun push.
 
-## Reprise — Session 5
+## Session 5 — Contrôles et JSON
 
-Après validation et commits de la session 4, connecter les scalaires natifs
-aux catégories, schémas et widgets de `LsystemParameters`, définir la
-persistance JSON et le lien document/paramètres, en conservant le contrat
-natif et les points sûrs. Tester la valeur par défaut, les types, les
-diagnostics, la restauration après chargement et l'utilisation hors GUI.
-Ne pas entamer les objets graphiques avant la session 6.
+- Le compagnon du document C++ est nommé d'après le chemin complet du source.
+  `forest.lcpp` utilise `forest.lcpp.json` dans le même répertoire. Studio
+  réutilise `LsystemParameters`, les catégories ordonnées et le schéma
+  `lpy` 1.0. Les booléens, les entiers signés et non signés, les réels
+  finis et le texte UTF-8 sont validés. Les catégories conservent leur nom,
+  l'ordre, les bornes, la précision et la métadonnée `enabled`.
+  La table édite les valeurs. Les déclarations C++ définissent les noms et
+  types, et le fichier JSON définit le regroupement et les bornes métier.
+- Le premier chargement réussi peuple les contrôles. Les valeurs du compagnon
+  s'appliquent avant la construction de l'axiome. Une édition agit sur le
+  moteur présent entre deux opérations et ne change pas la clé de compilation.
+  Run et Rewind réévaluent les expressions de chargement avec les valeurs
+  courantes. Une modification externe du compagnon redémarre le moteur au
+  prochain lancement sans empêcher la réutilisation de la bibliothèque.
+  Les contrôles sont désactivés pendant une opération ou après une modification
+  du source, jusqu'à la publication d'un modèle valide.
+- Les sauvegardes écrivent les valeurs explicitement configurées ou éditées,
+  avec leurs catégories. Les autres paramètres suivent les défauts C++.
+  Enregistrer sous reprend le compagnon et confirme une collision.
+  Une empreinte du contenu détecte les changements externes même si la taille
+  et la date du fichier sont identiques. En cas de conflit, Enregistrer sous
+  permet de préserver les éditions dans un document distinct.
+  La récupération préserve les valeurs non sauvegardées et protège le
+  compagnon principal. Le JSON est préparé avant d'écrire le source et publié
+  par remplacement atomique. Studio restaure le source si le remplacement
+  du JSON échoue. Les deux fichiers restent deux entrées du système de fichiers
+  et un arrêt brutal entre les écritures peut les désynchroniser.
+- Le module `openalea.lpy.lsysparameters.native` fournit
+  `read_parameters`, `write_parameters` et `load_cpp_model`. Ce dernier
+  applique le même compagnon sans ouvrir Studio. Le chargement Python
+  historique et les points d'entrée généraux gardent leurs conventions.
+  Les diagnostics JSON citent le chemin et, selon l'erreur, le champ ou la
+  ligne. Un compagnon invalide préserve le moteur, l'arbre et la scène valides
+  précédents. [Utilisation et exemple JSON](doc/user/integration.rst#cpp-parameter-companion).
+- Sol 6.2 High a réalisé l'éditeur Qt et un second Sol 6.2 High a réalisé
+  le compagnon et ses tests hors GUI. Un troisième Sol 6.2 High a effectué
+  la revue indépendante. L'intégration a corrigé trois cas issus de cette
+  revue. Une conversion vers `float` C++ peut dépasser la borne métier.
+  Un compagnon peut changer à taille et date identiques. Une récupération
+  peut rencontrer un compagnon principal modifié depuis son ouverture.
+
+### Vérifications
+
+- CTest Release 11/11 avec bindings pour Python 3.12 et 3.14 et 9/9
+  avec `LPY_BUILD_PYTHON=OFF`. Les tests de Studio utilisent Qt hors écran
+  et le vrai backend C++ avec une visionneuse instrumentée.
+- Les suites complètes sur les kernels reconstruits passent à 821 tests
+  chacune, avec 317 avertissements et aucun échec (181,60 s en Python 3.12
+  et 179,05 s en Python 3.14). Le test historique `test/test_ui.py` est exclu
+  comme en CI. Les 30 tests dédiés passent également en isolation en
+  Python 3.14.
+- Les tests ciblés couvrent les types, les valeurs par défaut, le JSON,
+  la restauration du document, les diagnostics, le changement de backend
+  et la validation hors Studio. Ils vérifient par comptage du pilote
+  l'absence de recompilation après une édition scalaire. Ils couvrent aussi
+  les débordements de plage après arrondi, le zéro signé et les conflits de
+  sauvegarde ou de récupération.
+- Le lien compagnon n'est pas appliqué par défaut aux anciens points
+  d'entrée du moteur. L'édition de catégories et de plages se fait dans
+  le compagnon JSON. Les objets graphiques, les contrôles OpenGL interactifs
+  et le comportement Windows restent hors des validations de cette session.
+
+### Commits locaux
+
+`6c86140` introduit le compagnon JSON scalaire et le chargement hors
+interface. Le commit suivant intègre les contrôles et les sauvegardes
+Studio, les tests et la documentation.
+
+## Reprise — Session 6
+
+Connecter les objets PlantGL au stockage et au transport natif. Vérifier
+l'affichage, la durée de vie après remplacement et l'aller-retour des
+objets avec le compagnon du document.
 
 ### Environnement de validation
 

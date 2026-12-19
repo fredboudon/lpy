@@ -22,6 +22,7 @@ class StudioCapability(Enum):
     PROFILE = auto()
     EXECUTE_IN_SHELL = auto()
     CANCEL = auto()
+    RUNTIME_PARAMETERS = auto()
 
 
 @dataclass(frozen=True)

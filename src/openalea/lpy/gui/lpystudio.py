@@ -27,7 +27,7 @@ import traceback as tb
 from . import documentation as doc
 from . import settings
 from . import lpypreferences
-from .simulation import STUDIO_BACKENDS, create_simulation
+from .simulation import STUDIO_BACKENDS, create_simulation, remove_recovery_files
 from .studio_backend import StudioCapability
 from .studio_compilation import StudioCompilation
 from .killsimulationdialog import KillSimulationDialog
@@ -231,8 +231,9 @@ class LPyWindow(QMainWindow, lsmw.Ui_MainWindow, ComputationTaskManager) :
         self.intitutesEdit.textChanged.connect(self.projectEdited) 
         self.copyrightEdit.textChanged.connect(self.projectEdited) 
         self.materialed.valueChanged.connect(self.projectEdited) 
-        self.scalarEditor.valueChanged.connect(self.projectEdited) 
-        self.scalarEditor.valueChanged.connect(self.projectParameterEdited) 
+        self.scalarEditor.valueChanged.connect(self.scalarEditorChanged)
+        self.scalarEditor.itemValueChanged.connect(self.runtimeScalarChanged)
+        self.scalarEditor.editRejected.connect(lambda message: self.statusBar().showMessage(message, 6000))
         self.actionPrint.triggered.connect(self.printCode) 
         self.actionView3D.setEnabled(self.use_own_view3D)
         self.actionView3D.triggered.connect(self.switchCentralView) 
@@ -547,6 +548,8 @@ class LPyWindow(QMainWindow, lsmw.Ui_MainWindow, ComputationTaskManager) :
         self.compilation.watch(simulation)
         idle = idle and simulation not in self.compilation.pending
         capabilities = simulation.backend.capabilities if simulation is not None else None
+        if capabilities and StudioCapability.RUNTIME_PARAMETERS in capabilities:
+            simulation.updateParameterEditor(idle)
         self.actionStop.setEnabled(not idle and capabilities is not None and StudioCapability.CANCEL in capabilities)
         for action, capability, available in (
             (self.actionRun, StudioCapability.RUN, idle),
@@ -712,6 +715,16 @@ class LPyWindow(QMainWindow, lsmw.Ui_MainWindow, ComputationTaskManager) :
     def projectEdited(self):
         if self.textEditionWatch :
             self.currentSimulation().setEdited(True)        
+    def scalarEditorChanged(self):
+        if StudioCapability.RUNTIME_PARAMETERS not in self.currentSimulation().backend.capabilities:
+            self.projectEdited()
+            self.projectParameterEdited()
+
+    def runtimeScalarChanged(self, scalar):
+        simulation = self.currentSimulation()
+        if self.textEditionWatch and StudioCapability.RUNTIME_PARAMETERS in simulation.backend.capabilities:
+            simulation.editRuntimeParameter(scalar)
+
     def projectParameterEdited(self,primitiveChanged=False):
         simulation = self.currentSimulation()
         if simulation.autorun and StudioCapability.RUN in simulation.backend.capabilities:
@@ -795,7 +808,7 @@ class LPyWindow(QMainWindow, lsmw.Ui_MainWindow, ComputationTaskManager) :
                     finally:
                         self.releaseCR()
                 else:
-                    os.remove(f)
+                    remove_recovery_files(f)
     def getSimuIndex(self,fname):
         for sim in self.simulations:
             if sim.fname == fname:

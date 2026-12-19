@@ -129,16 +129,9 @@ class StudioCompilation:
             request.future = None
             self.watch(simulation)
             cached = simulation.compilationCache
-            resume = (cached is not None and cached[1] is artifact
-                      and simulation.resumesExecution(request.action))
-            if resume:
-                model = simulation.lsystem
-            elif cached is not None and cached[1] is artifact:
-                # A fresh library resets ordinary C++ globals, but the
-                # document's explicitly managed values survive Run/Rewind.
-                model = artifact.load(simulation.lsystem.runtimeParameterValues())
-            else:
-                model = artifact.load()
+            same_artifact = cached is not None and cached[1] is artifact
+            resume = same_artifact and simulation.resumesExecution(request.action)
+            model, fresh, execution_options = simulation.prepareExecution(artifact, same_artifact, resume)
 
             def done():
                 if simulation.lsystem is model:
@@ -153,7 +146,8 @@ class StudioCompilation:
             simulation.isTextEdited()
             if self.pending.get(simulation) is not request:
                 return
-            simulation.executeAction(request.action, model, not resume, done, **request.options)
+            simulation.executeAction(request.action, model, fresh, done,
+                                     **execution_options, **request.options)
         except Exception:
             if self.pending.get(simulation) is request:
                 del self.pending[simulation]
