@@ -2,6 +2,7 @@
 #pragma once
 
 #include "../core/lpy_config.h"
+#include "../core/runtimeparameters.h"
 #include <memory>
 #include <string>
 
@@ -19,6 +20,7 @@ public:
     void compile();
     void cancel() noexcept;
     std::unique_ptr<Lsystem> load();
+    std::unique_ptr<Lsystem> load(const core::RuntimeParameterValues& overrides);
 
     bool canTrackDependencies() const;
     // The no-argument overload takes a fresh snapshot on the model thread.
@@ -28,7 +30,7 @@ public:
 private:
     friend class Lsystem;
     void compile(bool trackDependencies);
-    void install(Lsystem& system, bool keepLibrary);
+    void install(Lsystem& system, bool keepLibrary, const core::RuntimeParameterValues& overrides = {});
 
     struct State;
     std::unique_ptr<State> state_;

@@ -2,6 +2,7 @@
 #pragma once
 
 #include "lsyscontext.h"
+#include "runtimeparameterlease.h"
 #include "../core/lsysrule.h"
 #include <functional>
 
@@ -128,6 +129,7 @@ private:
     bool parallelizable_ = false;
     bool requiresSerialExecution_ = false;
     ProductionBody body_;
+    detail::RuntimeParameterLease parameterLease_;
     std::shared_ptr<const ModuleFilter> ownedFilter_;
 };
 

@@ -4,6 +4,7 @@
 #include "codegen/source_generator.h"
 #include "nativearguments.h"
 #include "model_source.h"
+#include "../core/runtimeparameters.h"
 #include <atomic>
 #include <QDir>
 #include <QLibrary>
@@ -40,6 +41,10 @@ public:
     static std::unique_ptr<QTemporaryDir> copyLibrary(const QTemporaryDir& from);
     explicit CompiledModel(std::unique_ptr<QTemporaryDir> directory);
     ~CompiledModel();
+
+    bool hasRuntimeParameters() const noexcept { return !runtimeParameterSlots_.empty(); }
+    std::vector<core::RuntimeParameterInfo> runtimeParameters() const;
+    void setRuntimeParameters(const core::RuntimeParameterValues& values);
 
     CompiledBody body(std::size_t index)
     {
@@ -114,6 +119,9 @@ private:
 
     std::unique_ptr<QTemporaryDir> directory_;
     QLibrary library_;
+    ReadRuntimeParameter readRuntimeParameter_ = nullptr;
+    WriteRuntimeParameters writeRuntimeParameters_ = nullptr;
+    std::map<std::string, const void*> runtimeParameterSlots_;
 };
 
 } // namespace lpy::cpp::detail

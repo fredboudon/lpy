@@ -71,6 +71,101 @@ void compile_on_worker_and_load_on_host()
     assert(value(retained[0]) == 4);
 }
 
+void update_native_runtime_parameters()
+{
+    using lpy::core::RuntimeParameterValues;
+    const std::string source = R"lcpp(LPY_PARAMETER(int, increment, 2);
+static_assert(std::is_same_v<decltype(increment), const int&>);
+module NativeParameterInput(int value)
+Axiom: NativeParameterInput(increment)
+production:
+NativeParameterInput(value):
+    produce NativeParameterInput(value.as<std::int64_t>() + increment)
+)lcpp";
+
+    lpy::cpp::Compilation job(source, "runtime_parameters.lcpp");
+    job.compile();
+    auto system = job.load({{"increment", std::int64_t{3}}});
+    auto independent = job.load();
+    assert(value(system->getAxiom()[0]) == 3);
+    const auto parameters = system->runtimeParameters();
+    assert(parameters.size() == 1 && parameters[0].name == "increment");
+    assert(std::get<std::int64_t>(parameters[0].defaultValue) == 2);
+    assert(std::get<std::int64_t>(parameters[0].value) == 3);
+    assert((independent->runtimeParameterValues() == RuntimeParameterValues{{"increment", std::int64_t{2}}}));
+
+    const auto setIncrement = [&](int increment) {
+        system->setRuntimeParameter("increment", std::int64_t{increment});
+    };
+    setIncrement(5);
+    assert(value(system->derive(1)[0]) == 8);
+    assert(value(independent->derive(1)[0]) == 4);
+
+    {
+        Lsystem destination;
+        destination.setAxiom(system->getAxiom());
+        destination.addRulesFrom(*system);
+        try {
+            setIncrement(9);
+            assert(false && "A live copy of a native rule must pin its parameter state");
+        } catch (const std::runtime_error&) {
+        }
+        assert(value(destination.derive(1)[0]) == 8);
+    }
+    setIncrement(7);
+    assert(std::get<std::int64_t>(system->runtimeParameter("increment")) == 7);
+
+    {
+        // Copying an installed system shares its library rather than creating
+        // new slots. Both copies are frozen until the sharing copy disappears.
+        Lsystem copied = *system;
+        assert(value(copied.derive(1)[0]) == 10);
+        try {
+            copied.setRuntimeParameter("increment", std::int64_t{13});
+            assert(false && "A copied system must not mutate shared parameters");
+        } catch (const std::runtime_error&) {
+        }
+        try {
+            setIncrement(13);
+            assert(false && "An outstanding copy must pin source parameters");
+        } catch (const std::runtime_error&) {
+        }
+    }
+
+    struct BlockingDebugger : Lsystem::Debugger {
+        std::mutex mutex;
+        std::condition_variable changed;
+        bool entered = false;
+        bool resume = false;
+        void begin(const AxialTree&, lpy::core::eDirection) override {
+            std::unique_lock lock(mutex);
+            entered = true;
+            changed.notify_one();
+            changed.wait(lock, [&] { return resume; });
+        }
+    };
+    auto debugger = std::make_shared<BlockingDebugger>();
+    system->setDebugger(debugger);
+    AxialTree derived;
+    std::thread worker([&] { derived = system->derive(1); });
+    {
+        std::unique_lock lock(debugger->mutex);
+        debugger->changed.wait(lock, [&] { return debugger->entered; });
+        try {
+            setIncrement(11);
+            assert(false && "A running model must reject parameter updates");
+        } catch (const lpy::core::ConcurrentExecution&) {
+        }
+        debugger->resume = true;
+    }
+    debugger->changed.notify_one();
+    worker.join();
+    assert(value(derived[0]) == 10);
+    system->clearDebugger();
+    setIncrement(11);
+    assert(value(system->derive(1)[0]) == 14);
+}
+
 void load_registered_model()
 {
     lpy::core::ModelLoaderRegistry<> registry;
@@ -615,6 +710,7 @@ int main()
     static_assert(std::is_base_of_v<LPY(core::Lsystem), Lsystem>);
     load_registered_model();
     compile_on_worker_and_load_on_host();
+    update_native_runtime_parameters();
     derive_with_polymorphic_core();
     run_with_a_minimal_backend();
     apply_shared_module_declarations();

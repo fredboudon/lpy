@@ -262,6 +262,73 @@ CompiledModel::CompiledModel(std::unique_ptr<QTemporaryDir> directory) : directo
 {
     library_.setFileName(libraryPath(*directory_));
     if (!library_.load()) throw std::runtime_error(library_.errorString().toStdString());
+    try {
+        readRuntimeParameter_ = resolve<ReadRuntimeParameter>("lpy_runtime_parameter_read");
+        writeRuntimeParameters_ = resolve<WriteRuntimeParameters>("lpy_runtime_parameters_write");
+        RuntimeParameterView view{};
+        const void* slot = nullptr;
+        while ((slot = readRuntimeParameter_(slot, &view))) {
+            const std::string name(view.name);
+            if (!view.validDefault)
+                throw std::invalid_argument("Invalid default for runtime parameter '" + name + "'");
+            if (!runtimeParameterSlots_.emplace(name, slot).second)
+                throw std::invalid_argument("Duplicate runtime parameter '" + name + "'");
+        }
+    } catch (...) {
+        library_.unload();
+        throw;
+    }
+}
+
+namespace {
+core::RuntimeParameterValue runtimeParameterValue(ScalarView view)
+{
+    switch (view.kind) {
+    case ScalarKind::Boolean: return view.boolean;
+    case ScalarKind::Signed: return view.signedInteger;
+    case ScalarKind::Unsigned: return view.unsignedInteger;
+    case ScalarKind::Real: return view.real;
+    case ScalarKind::Text: return std::string(view.text, view.textSize);
+    default: throw std::runtime_error("Invalid type in runtime parameter descriptor");
+    }
+}
+} // namespace
+
+std::vector<core::RuntimeParameterInfo> CompiledModel::runtimeParameters() const
+{
+    std::vector<core::RuntimeParameterInfo> parameters;
+    parameters.reserve(runtimeParameterSlots_.size());
+    RuntimeParameterView view{};
+    const void* slot = nullptr;
+    while ((slot = readRuntimeParameter_(slot, &view))) {
+        parameters.push_back({view.name, runtimeParameterValue(view.defaultValue), runtimeParameterValue(view.value)});
+    }
+    return parameters;
+}
+
+void CompiledModel::setRuntimeParameters(const core::RuntimeParameterValues& values)
+{
+    if (values.empty()) return;
+    std::vector<RuntimeParameterUpdate> updates;
+    std::vector<const std::string*> names;
+    updates.reserve(values.size());
+    names.reserve(values.size());
+    for (const auto& [name, value] : values) {
+        const auto slot = runtimeParameterSlots_.find(name);
+        if (slot == runtimeParameterSlots_.end())
+            throw std::invalid_argument("Unknown runtime parameter '" + name + "'");
+        updates.push_back({slot->second, std::visit([](const auto& scalar) {
+            return scalarViewOf(scalar);
+        }, value)});
+        names.push_back(&name);
+    }
+    std::size_t failed = 0;
+    const auto status = writeRuntimeParameters_(updates.data(), updates.size(), &failed);
+    if (status == RuntimeParameterStatus::Success) return;
+    const auto name = failed < names.size() ? *names[failed] : std::string("<unknown>");
+    if (status == RuntimeParameterStatus::InvalidValue)
+        throw std::invalid_argument("Invalid type or range for runtime parameter '" + name + "'");
+    throw std::runtime_error("Cannot update runtime parameter '" + name + "'");
 }
 
 CompiledModel::~CompiledModel() { library_.unload(); }

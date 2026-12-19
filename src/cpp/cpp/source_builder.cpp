@@ -372,10 +372,28 @@ public:
     using Builder = core::LsystemBuilder<LsysRule>;
 
     SourceBuilder(const PreparedSource& prepared, LsysContext& context, const std::string& filename,
-                  std::unique_ptr<QTemporaryDir> library)
+                  std::unique_ptr<QTemporaryDir> library, const core::RuntimeParameterValues& overrides)
         : document(prepared.document), context(context), filename(filename),
           source(prepared.source), buildPlan(prepared.plan),
-          compiled(std::make_shared<CompiledModel>(std::move(library))) {}
+          compiled(std::make_shared<CompiledModel>(std::move(library)))
+    {
+        if (compiled->hasRuntimeParameters())
+            parameterLeases = std::make_shared<detail::RuntimeParameterLeaseState>();
+        if (!overrides.empty()) compiled->setRuntimeParameters(overrides);
+    }
+
+    std::shared_ptr<CompiledModel> parameterModel() const {
+        return parameterLeases ? compiled : nullptr;
+    }
+    detail::RuntimeParameterLease parameterLease() const {
+        return detail::RuntimeParameterLease(parameterLeases);
+    }
+    void publishParameterLeases() {
+        if (parameterLeases) {
+            const std::lock_guard lock(parameterLeases->mutex);
+            parameterLeases->published = true;
+        }
+    }
 
     void prepare(const core::syntax::SyntaxTree&, core::LsystemBuildPlan& plan)
     {
@@ -408,7 +426,8 @@ public:
         std::unordered_map<const core::ModuleClass*, CompiledModel::ExternalFactory> factories;
         for (const auto& [name, index] : source.typedModuleIndices)
             factories.emplace(bindings->getClass(name).get(), compiled->moduleFactory(index));
-        return [compiled = compiled, bindings = bindings, factories = std::move(factories)]
+        return [compiled = compiled, bindings = bindings, factories = std::move(factories),
+                lease = parameterLease()]
                (const std::string& name, const std::vector<ParameterValue>& values) {
             const auto type = bindings->getClass(name);
             const auto found = factories.find(type.get());
@@ -478,6 +497,7 @@ public:
             return std::move(output.modules);
         };
         LsysRule native(std::move(nativePatterns), execute, id, group, prefix);
+        native.parameterLease_ = parameterLease();
         if (rule.staticProduction) native.setStaticProduction(execute({}, nullptr).value().takeString());
         return native;
     }
@@ -487,7 +507,8 @@ public:
         for (std::size_t index = 0; index < hooks.size(); ++index) {
             const auto hook = compiled->hook(hookNames[index]);
             if (!hook) continue;
-            hooks[index] = [compiled = compiled, bindings = bindings, hook, index, filename = filename]
+            hooks[index] = [compiled = compiled, bindings = bindings, hook, index, filename = filename,
+                            lease = parameterLease()]
                 (LsysContext& active, const core::AxialTree& source, core::AxialTree* editable,
                  const LsysContext::SceneProvider& scene) -> core::HookResult {
                 HookState event{active, source, editable, scene, {{}, {}, *bindings, nullptr, compiled}, {}, {}, {}};
@@ -518,7 +539,13 @@ private:
                     const auto predicate = compiled->constraint(constrained->condition);
                     const auto location = filename + ":" + std::to_string(condition.expression.firstLine);
                     module.append(PatternArgument::constrainedCapture(condition.variable,
-                        [compiled = compiled, predicate, location, structured = condition.structured](const MatchValue& value) {
+                        [compiled = compiled, predicate, location, structured = condition.structured,
+                         lease = parameterLease()](const MatchValue& value) {
+                            // A detached PatternArgument may share this predicate
+                            // without copying its owning rule. Guard such calls
+                            // against a host parameter write; whole-rule copies
+                            // additionally pin the source snapshot.
+                            const detail::RuntimeParameterLease readLease(lease);
                             CaptureStorage storage;
                             const auto view = captureView(value, storage);
                             return (structured || view.kind == CaptureKind::Scalar) &&
@@ -542,6 +569,7 @@ private:
     const SourceModel& source;
     const core::LsystemBuildPlan& buildPlan;
     std::shared_ptr<CompiledModel> compiled;
+    std::shared_ptr<detail::RuntimeParameterLeaseState> parameterLeases;
     std::shared_ptr<ModuleBindings> bindings = std::make_shared<ModuleBindings>();
     core::StagedModuleDeclarations modules{*bindings};
 };
@@ -670,14 +698,19 @@ bool Compilation::isCurrent(const Compilation& candidate) const
 
 std::unique_ptr<Lsystem> Compilation::load()
 {
+    return load({});
+}
+
+std::unique_ptr<Lsystem> Compilation::load(const core::RuntimeParameterValues& overrides)
+{
     if (std::this_thread::get_id() != state_->owner)
         throw std::runtime_error("Load the C++ model on the constructing thread");
     auto system = std::make_unique<Lsystem>();
-    install(*system, true);
+    install(*system, true, overrides);
     return system;
 }
 
-void Compilation::install(Lsystem& system, bool keepLibrary)
+void Compilation::install(Lsystem& system, bool keepLibrary, const core::RuntimeParameterValues& overrides)
 {
     auto& job = *state_;
     job.checkCancelled();
@@ -686,7 +719,7 @@ void Compilation::install(Lsystem& system, bool keepLibrary)
     try {
         auto library = keepLibrary ? CompiledModel::copyLibrary(*prepared->directory) : std::move(prepared->directory);
         job.checkCancelled();
-        Lsystem::SourceBuilder backend(*prepared, system.context_, job.label, std::move(library));
+        Lsystem::SourceBuilder backend(*prepared, system.context_, job.label, std::move(library), overrides);
         system.reloadPreparedModel(job.filename, [&](core::Lsystem& loaded) {
             Lsystem::SourceBuilder::Builder(loaded).buildStaged(prepared->document.tree, backend);
         }, [&] {
@@ -694,6 +727,9 @@ void Compilation::install(Lsystem& system, bool keepLibrary)
             backend.publish();
             system.clearDebugger();
             system.moduleFactory_ = std::move(factory);
+            system.runtimeParameterModel_ = backend.parameterModel();
+            system.runtimeParameterLease_ = backend.parameterLease();
+            backend.publishParameterLeases();
         });
     } catch (const std::exception& error) {
         throw std::runtime_error(job.label + ": " + error.what());

@@ -98,6 +98,15 @@ void writeSource(std::ostream& output, const SourceModel& model, std::string_vie
 
 namespace lpy::cpp { using namespace lpy::model::detail; }
 using namespace lpy::cpp;
+
+LPY_EXPORT const void* lpy_runtime_parameter_read(const void* previous, RuntimeParameterView* view) noexcept {
+    return readRuntimeParameter(previous, view);
+}
+
+LPY_EXPORT RuntimeParameterStatus lpy_runtime_parameters_write(const RuntimeParameterUpdate* updates,
+                                                               std::size_t count, std::size_t* failed) noexcept {
+    return writeRuntimeParameters(updates, count, failed);
+}
 )cpp";
     output << "namespace lpy::cpp { namespace {\n";
     for (std::size_t index = 0; index < model.typedModules.size(); ++index) {

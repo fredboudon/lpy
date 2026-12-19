@@ -16,6 +16,24 @@ LPY_MODEL_ABI(
         std::size_t textSize = 0;
     };
 
+    struct RuntimeParameterView {
+        const char* name;
+        ScalarView defaultValue;
+        ScalarView value;
+        bool validDefault;
+    };
+
+    struct RuntimeParameterUpdate {
+        const void* slot;
+        ScalarView value;
+    };
+
+    enum class RuntimeParameterStatus : std::uint8_t { Success, InvalidValue, Failed };
+
+    using ReadRuntimeParameter = const void* (*)(const void*, RuntimeParameterView*) noexcept;
+    using WriteRuntimeParameters = RuntimeParameterStatus (*)(const RuntimeParameterUpdate*, std::size_t,
+                                                                std::size_t*) noexcept;
+
     struct FieldView {
         ScalarView scalar;
         const void* address = nullptr;

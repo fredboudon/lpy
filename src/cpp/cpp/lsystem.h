@@ -3,10 +3,13 @@
 
 #include "lsysrule.h"
 #include "../core/systemexecution.h"
+#include "../core/runtimeparameters.h"
 
 namespace lpy {
 
 namespace cpp {
+
+namespace detail { class CompiledModel; }
 
 class Lsystem : public core::SystemExecution<Lsystem, LsysRule, std::vector<ParameterValue>> {
     friend class core::SystemExecution<Lsystem, LsysRule, std::vector<ParameterValue>>;
@@ -41,14 +44,27 @@ public:
     using Base::getDebugger;
     using Base::setDebugger;
 
+    // Owning snapshots and transactional scalar updates at execution boundaries.
+    LPY_CPP_API std::vector<core::RuntimeParameterInfo> runtimeParameters() const;
+    LPY_CPP_API core::RuntimeParameterValues runtimeParameterValues() const;
+    LPY_CPP_API core::RuntimeParameterValue runtimeParameter(const std::string& name) const;
+    LPY_CPP_API void setRuntimeParameter(const std::string& name, const core::RuntimeParameterValue& value);
+    LPY_CPP_API void setRuntimeParameters(const core::RuntimeParameterValues& values);
+
 private:
     LPY_CPP_API bool supportsParallelSource(const core::AxialTree& source) const override;
-    void clearBackendState() { moduleFactory_ = {}; }
+    void clearBackendState() {
+        moduleFactory_ = {};
+        runtimeParameterModel_.reset();
+        runtimeParameterLease_ = {};
+    }
     LPY_CPP_API ParamModule makeBackendModule(const std::string& name, const std::vector<ParameterValue>& values) const;
     LsysContext& backendContext() const { return context_; }
     const core::render::TurtleAdapter& turtleFallbackAdapter() const { return nativeTurtleAdapter; }
     using ModuleFactory = std::function<ParamModule(const std::string&, const std::vector<ParameterValue>&)>;
     ModuleFactory moduleFactory_;
+    std::shared_ptr<detail::CompiledModel> runtimeParameterModel_;
+    detail::RuntimeParameterLease runtimeParameterLease_;
     friend class Compilation;
     class SourceBuilder;
     LPY_CPP_API void reloadModel(std::string source, const std::string& filename);
