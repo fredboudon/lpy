@@ -18,6 +18,9 @@
                     },
                     {
                         "$ref": "curve.json"
+                    },
+                    {
+                        "$ref": "native-graphic.json"
                     }
                 ]
             }

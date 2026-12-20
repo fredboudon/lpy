@@ -100,7 +100,7 @@ class LsystemParameters:
             return False
 
     def check_validity(self):
-        from openalea.lpy.gui.abstractobjectmanager import AbstractObjectManager
+        from .native import _GraphicSlot
         assert isinstance(self.execOptions, dict)
         assert isinstance(self.credits, dict)
         if not self.animation_timestep is None:
@@ -112,7 +112,11 @@ class LsystemParameters:
             assert isinstance(category.info, dict)
             assert 'name' in category.info
             for pmanager, pvalue in category.items.values():
-                assert isinstance(pmanager, AbstractObjectManager)
+                if isinstance(pmanager, _GraphicSlot):
+                    pmanager.validate(pvalue)
+                else:
+                    from openalea.lpy.gui.abstractobjectmanager import AbstractObjectManager
+                    assert isinstance(pmanager, AbstractObjectManager)
             for value in category.scalars.values():
                 assert isinstance(value, BaseScalar)
 
@@ -631,7 +635,7 @@ class LsystemParameters:
             return True
         return False
 
-    def retrieve_from_json_dict(self, obj, *, validate=True):
+    def retrieve_from_json_dict(self, obj, *, validate=True, item_decoder=None):
         import openalea.plantgl.algo.jsonrep as jrep
         if validate and not LsystemParameters.is_valid_schema(obj):
             return False
@@ -648,8 +652,8 @@ class LsystemParameters:
 
         materials = {}
         for jmat in obj.get('materials',[]):
-            idx = jmat['index']
-            del jmat['index']
+            jmat = jmat.copy()
+            idx = jmat.pop('index')
             materials[idx] = jrep.from_json_rep(jmat)
         self.color_list = materials
         parameters = obj.get('parameters',[])
@@ -665,13 +669,19 @@ class LsystemParameters:
 
             pitems = []
             for v in pset['items']:
+                if item_decoder is not None:
+                    pitems.append(item_decoder(v))
+                    continue
+                if v['type'] == 'NativeGraphic':
+                    from .native import _decode_graphic_parameter
+                    pitems.append(_decode_graphic_parameter(v))
+                    continue
                 if managers is None:
                     managers = self.get_graphicalparameter_managers()
                 managername = None
-                if 'is_function' in v:
-                    if v['is_function']:
-                        managername = 'Function'
-                    del v['is_function']
+                v = v.copy()
+                if v.pop('is_function', False):
+                    managername = 'Function'
                 obj = jrep.from_json_rep(v)
                 if managername is None:
                     managername = graphictypemap[type(obj)]

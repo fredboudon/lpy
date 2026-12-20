@@ -1,6 +1,7 @@
-"""Scalar parameter companions for compiled L-Py models, without a Qt dependency."""
+"""Parameter companions for compiled L-Py models, without a Qt dependency."""
 
 import copy
+from dataclasses import dataclass
 import json
 import math
 import os
@@ -8,6 +9,8 @@ from pathlib import Path
 import stat
 import sys
 from tempfile import NamedTemporaryFile
+
+from openalea.plantgl import all as pgl
 
 from . import LsystemParameters, default_lpyjson_version
 from .scalar import BoolScalar, FloatScalar, IntegerScalar, StringScalar, scalar_from_json_rep
@@ -22,6 +25,130 @@ _DOCUMENT_FIELDS = {"schema", "version", "options", "materials", "credits", "par
 _DEFAULT_COMPANION = object()
 _SCALAR_TYPES = {"boolean": BoolScalar, "signed": IntegerScalar, "unsigned": IntegerScalar,
                  "real": FloatScalar, "text": StringScalar}
+_GRAPHIC_TYPES = {"appearance": pgl.Appearance, "curve2d": pgl.Curve2D,
+                  "function": pgl.Curve2D, "geometry": pgl.Geometry}
+_CURVE_TYPES = {"BezierCurve2D", "NurbsCurve2D", "Polyline2D"}
+_JSON_VALUE_TYPES = {
+    "Instance", "Point2Array", "Point3Array", "Point4Array", "Color3Array", "Color4Array",
+    "IndexArray", "Index3Array", "Index4Array", "GeometryArray", "RealArray", "Transform4Array",
+    "Point2Matrix", "Point3Matrix", "Point4Matrix", "RealArray2", "Matrix2", "Matrix3", "Matrix4",
+    "Transform4",
+}
+
+
+@dataclass(frozen=True)
+class _GraphicSlot:
+    """Keep the declared name and kind outside the mutable PlantGL object."""
+
+    name: str
+    kind: str
+
+    def getName(self, value):
+        return self.name
+
+    def validate(self, value):
+        expected = _GRAPHIC_TYPES.get(self.kind)
+        if expected is None:
+            raise ValueError(f"Unknown graphic kind {self.kind!r} for parameter {self.name!r}")
+        if value is not None and (not isinstance(value, expected) or not value.isValid()):
+            raise ValueError(f"Parameter {self.name!r} requires a valid PlantGL {self.kind} value")
+
+    def to_json(self, value):
+        from openalea.plantgl.algo.jsonrep import to_json_rep
+
+        self.validate(value)
+        return {"type": "NativeGraphic", "name": self.name, "kind": self.kind,
+                "value": to_json_rep(value)}
+
+    def getObjectForLsysContext(self, value):
+        if self.kind == "function" and value is not None:
+            return pgl.QuantisedFunction(value)
+        return value
+
+
+def graphic_parameters(parameters):
+    """Return each graphic slot's category, declared kind and current editor value."""
+    result = {}
+    if parameters is not None:
+        for category_name, category in parameters.categories.items():
+            for name, (slot, value) in category.items.items():
+                if not isinstance(slot, _GraphicSlot):
+                    raise ValueError(f"Object {name!r} is missing a native graphic kind")
+                if name in result:
+                    raise ValueError(f"Duplicate parameter {name!r}")
+                slot.validate(value)
+                result[name] = (category_name, slot.kind, value)
+    return result
+
+
+def set_graphic_parameter(parameters, category_name, name, kind, value):
+    """Insert a native graphic value, or replace its value in the same category."""
+    slot = _GraphicSlot(name, kind)
+    slot.validate(value)
+    for existing_name, category in parameters.categories.items():
+        if name in category.scalars or (name in category.items and existing_name != category_name):
+            raise ValueError(f"Duplicate parameter {name!r}")
+        if name in category.items:
+            old_slot, _ = category.items[name]
+            if not isinstance(old_slot, _GraphicSlot) or old_slot.kind != kind:
+                raise ValueError(f"Cannot change the kind of parameter {name!r}")
+    parameters.get_category(category_name).add_item(slot, value)
+
+
+def _scene_type(name):
+    from openalea.plantgl import scenegraph as sg
+
+    value_type = getattr(sg, name, None)
+    return value_type if isinstance(value_type, type) and issubclass(value_type, pgl.SceneObject) else None
+
+
+def _prepare_graphic_json(value, directory):
+    """Validate constructors and rebase external resources before loading."""
+    if isinstance(value, list):
+        return [_prepare_graphic_json(item, directory) for item in value]
+    if not isinstance(value, dict):
+        return value
+    kind = value.get("type")
+    if not isinstance(kind, str) or (_scene_type(kind) is None and kind not in _JSON_VALUE_TYPES):
+        raise ValueError(f"Unsupported PlantGL JSON type {kind!r}")
+    prepared = {key: _prepare_graphic_json(item, directory) for key, item in value.items()}
+    if kind == "ImageTexture" and directory is not None:
+        filename = prepared.get("filename")
+        if isinstance(filename, str) and filename and not Path(filename).is_absolute():
+            prepared["filename"] = str(directory / filename)
+    return prepared
+
+
+def _graphic_from_json(raw, slot, directory=None):
+    from openalea.plantgl.algo.jsonrep import from_json_rep
+
+    if raw is None:
+        slot.validate(None)
+        return None
+    kind = raw.get("type") if isinstance(raw, dict) else None
+    expected = _GRAPHIC_TYPES.get(slot.kind)
+    value_type = _scene_type(kind) if isinstance(kind, str) else None
+    if expected is None or value_type is None or not issubclass(value_type, expected):
+        raise ValueError(f"Parameter {slot.name!r} requires PlantGL {slot.kind}, got {kind!r}")
+    try:
+        value = from_json_rep(_prepare_graphic_json(raw, directory))
+    except Exception as error:
+        raise ValueError(f"Invalid PlantGL object for parameter {slot.name!r}: {error}") from error
+    slot.validate(value)
+    return value
+
+
+def _decode_graphic_parameter(item, directory=None):
+    if item["type"] == "NativeGraphic":
+        slot = _GraphicSlot(item["name"], item["kind"])
+        raw = item["value"]
+    else:
+        kind = "geometry"
+        if item["type"] in _CURVE_TYPES:
+            kind = "function" if item.get("is_function") else "curve2d"
+        slot = _GraphicSlot(item["name"], kind)
+        raw = {key: value for key, value in item.items() if key != "is_function"}
+    return slot, _graphic_from_json(raw, slot, directory)
 
 
 def sidecar_path(filename):
@@ -67,18 +194,22 @@ def _validate_scalar(scalar, native_type=None):
 
 
 def parameter_overrides(parameters):
-    """Validate the scalar-only companion and return owning values for the engine."""
+    """Validate the companion and return values for a native model update."""
     if parameters is None:
         return {}
     if (parameters.color_list or parameters.execOptions or parameters.animation_timestep is not None
-            or any(parameters.credits.values()) or any(cat.items for cat in parameters.categories.values())):
-        raise ValueError("A C++ parameter companion can only contain scalar categories")
+            or any(parameters.credits.values())):
+        raise ValueError("A C++ parameter companion only supports named parameters in categories")
     overrides = {}
     for scalar in parameters.get_scalars():
         if scalar.name in overrides:
             raise ValueError(f"Duplicate parameter {scalar.name!r}")
         _validate_scalar(scalar)
         overrides[scalar.name] = scalar.value
+    for name, (_, _, value) in graphic_parameters(parameters).items():
+        if name in overrides:
+            raise ValueError(f"Duplicate parameter {name!r}")
+        overrides[name] = value
     return overrides
 
 
@@ -86,13 +217,18 @@ def validate_parameters(metadata, parameters):
     """Validate a companion against declarations reported by the model."""
     overrides = parameter_overrides(parameters)
     if parameters is not None:
+        for name in overrides:
+            if name not in metadata:
+                raise ValueError(f"Unknown parameter {name!r}")
         for scalar in parameters.get_scalars():
-            if scalar.name not in metadata:
-                raise ValueError(f"Unknown parameter {scalar.name!r}")
             native_type = metadata[scalar.name]["type"]
-            if not isinstance(scalar, _SCALAR_TYPES[native_type]):
+            if not isinstance(scalar, _SCALAR_TYPES.get(native_type, ())):
                 raise ValueError(f"Parameter {scalar.name!r} requires a {native_type} value")
             _validate_scalar(scalar, native_type)
+        for name, (_, kind, _) in graphic_parameters(parameters).items():
+            native_type = metadata[name]["type"]
+            if native_type != kind:
+                raise ValueError(f"Parameter {name!r} requires a {native_type} value, got {kind}")
     return overrides
 
 
@@ -125,10 +261,20 @@ def parameters_from_runtime(metadata, existing=None):
                 update.value = description["value"]
                 _validate_scalar(update, description["type"])
                 refreshed.add_scalar(update)
+            for name, (slot, _) in category.items.items():
+                description = remaining.pop(name)
+                value = copy.deepcopy(description["value"])
+                slot.validate(value)
+                refreshed.add_item(slot, value)
     for name, description in remaining.items():
-        scalar = _default_scalar(name, description)
-        scalar.category = parameters.default_category_name
-        parameters.get_category().add_scalar(scalar)
+        kind = description["type"]
+        if kind in _GRAPHIC_TYPES:
+            set_graphic_parameter(parameters, parameters.default_category_name,
+                                  name, kind, copy.deepcopy(description["value"]))
+        else:
+            scalar = _default_scalar(name, description)
+            scalar.category = parameters.default_category_name
+            parameters.get_category().add_scalar(scalar)
     return parameters
 
 
@@ -154,9 +300,8 @@ def _validate_document_contents(document):
         raise ValueError(f"Unknown parameter document field {min(unknown)!r}")
     if document["version"] != str(default_lpyjson_version):
         raise ValueError(f"Unsupported L-Py JSON version {document['version']!r}")
-    if (document.get("materials") or document.get("options") or document.get("credits")
-            or any(group["items"] for group in document.get("parameters", []))):
-        raise ValueError("A C++ parameter companion can only contain scalar categories")
+    if document.get("materials") or document.get("options") or document.get("credits"):
+        raise ValueError("A C++ parameter companion only supports named parameters in categories")
     categories, names = set(), set()
     for group in document.get("parameters", []):
         name = group["name"]
@@ -171,13 +316,33 @@ def _validate_document_contents(document):
             bounds = scalar.get("min"), scalar.get("max")
             if None not in bounds and not bounds[0] <= scalar["value"] <= bounds[1]:
                 raise ValueError(f"Value of parameter {name!r} is outside its range")
+        for item in group["items"]:
+            name = item["name"]
+            if name in names:
+                raise ValueError(f"Duplicate parameter {name!r}")
+            names.add(name)
+
+
+def _load_json(stream):
+    return json.load(stream, object_pairs_hook=_unique_json_object,
+                     parse_float=_finite_json_float, parse_constant=_finite_json_float)
+
+
+def read_graphic_object(filename, kind):
+    """Read one PlantGL JSON object for a declared graphic kind."""
+    path = Path(filename).absolute()
+    try:
+        with path.open(encoding="utf-8-sig") as stream:
+            return _graphic_from_json(_load_json(stream), _GraphicSlot(path.stem, kind), path.parent)
+    except (OSError, ValueError) as error:
+        raise ValueError(f"{path}: {error}") from error
 
 
 def read_parameters(filename):
-    """Read the scalar L-Py JSON companion, or return None for an absent file."""
+    """Read the L-Py JSON companion, or return None for an absent file."""
     from jsonschema.exceptions import ValidationError
 
-    path = sidecar_path(filename)
+    path = sidecar_path(filename).absolute()
     try:
         try:
             stream = path.open(encoding="utf-8-sig")
@@ -186,12 +351,12 @@ def read_parameters(filename):
                 raise
             return None
         with stream:
-            document = json.load(stream, object_pairs_hook=_unique_json_object,
-                                 parse_float=_finite_json_float, parse_constant=_finite_json_float)
+            document = _load_json(stream)
         LsystemParameters.validate_json_schema(document)
         _validate_document_contents(document)
         parameters = LsystemParameters()
-        parameters.retrieve_from_json_dict(document, validate=False)
+        parameters.retrieve_from_json_dict(
+            document, validate=False, item_decoder=lambda item: _decode_graphic_parameter(item, path.parent))
         parameter_overrides(parameters)
         return parameters
     except ValidationError as error:
@@ -201,7 +366,7 @@ def read_parameters(filename):
 
 
 def write_parameters(filename, parameters):
-    """Write the scalar companion in the L-Py JSON format via an atomic replacement."""
+    """Write the companion in the L-Py JSON format via an atomic replacement."""
     from jsonschema.exceptions import ValidationError
 
     path = sidecar_path(filename)
