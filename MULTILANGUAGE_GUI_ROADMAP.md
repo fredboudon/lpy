@@ -68,7 +68,7 @@ restent des critères de validation à chaque étape.
 | 4 — Paramètres C++ à chaud ✓ | Définir un contrat natif d'application et de lecture des paramètres. Vérifier l'ownership des valeurs et les points sûrs de mise à jour. | Validé : deux suites pytest complètes (791/791 chacune), CTest avec Python 3.12, 3.14 et sans bindings ; exemple avec changement scalaire sans recompilation ni callback Python et mesures de performance consignées dans le suivi. |
 | 5 — Contrôles et JSON ✓ | Réutiliser les scalaires, catégories et schémas de `LsystemParameters`. Définir le chargement et l'enregistrement des paramètres du document C++. | Session 4. Tester valeurs par défaut, types, aller-retour JSON, diagnostics et utilisation identique hors GUI. |
 | 6 — Objets graphiques ✓ | Connecter matériaux, courbes, fonctions et objets PlantGL au stockage et au transport natif. | Sessions 4 et 5. Vérifier rendu, durée de vie après remplacement et aller-retour des objets. |
-| 7 — Consolidation | Étendre les tests d'intégration, mesurer les régressions et documenter l'ajout d'un backend tiers. | Sessions 1 à 6. Tester les workflows des deux langages, la coexistence des onglets et la dérivation hors GUI. |
+| 7 — Consolidation ✓ | Étendre les tests d'intégration, mesurer les régressions et documenter l'ajout d'un backend tiers. | Sessions 1 à 6. Tester les workflows des deux langages, la coexistence des onglets et la dérivation hors GUI. |
 
 ## Références
 

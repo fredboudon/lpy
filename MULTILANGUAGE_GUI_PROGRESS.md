@@ -457,11 +457,60 @@ Studio, les tests et la documentation.
 `04bd4d8` ajoute le format JSON et `26afa70` le transport natif.
 Le commit d'intégration ajoute Studio, l'exemple et la documentation.
 
-## Reprise — Session 7
+## Session 7 — Consolidation
 
-Consolider les parcours Python et C++, leur coexistence dans Studio et les
-chargements hors interface. Mesurer les régressions et documenter l'ajout
-d'un backend tiers.
+- Le test de coexistence ouvre deux documents dont les déclarations de
+  langage priment sur les extensions. Il modifie un scalaire et un matériau
+  C++, sauvegarde le document C++ en arrière-plan avec un onglet Python
+  actif, puis rouvre les deux. Les mêmes arbres, scènes et couleurs sont
+  vérifiés dans Studio et avec les chargeurs hors interface.
+- Le test de registre vérifie qu'un identifiant de langage tiers résolu est
+  transmis à sa fabrique Studio et que son extension apparaît dans les
+  filtres. La résolution native est simulée dans ce test. Les fixtures
+  CTest couvrent séparément le registre natif et la dérivation d'un backend
+  minimal. [Guide d'intégration d'un backend tiers](doc/extension/studio.rst).
+- Sol 6.2 Medium a ajouté les tests d'intégration. Un second Sol 6.2 Medium
+  a rédigé le guide et un troisième a effectué la revue indépendante.
+  La revue a conduit à vérifier le succès de chaque contrôle de cache
+  chronométré. Aucun changement de production n'a été nécessaire.
+
+### Mesures de régression
+
+Comparaison des builds Release `349cae0` (session 5) et `4866bdf`
+(session 6) sur le même Mac arm64. Python 3.12, environnement
+`plantgl-devel`, `/usr/bin/c++` et SDK 14.5 pour les deux. Le script
+[studio_workflows.py](benchmarks/backend-performance/studio_workflows.py)
+est exécuté sur les kernels isolés dans l'ordre référence, Studio,
+Studio, référence. Chaque exécution prend neuf mesures par opération.
+La dérivation utilise 20 000 modules et cinq pas. Les nombres sont les
+médianes des médianes de ces deux passages, en millisecondes.
+
+| Opération | Référence | Studio |
+| --- | ---: | ---: |
+| Dérivation Python | 81,070 | 81,485 |
+| Dérivation C++ | 50,467 | 50,337 |
+| Revalidation du cache C++ | 184,342 | 176,603 |
+| Chargement d'un artefact C++ | 41,340 | 40,625 |
+| Interprétation PlantGL de 63 formes | 0,223 | 0,222 |
+
+Les plages observées se chevauchent pour les cinq opérations.
+Ce scénario ne montre pas de ralentissement net. L'interprétation mesure
+la construction CPU de la scène, hors OpenGL. Le chargement exclut le
+déchargement. La revalidation du cache inclut le prétraitement effectué
+en arrière-plan dans Studio. Le scénario commun aux deux versions n'isole
+pas le coût des fonctions ou des copies d'objets PlantGL.
+
+### Vérifications
+
+- CTest 11/11 avec bindings dans les deux environnements Python. CTest
+  9/9 sans bindings, dont le registre et le backend d'exemple natifs.
+  Les deux tests d'intégration nouveaux passent sous Python 3.12 et 3.14.
+- Les suites Python complètes passent à 847 tests dans chacun des deux
+  environnements (344 avertissements, aucun échec). Le test historique
+  `test/test_ui.py` est exclu comme en CI.
+- Les exemples et références du guide ont été vérifiés à partir du dépôt.
+  Sphinx et docutils sont absents des environnements locaux consultés.
+  Le rendu complet de la documentation reste à vérifier.
 
 ### Environnement de validation
 

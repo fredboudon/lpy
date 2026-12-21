@@ -13,6 +13,7 @@ See :doc:`/api/cpp/core` for the public tree and registry interfaces.
    /backend-execution-contract
    /user/minimal_backend
    adapters
+   studio
 
 Checking backend parity
 -----------------------
