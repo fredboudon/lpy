@@ -10,6 +10,7 @@
 #include <QStandardPaths>
 #include <filesystem>
 #include <fstream>
+#include <limits>
 
 #ifdef Q_OS_WIN
 #include <windows.h>
@@ -85,6 +86,40 @@ public:
 #endif
 };
 
+enum class CompilerStyle { Gnu, Msvc, ClangCl };
+
+CompilerStyle compilerStyle(const QString& compiler)
+{
+    const auto name = QFileInfo(compiler).completeBaseName().toLower();
+    if (name == "cl") return CompilerStyle::Msvc;
+    if (name == "clang-cl") return CompilerStyle::ClangCl;
+    return CompilerStyle::Gnu;
+}
+
+std::string compilerOutputUtf8(const QByteArray& output, CompilerStyle style)
+{
+    // The exception text crosses the Python binding as UTF-8. Preserve UTF-8
+    // diagnostics as-is, but never forward undecoded compiler output bytes.
+    const auto utf8 = QString::fromUtf8(output);
+    if (utf8.toUtf8() == output) return utf8.toStdString();
+#ifdef Q_OS_WIN
+    if (style != CompilerStyle::Gnu && output.size() <= (std::numeric_limits<int>::max)()) {
+        // MSVC writes diagnostics in the OEM code page when redirected, even
+        // when /utf-8 selects the source and execution character sets.
+        const auto size = static_cast<int>(output.size());
+        const auto count = MultiByteToWideChar(CP_OEMCP, 0, output.constData(), size, nullptr, 0);
+        if (count > 0) {
+            std::wstring wide(count, L'\0');
+            if (MultiByteToWideChar(CP_OEMCP, 0, output.constData(), size, wide.data(), count) == count)
+                return QString::fromStdWString(wide).toStdString();
+        }
+    }
+#else
+    (void)style;
+#endif
+    return QString::fromLocal8Bit(output).toStdString();
+}
+
 void runCompiler(const QString& compiler, const QStringList& arguments, const QDir& workingDirectory,
                  const QProcessEnvironment& environment, const std::atomic<bool>& cancelled)
 {
@@ -111,17 +146,7 @@ void runCompiler(const QString& compiler, const QStringList& arguments, const QD
     }
     if (cancelled) throw std::runtime_error("C++ compilation cancelled");
     if (process.exitStatus() != QProcess::NormalExit || process.exitCode() != 0)
-        throw std::runtime_error("C++ compilation failed:\n" + process.readAll().toStdString());
-}
-
-enum class CompilerStyle { Gnu, Msvc, ClangCl };
-
-CompilerStyle compilerStyle(const QString& compiler)
-{
-    const auto name = QFileInfo(compiler).completeBaseName().toLower();
-    if (name == "cl") return CompilerStyle::Msvc;
-    if (name == "clang-cl") return CompilerStyle::ClangCl;
-    return CompilerStyle::Gnu;
+        throw std::runtime_error("C++ compilation failed:\n" + compilerOutputUtf8(process.readAll(), compilerStyle(compiler)));
 }
 
 QStringList compilerFlags(CompilerStyle style)

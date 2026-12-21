@@ -2,6 +2,7 @@ import os
 from pathlib import Path
 import sys
 import shutil
+import shlex
 from time import monotonic, sleep
 from types import SimpleNamespace
 
@@ -470,6 +471,23 @@ def test_recovery_resolves_the_selected_backup_source(studio, tmp_path, monkeypa
     assert not errors
 
 
+def write_compiler_gate(driver, compiler, calls, release, python):
+    # Conda-build's test prefix can exceed the kernel's shebang length limit.
+    # A short POSIX shebang plus exec also supports interpreter paths with spaces.
+    script = (
+        "import os, sys, time\n"
+        f"if '-E' in sys.argv: os.execv({compiler!r}, [{compiler!r}, *sys.argv[1:]])\n"
+        f"with open({str(calls)!r}, 'a') as log: log.write('compile\\n')\n"
+        "deadline = time.monotonic() + 30\n"
+        f"while not os.path.exists({str(release)!r}):\n"
+        "    if time.monotonic() > deadline: sys.exit(1)\n"
+        "    time.sleep(0.01)\n"
+        f"os.execv({compiler!r}, [{compiler!r}, *sys.argv[1:]])\n"
+    )
+    driver.write_text(f'#!/bin/sh\nexec {shlex.quote(python)} -c {shlex.quote(script)} "$@"\n', encoding="utf-8")
+    driver.chmod(0o755)
+
+
 @pytest.fixture
 def compiler_gate(tmp_path, monkeypatch):
     """Hold the real compiler at a deterministic point while Qt processes events."""
@@ -480,23 +498,32 @@ def compiler_gate(tmp_path, monkeypatch):
     calls = tmp_path / "compiler calls"
     release = tmp_path / "release compiler"
     driver = tmp_path / "c++"
-    driver.write_text(
-        f"#!{sys.executable}\n"
-        "import os, sys, time\n"
-        f"if '-E' in sys.argv: os.execv({compiler!r}, [{compiler!r}, *sys.argv[1:]])\n"
-        f"with open({str(calls)!r}, 'a') as log: log.write('compile\\n')\n"
-        "deadline = time.monotonic() + 30\n"
-        f"while not os.path.exists({str(release)!r}):\n"
-        "    if time.monotonic() > deadline: sys.exit(1)\n"
-        "    time.sleep(0.01)\n"
-        f"os.execv({compiler!r}, [{compiler!r}, *sys.argv[1:]])\n"
-    )
-    driver.chmod(0o755)
+    write_compiler_gate(driver, compiler, calls, release, sys.executable)
     monkeypatch.setenv("CXX", str(driver))
     try:
         yield calls, release
     finally:
         release.touch()
+
+
+@pytest.mark.skipif(os.name == "nt", reason="Uses a POSIX compiler wrapper")
+def test_compiler_gate_supports_long_interpreter_paths(tmp_path, monkeypatch):
+    compiler = shutil.which(os.environ.get("CXX", "c++"))
+    assert compiler
+    directory = tmp_path / ("placeholder" * 14) / ("placeholder" * 14)
+    directory.mkdir(parents=True)
+    python = directory / "python with spaces"
+    python.write_text(f'#!/bin/sh\nexec {shlex.quote(sys.executable)} "$@"\n', encoding="utf-8")
+    python.chmod(0o755)
+    assert len(os.fsencode(python)) > 256
+    calls, release, driver = (tmp_path / name for name in ("compiler calls", "release compiler", "c++"))
+    release.touch()
+    write_compiler_gate(driver, compiler, calls, release, str(python))
+    monkeypatch.setenv("CXX", str(driver))
+    job = lpy.CppCompilation(model_source(3), "")
+    job.compile()
+    assert job.load().axiom[0].args == [3]
+    assert calls.read_text().splitlines() == ["compile"]
 
 
 @pytest.mark.parametrize("operation", ["edit", "stop", "close", "save_as"])

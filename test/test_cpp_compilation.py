@@ -70,6 +70,19 @@ def test_compilation_reports_diagnostics_and_rejects_cancelled_jobs():
 
 
 @pytest.mark.skipif(os.name == "nt", reason="Uses a POSIX compiler wrapper")
+def test_invalid_utf8_compiler_output_still_raises_runtime_error(tmp_path, monkeypatch):
+    compiler = tmp_path / "compiler"
+    compiler.write_text("#!/bin/sh\nprintf 'diagnostic: invalid byte \\377\\n' >&2\nexit 1\n")
+    compiler.chmod(0o700)
+    monkeypatch.setenv("CXX", str(compiler))
+    job = lpy.CppCompilation("Axiom: F\n", "modèle.lcpp")
+    with pytest.raises(RuntimeError, match="C\\+\\+ compilation failed") as error:
+        job.compile()
+    assert "modèle.lcpp" in str(error.value)
+    assert "diagnostic: invalid byte" in str(error.value)
+
+
+@pytest.mark.skipif(os.name == "nt", reason="Uses a POSIX compiler wrapper")
 def test_compile_releases_gil_and_cancellation_removes_temporary_build(tmp_path, monkeypatch):
     marker = tmp_path / "started"
     compiler = tmp_path / "waiting compiler"

@@ -564,3 +564,46 @@ with TemporaryDirectory() as tmp:
                     "--ignore=test/test_ui.py"], env=env, check=True)
 PY
 ```
+
+## Revue de la CI de la PR #52 — 21 décembre 2026
+
+Les deux workflows ont construit leurs binaires ; les échecs des jobs
+terminés proviennent des tests, pas de la résolution des dépendances Conda
+ni de la compilation CMake du projet.
+
+- [Backend CI](https://github.com/fredboudon/lpy/actions/runs/50767433174) :
+  Linux et macOS Intel réussissent avec et sans bindings ; Windows réussit
+  sans bindings. Windows avec Python : 810 tests réussis, 33 ignorés et
+  quatre échecs de diagnostics C++ sur des noms contenant des accents.
+- [OpenAlea CI](https://github.com/fredboudon/lpy/actions/runs/50767434219) :
+  macOS Intel réussit ; Windows rencontre les quatre mêmes échecs (772
+  réussites, 33 ignorés) ; Ubuntu rencontre 14 échecs (781 réussites,
+  14 ignorés) dans les tests qui utilisent `compiler_gate`. Les jobs macOS
+  ARM annulés ne fournissent pas de résultat ni de journal exploitable.
+- **Windows.** `cl.exe` renvoie notamment l'octet OEM `0x8a` pour `è` dans
+  les diagnostics. Le transfert brut des octets vers Python provoque une
+  `UnicodeDecodeError` au lieu du `RuntimeError` attendu. La sortie du
+  compilateur est maintenant convertie en UTF-8 : UTF-8 valide préservé,
+  décodage OEM pour les diagnostics Microsoft non UTF-8, puis fallback
+  sur l'encodage local. Les tests existants conservent leurs assertions
+  sur le chemin Unicode et la ligne. Un test POSIX ajoute une sortie
+  volontairement non UTF-8.
+- **Ubuntu / paquet Conda.** Le préfixe de test Conda mesure 253 caractères,
+  soit plus de 256 avec `/bin/python`. Le shebang `#!{sys.executable}` du
+  faux driver dépasse la limite du noyau ; `QProcess` signale donc
+  `execve: Exec format error`, avant tout appel au compilateur. Le driver
+  utilise maintenant `#!/bin/sh` puis `exec` vers l'interpréteur Python
+  avec des arguments protégés. Le comptage, la barrière de compilation et
+  l'annulation restent identiques. Un nouveau test reproduit un chemin
+  d'interpréteur de plus de 256 octets contenant des espaces.
+
+Aucune exclusion supplémentaire dans les suites et aucun changement des
+workflows ou de la recette Conda ne sont nécessaires pour ces causes.
+
+Validation locale après reconstruction Release sur macOS ARM : CTest
+11/11 en Python 3.12 et 3.14, 9/9 sans bindings ; 77 tests ciblés réussis
+en Python 3.12, dont les deux nouveaux cas et les parcours Studio concernés.
+La suite pytest complète Python 3.14 (hors `test/test_ui.py`, comme en CI)
+passe avec 849 réussites, 344 avertissements et aucun échec (192,41 s).
+Le décodage OEM de Windows et le paquet Conda Linux doivent encore être
+confirmés par les prochains jobs de CI.
