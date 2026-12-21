@@ -34,6 +34,20 @@ apply production rules and ``sceneInterpretation(tree)`` to apply
 interpretation rules and run the PlantGL turtle. Use ``interpret(tree)``
 to obtain the command tree.
 
+Edit and run in L-Py Studio
+==========================
+
+Choose **File → New C++ model** or open the branching model above. Python
+and C++ models can be open in the same window. Studio chooses the backend
+from the file suffix and gives an explicit ``%language`` declaration
+priority. The C++ editor saves UTF-8 source and uses ``//`` for line comments.
+
+Choose **Run** to compile and derive the current editor contents and display
+the resulting PlantGL scene. Compiler diagnostics point to the original
+model path and line. If you edit the language declaration, Studio applies
+the new backend on execution or saving while keeping the editor's undo history.
+Use **Save As** to give a new model its ``.lcpp`` filename.
+
 Host code and typed arguments
 =============================
 

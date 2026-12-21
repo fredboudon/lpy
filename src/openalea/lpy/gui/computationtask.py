@@ -99,23 +99,31 @@ class ComputationTaskManager(QObject):
         self.releaseCR()
         self.killedTask.emit(ct) 
         self.clear()
-    def registerTask(self,task):
+    def registerTask(self,task, *, threaded=True):
         if self.computationThread is None:
-            if self.with_thread:
+            if self.with_thread and threaded:
                 task.finished.connect(self.finalizeTask)
                 if QT_VERSION <= 4:
                     task.terminated.connect(self.abortTask) 
                 self.computationThread = task
-                task.initialize()
-                task.start()
+                try:
+                    task.initialize()
+                    task.start()
+                except BaseException:
+                    self.computationThread = None
+                    try:
+                        self.graberror()
+                    finally:
+                        self.releaseCR()
             else:
               try:
                 self.computationThread = task
                 task.apply()
               except :
                 self.graberror()
-              self.computationThread = None
-              self.releaseCR()
+              finally:
+                self.computationThread = None
+                self.releaseCR()
               self.endTask.emit(task) 
     def acquireCR(self):
         """ acquire computation ressources """

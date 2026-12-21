@@ -14,7 +14,7 @@ default_credits = {'__authors__'    : '' ,
 default_lpycode_version = 1.2
 default_lpyjson_version = 1.0
 
-scalartypemap = { int : 'Integer', float :'Float', bool : 'Bool'}
+scalartypemap = { int : 'Integer', float :'Float', bool : 'Bool', str : 'String'}
 graphictypemap = { pgl.NurbsCurve2D : 'Curve2D', pgl.BezierCurve2D : 'Curve2D', pgl.Polyline2D : 'Curve2D', pgl.NurbsPatch : 'NurbsPatch', pgl.NurbsPatch3D : 'NurbsPatch3D'}
 
 defaultturtlecolorlist = pgl.PglTurtle().getColorList()
@@ -100,7 +100,7 @@ class LsystemParameters:
             return False
 
     def check_validity(self):
-        from openalea.lpy.gui.abstractobjectmanager import AbstractObjectManager
+        from .native import _GraphicSlot
         assert isinstance(self.execOptions, dict)
         assert isinstance(self.credits, dict)
         if not self.animation_timestep is None:
@@ -112,7 +112,11 @@ class LsystemParameters:
             assert isinstance(category.info, dict)
             assert 'name' in category.info
             for pmanager, pvalue in category.items.values():
-                assert isinstance(pmanager, AbstractObjectManager)
+                if isinstance(pmanager, _GraphicSlot):
+                    pmanager.validate(pvalue)
+                else:
+                    from openalea.lpy.gui.abstractobjectmanager import AbstractObjectManager
+                    assert isinstance(pmanager, AbstractObjectManager)
             for value in category.scalars.values():
                 assert isinstance(value, BaseScalar)
 
@@ -544,7 +548,8 @@ class LsystemParameters:
                     for manager,obj in category.items.values():
                         init_txt += indentation+'context["'+manager.getName(obj)+'"] = '+manager.writeObjectToLsysContext(obj) + '\n'
                     for scalar in category.scalars.values():
-                        init_txt += indentation+'context["'+scalar.name+'"] = '+str(scalar.value) + '\n'
+                        value = repr(scalar.value) if isinstance(scalar, StringScalar) else str(scalar.value)
+                        init_txt += indentation+'context["'+scalar.name+'"] = '+value + '\n'
         return init_txt
 
     def _generate_scalars_py_code(self, indentation = '\t', version = default_lpycode_version):
@@ -562,7 +567,7 @@ class LsystemParameters:
                 txt += indentation+key+' = '+repr(str(value))+'\n'
         return txt
 
-    def generate_json_parameter_dict(self):
+    def generate_json_parameter_dict(self, *, validate=True):
         import openalea.plantgl.algo.jsonrep as jrep
 
         parameters = OrderedDict()
@@ -599,33 +604,40 @@ class LsystemParameters:
             'parameters': list(parameters.values()),
             'credits': {key: value for key,value in self.credits.items() if value != ''}
         }
-        assert LsystemParameters.is_valid_schema(result)
+        if validate:
+            assert LsystemParameters.is_valid_schema(result)
         return result
 
     @staticmethod
-    def is_valid_schema(obj):
-        # TODO: load files only once
-        import os, json, jsonschema
-        is_valid = False
-        schema_path = os.path.join(os.path.dirname(__file__), 'schema')
-        with open(os.path.join(schema_path, 'lpy.json'), 'r') as schema_file:
-            try:
-                schema = json.loads(schema_file.read())
-            except json.JSONDecodeError as e:
-                print(e)
-            resolver = jsonschema.RefResolver(f'file:///{schema_path}/', schema)
-            try:
-                jsonschema.validate(obj, schema, format_checker=jsonschema.Draft7Validator.FORMAT_CHECKER, resolver=resolver)
-                is_valid = True
-            except jsonschema.exceptions.ValidationError as e:
-                print('L-Py schema validation failed:', e.message)
-            except Exception as e:
-                print('JSON schema resolution or validation error:', e)
-        return is_valid
+    def validate_json_schema(obj):
+        import json
+        from pathlib import Path
+        import jsonschema
 
-    def retrieve_from_json_dict(self, obj):
+        schema_path = Path(__file__).resolve().with_name('schema')
+        with (schema_path / 'lpy.json').open(encoding='utf-8') as stream:
+            schema = json.load(stream)
+        resolver = jsonschema.RefResolver(schema_path.as_uri() + '/', schema)
+        jsonschema.validate(obj, schema, format_checker=jsonschema.Draft7Validator.FORMAT_CHECKER,
+                            resolver=resolver)
+
+    @staticmethod
+    def is_valid_schema(obj):
+        from jsonschema.exceptions import ValidationError
+
+        try:
+            LsystemParameters.validate_json_schema(obj)
+        except ValidationError as error:
+            print('L-Py schema validation failed:', error.message)
+        except Exception as error:
+            print('JSON schema resolution or validation error:', error)
+        else:
+            return True
+        return False
+
+    def retrieve_from_json_dict(self, obj, *, validate=True, item_decoder=None):
         import openalea.plantgl.algo.jsonrep as jrep
-        if not LsystemParameters.is_valid_schema(obj):
+        if validate and not LsystemParameters.is_valid_schema(obj):
             return False
         version = obj.get('version',default_lpyjson_version)
         self.credits.update(obj.get('credits',{}))
@@ -640,12 +652,12 @@ class LsystemParameters:
 
         materials = {}
         for jmat in obj.get('materials',[]):
-            idx = jmat['index']
-            del jmat['index']
+            jmat = jmat.copy()
+            idx = jmat.pop('index')
             materials[idx] = jrep.from_json_rep(jmat)
         self.color_list = materials
         parameters = obj.get('parameters',[])
-        managers = self.get_graphicalparameter_managers()
+        managers = None
         for pset in parameters:
             pinfo = {}
             for propname in pset:
@@ -657,11 +669,19 @@ class LsystemParameters:
 
             pitems = []
             for v in pset['items']:
+                if item_decoder is not None:
+                    pitems.append(item_decoder(v))
+                    continue
+                if v['type'] == 'NativeGraphic':
+                    from .native import _decode_graphic_parameter
+                    pitems.append(_decode_graphic_parameter(v))
+                    continue
+                if managers is None:
+                    managers = self.get_graphicalparameter_managers()
                 managername = None
-                if 'is_function' in v:
-                    if v['is_function']:
-                        managername = 'Function'
-                    del v['is_function']
+                v = v.copy()
+                if v.pop('is_function', False):
+                    managername = 'Function'
                 obj = jrep.from_json_rep(v)
                 if managername is None:
                     managername = graphictypemap[type(obj)]

@@ -10,6 +10,26 @@
 namespace lpy::core::render {
 namespace detail {
 
+template<class Context>
+class AnimationScope {
+public:
+    explicit AnimationScope(Context& context) : context_(context) {
+        context_.enableEarlyReturn(false);
+        context_.setAnimationEnabled(true);
+    }
+
+    ~AnimationScope() {
+        context_.setAnimationEnabled(false);
+        context_.enableEarlyReturn(false);
+    }
+
+    AnimationScope(const AnimationScope&) = delete;
+    AnimationScope& operator=(const AnimationScope&) = delete;
+
+private:
+    Context& context_;
+};
+
 template<class Context, class Derive, class Display, class Finish>
 AxialTree runFrames(Context& context, const AxialTree& source, std::size_t start, std::size_t count,
                     bool stopAfterInitialFrame, Derive derive, Display display, Finish finish) {
@@ -17,15 +37,7 @@ AxialTree runFrames(Context& context, const AxialTree& source, std::size_t start
         throw std::overflow_error("LPy frame number exceeds the supported range");
 
     ContextMaintainer<Context> scope(&context);
-    context.enableEarlyReturn(false);
-    context.setAnimationEnabled(true);
-    struct ResetAnimation {
-        Context& context;
-        ~ResetAnimation() {
-            context.setAnimationEnabled(false);
-            context.enableEarlyReturn(false);
-        }
-    } reset{context};
+    AnimationScope animation(context);
 
     auto tree = source;
     display(tree, false);
@@ -75,6 +87,31 @@ void recordFrames(Context& context, const std::string& prefix, const AxialTree& 
 template<class Backend>
 class FrameExecution {
 public:
+    struct PreparedFrame {
+        AxialTree tree;
+        PGL::ScenePtr scene;
+        bool stopped;
+    };
+
+    // Let an event loop schedule frames and publish them after all native hooks finish.
+    PreparedFrame prepareAnimationFrame(const AxialTree& source, std::optional<std::size_t> step) {
+        auto& system = backend();
+        [[maybe_unused]] auto lock = system.acquireExecutionLock();
+        auto& context = system.backendContext();
+        ContextMaintainer scope(&context);
+        detail::AnimationScope animation(context);
+
+        auto tree = step ? system.deriveFrame(source, *step, true) : source;
+        PGL::ScenePtr scene;
+        if (!step || context.isFrameDisplayed()) {
+            scene = system.lastComputedScene_.reuseOrCompute(step.has_value(), [&] {
+                return system.sceneForWorkingTree(tree);
+            });
+            system.postDraw(tree);
+        }
+        return {std::move(tree), std::move(scene), context.isEarlyReturnEnabled()};
+    }
+
     AxialTree animate() { return animateFrom(nullptr, std::nullopt, 0, std::nullopt); }
     AxialTree animate(double dt) { return animateFrom(nullptr, dt, 0, std::nullopt); }
     AxialTree animate(double dt, std::size_t count) { return animate(dt, 0, count); }

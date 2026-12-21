@@ -77,6 +77,35 @@ def test_load_model_uses_the_header_or_the_legacy_extension(tmp_path, suffix, he
 
 
 @pytest.mark.parametrize(
+    "filename, header, fallback, expected",
+    [
+        ("modèle.lpy", "", "", "python"),
+        ("modèle.lcpp", "", "python", "cpp"),
+        ("modèle.lpy", "%language: cpp\n", "python", "cpp"),
+        ("modèle.lcpp", "\ufeff%language: python\r\n", "", "python"),
+        ("draft.model", "", "python", "python"),
+    ],
+)
+def test_resolve_model_language_reads_an_uncompiled_buffer(tmp_path, filename, header, fallback, expected):
+    source = header + "this source is incomplete and cannot be loaded\nAxiom:"
+    assert lpy.resolve_model_language(source, tmp_path / filename, fallback) == expected
+
+
+@pytest.mark.parametrize(
+    "source, fallback, diagnostic",
+    [
+        ("Axiom: F", "", "cannot determine the model language"),
+        ("Axiom: F", "missing", "unknown model backend 'missing'"),
+        ("%language: missing\n", "python", "line 1: unknown model backend 'missing'"),
+        ("%language: cpp\n%language: python\n", "python", "line 2: duplicate %language"),
+    ],
+)
+def test_resolve_model_language_reports_selection_errors(source, fallback, diagnostic):
+    with pytest.raises(ValueError, match=diagnostic):
+        lpy.resolve_model_language(source, fallback=fallback)
+
+
+@pytest.mark.parametrize(
     "source, diagnostic",
     [
         ("%language: unknown\nAxiom: F\n", r"line 1: unknown model backend 'unknown'"),

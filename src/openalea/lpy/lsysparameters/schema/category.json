@@ -18,6 +18,9 @@
                     },
                     {
                         "$ref": "curve.json"
+                    },
+                    {
+                        "$ref": "native-graphic.json"
                     }
                 ]
             }
@@ -31,6 +34,9 @@
                     },
                     {
                         "$ref": "number.json"
+                    },
+                    {
+                        "$ref": "string.json"
                     }
                 ]
             }

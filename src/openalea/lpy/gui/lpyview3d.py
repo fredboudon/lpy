@@ -36,10 +36,7 @@ class LpyView3D (ParentClass):
                 if bbx and hasPyQGLViewer: 
                     self.camera().setSceneBoundingBox(*bbx2qgl(bbx))
                     self.showEntireScene()
-                    self.update()
-                else: print('error computing bbox')
-        else :
-            self.update()
+        self.update()
     def draw(self):        
         if self.scene and self.glrenderer.beginSceneList():
             self.glrenderer.beginProcess()
@@ -56,17 +53,15 @@ class LpyView3D (ParentClass):
         self.glrenderer.renderingMode = modemap[flag]
     def showMessage(self,txt,timeout=0):
         self.displayMessage(txt,timeout)
-    def saveTSnapshot(self,fname):
-        self.saveSnapshot(fname,True)
-        # e = qt.QtCore.QEvent(qt.QtCore.QEvent.MaxUser-1)
-        # e.fname = fname
-        # qt.QtCore.QCoreApplication.sendEvent(self,e)
-    # def event(self,e):
-        # if e.type() == qt.QtCore.QEvent.MaxUser-1:
-            ## self.grabFrameBuffer(True).save(e.fname)
-            # self.saveSnapshot(e.fname)
-            # return True
-        # else: return QGLViewer.event(self,e)
+    def saveToSnapshot(self, fname):
+        # display() schedules a paint. Render the current scene before reading
+        # its framebuffer, even when several recording frames run back to back.
+        self.repaint()
+        grab = getattr(self, 'grabFramebuffer', None) or self.grabFrameBuffer
+        if not grab().save(fname):
+            raise OSError(f"Could not save frame to '{fname}'")
+
+    saveTSnapshot = saveToSnapshot
 
 if not hasPyQGLViewer:
     def paintGL(self):

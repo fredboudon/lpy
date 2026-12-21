@@ -93,6 +93,21 @@ ParserInput(value):
     assert from_file.derive()[0].args == [8]
 
 
+@pytest.mark.parametrize("filename", [None, "modèle édité.lcpp", 'modèle "cité" \\ édité.lcpp'])
+def test_native_compiler_diagnostic_uses_buffer_filename(tmp_path, filename):
+    system = LsystemCpp()
+    if filename is not None:
+        system.filename = str(tmp_path / filename)
+    label = system.filename or "<string>"
+
+    with pytest.raises(RuntimeError, match="C\\+\\+ compilation failed") as error:
+        system.setCode("// Edited buffer\n\nconstexpr int distance = missing_value;\nAxiom: F(distance)\n")
+
+    diagnostics = str(error.value).splitlines()[1:]
+    locations = (f"{label}:3:", f"{label}(3)", f"{label}(3,")
+    assert any(line.startswith(locations) and "missing_value" in line for line in diagnostics)
+
+
 @pytest.mark.parametrize(("system_type", "extension"), [(lpy.Lsystem, ".lpy"), (LsystemCpp, ".lcpp")])
 def test_system_loads_axiom_without_rules(tmp_path, system_type, extension):
     source = "Axiom: A(41)\n"

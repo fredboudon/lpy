@@ -27,6 +27,7 @@ license-files = ["LICEN[CS]E*"]
 readme = "README.rst"
 dynamic = ["version"]
 dependencies = [
+  "jsonschema",
   "pandas",
   "scipy",
 ]

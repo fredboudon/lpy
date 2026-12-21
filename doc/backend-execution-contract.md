@@ -28,6 +28,10 @@ specific return type can pass a wrapper to registration. An explicit leading
 header against the chosen backend when a caller invokes `read` or
 `setCode` on a concrete system.
 
+`resolveLanguage(source, filename)` uses the same lookup as `loadSource`
+without invoking a loader. A caller can supply a registered fallback language
+for source with no declaration and no recognized suffix.
+
 | Hook | Contract |
 | --- | --- |
 | `Context& backendContext() const` | Return a stable mutable lvalue derived from `LsysContext`, owned by the system or otherwise valid throughout every operation. Use `LsysContextWithProduction` for `nproduce`. Scoped operations activate it and restore the previous context on return or exception. |
@@ -47,6 +51,155 @@ checkpoints.
 
 The [load traces](developer/parsing-and-loading.rst) show how the built-in
 backends preserve source locations and apply these two reload strategies.
+
+### Compiling a native Studio document
+
+Create a `CppCompilation(source, filename)` on the model thread to capture the
+parser's module names and the compiler environment. Call `compile()` once on a
+worker. It prepares the source and build plan and runs the toolchain. The Python
+binding releases the GIL for this operation and for `cached.isCurrent(candidate)`.
+A candidate captures inputs for a new request. Keep the prepared compilation
+alive while checking or loading it.
+
+Call `load()` on the constructing thread. Each load owns a separate copy of the
+compiled library, so a new Run can reset C++ globals and context state without
+recompilation. Step and a resumed animation use their existing engine and tree.
+Rules, hooks and typed native values retain ownership of the library whose
+functions they call. A build failure leaves the previously displayed engine,
+tree and scene available.
+
+The cache is per document, not a persistent binary cache. Reuse requires the
+same source, filename, relevant module-name resolution, compiler driver path
+and contents, compiler environment, model include directory, and preprocessed
+source digest. Re-running preprocessing at the original generated source path
+detects changes even when header timestamps are preserved, an earlier include
+directory gains a header, or `__has_include` changes. The compiler builds the
+very snapshot that was hashed, so edits between preprocessing and code
+generation cannot produce a falsely validated library. A driver replaced
+during compilation makes the result non-cacheable. If validation is unavailable
+(for example with implicit MSVC `CL` options), Run and Rewind rebuild; a
+continuation may still use the already loaded engine for its existing tree.
+Changes to downstream toolchain binaries or external libraries that leave the
+driver and preprocessed output unchanged are not tracked.
+
+Studio serializes compilations per window. It associates each request with the
+simulation, document generation, source and filename. Editing, closing, changing
+the path or stopping invalidates the request before cancellation. A background
+tab can finish compiling. Studio checks the document snapshot before delivering
+results or diagnostics, and revalidates successful background builds before
+execution. Timed frames, library loading, derivation, native hooks and viewer
+operations execute on the Qt thread. Stop can cancel a build or the next
+animation frame. On Unix cancellation terminates the compiler process group;
+on Windows Studio discards the result and waits for the compiler to finish.
+A running native call returns at its own boundary.
+
+### Native runtime parameters
+
+Declare a parameter at namespace scope in a compiled C++ model.
+
+```cpp
+LPY_PARAMETER(double, growthRate, 1.0);
+```
+
+The declaration exposes a typed const reference named `growthRate` backed by
+a writable slot in the model library. Each independent load owns its slots
+and its ordinary C++ globals. Rules, hooks and interpretation code read the
+reference directly with no per-rule host callback or name lookup. This
+mechanism works in builds without Python bindings.
+
+The host exchanges owning scalar values through `core::RuntimeParameterValue`,
+a variant of `bool`, signed and unsigned 64-bit integers, `double` and
+`std::string`. Models may declare bool, signed or unsigned integer types up to
+64 bits, float, double and std::string. Bool requires a boolean. Integers
+require an integer within the destination type's range. Real updates require
+real (not integer) values representable as finite float or double; declarations
+may use integer default expressions. Text updates require a string (UTF-8
+when crossing the Python API). An invalid name or value rejects the whole
+batch before any slot changes.
+
+| Method | Contract |
+| --- | --- |
+| `runtimeParameters()` | Return owning metadata snapshots. C++ returns a vector of records with name, default and current scalar values. The scalar variant identifies the value type. Python returns a dict keyed by parameter name whose entries have `type`, `default` and `value` fields. |
+| `runtimeParameterValues()` | Return the current values as a C++ name-to-value map or Python dict. |
+| `runtimeParameter(name)` | Return the current scalar for a known name. |
+| `setRuntimeParameter(name, value)` | Apply a single update. |
+| `setRuntimeParameters(values)` | Validate and apply a C++ map or Python dict atomically. |
+
+`CppCompilation.load()` starts from the library defaults. The C++ overload
+accepts a map of overrides, and Python accepts an optional overrides dict.
+The model's C++ static initialization, including default expressions, runs
+when its library loads, before the overrides are applied. Load then applies
+overrides before staged initialization evaluates the axiom, numeric directives,
+static rule successors and fixed pattern expressions.
+Changing a live slot affects later reads by dynamic rules, hooks and
+interpretation. Previously constructed axioms, trees and static successors
+keep their values, and fixed patterns and numeric directives retain their
+load-time values. A successful update clears the cached scene. Setters only
+write the declared slots. Model code must not cast away constness or
+retain string buffers/references to elements across parameter updates.
+
+For a new Studio Run or Rewind using the same compiled artifact, Studio passes
+the current values as overrides to a fresh library before initialization.
+Step resumes the existing engine and tree. A new artifact or source edit
+starts from defaults. A successful explicit reload starts from defaults and
+a failed reload preserves the current model and values. Fresh library loads
+also reset ordinary globals through normal C++ initialization.
+
+Getters and setters acquire the owning model's execution guard. Exported rule
+or context copies retain a lease on the slots and freeze updates for the
+lifetime of the copy, since another engine can execute that code under its
+own guard. A copied C++ system shares the source library and cannot update its
+parameters; use another `Compilation::load()` for an independent mutable instance,
+or move the owning unique pointer instead of copying the system. Copied
+standalone constrained predicates guard their individual reads against a
+write, but do not establish an execution-wide snapshot. Callers must externally
+serialize borrowed direct rule bodies and context hooks with parameter writes,
+and standalone pattern operations if consistency across multiple calls is
+needed. Model code must also synchronize native work it starts outside L-Py's
+execution guard.
+
+The generated native slots retain normal typed C++ expressions and keep
+reads independent of the host. A host map would centralize values but
+require a name lookup and a callback into the host from model code. Atomic
+wrappers or per-rule locking would add synchronization to execution and
+would still require coordination for strings and consistent batch updates.
+The execution boundary applies a validated batch once before any subsequent
+derivation reads it.
+
+The owning metadata and value contract can also serve a Julia backend.
+That backend can implement its own transport to Julia-side storage and
+synchronize updates at its execution boundary. The C++ slot ABI is specific
+to the C++ backend. See the [C++ parameter companion](user/integration.rst#cpp-parameter-companion)
+for Studio editing and serialization. The new scalar transport uses the model's existing POD scalar
+view ABI, and independent DLLs never exchange ownership of STL values.
+Native C++ consumers must rebuild against the updated class layouts.
+
+### Graphical runtime parameters
+
+The declared types `lpy::model::Appearance`, `Curve2D`, `Function` and
+`Geometry` are owning handles. Give each slot an empty handle as its C++
+default and test an optional handle before evaluating or emitting it.
+`Function` uses a 2D source curve that increases in x. The host quantises the
+curve once when applying a value. A model evaluates it via `function(x)`.
+A `Curve2D` provides `getPointAt(t)` in its knot domain.
+
+The C++ host uses `core::RuntimeGraphic` to exchange a kind and a PlantGL
+scene object. The Python binding exchanges PlantGL objects and `None`.
+For a function the host exposes the source curve. Graphical values take
+part in the same execution guard, lease and batch validation as scalars.
+The generated library sees the POD object view and uses native retain and
+release callbacks. Function and curve evaluation call host C++ code. They
+require no Python invocation, PlantGL headers or extra link flags in the
+compiled model.
+
+The host copies incoming mutable PlantGL objects when preparing an update.
+Getters and turtle output remain independent of slots so that changing an
+exported object or replacing a slot leaves the previous geometry and
+appearance intact. Typed modules may retain old handles and their native
+records keep the compiled library alive through destruction. The JSON
+companion stores named values, including the source curve for a function
+and a null entry for an explicitly unset slot. See
+[the graphical parameter workflow](user/integration.rst#cpp-graphic-parameters).
 
 ### Optional `SystemExecution` overrides
 

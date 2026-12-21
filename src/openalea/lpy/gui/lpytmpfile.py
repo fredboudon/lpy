@@ -9,24 +9,24 @@ def getTmpLpyDir():
 
 tmpfileid = None
 prefix = 'lpytmp_'
-suffix = '.lpy'
-    
-def getNewTmpLpyFile():
-    global tmpfileid
-    tmpdir = getTmpLpyDir()
-    if tmpfileid is None:        
-        tmpfiles = os.listdir(tmpdir)
-        tmpfiles = [f for f in tmpfiles if (prefix in f) and (suffix in f)]
-        if len(tmpfiles) > 0:
-            tmpfileid = max([int(f[len(prefix):-len(suffix)]) for f in tmpfiles])
-        else:
-            tmpfileid = -1
-    tmpfileid += 1
-    return os.path.abspath(os.path.join(tmpdir,prefix+str(tmpfileid)+suffix))
 
- 
+
+def getNewTmpLpyFile(extension='.lpy'):
+    global tmpfileid
+    directory = getTmpLpyDir()
+    if tmpfileid is None:
+        ids = [int(os.path.splitext(os.path.basename(filename))[0][len(prefix):])
+               for filename in getPreviousTmpLpyFiles()]
+        tmpfileid = max(ids, default=-1)
+    tmpfileid += 1
+    return os.path.abspath(os.path.join(directory, f'{prefix}{tmpfileid}{extension}'))
+
+
 def getPreviousTmpLpyFiles():
-    tmpdir = getTmpLpyDir()
-    tmpfiles = os.listdir(tmpdir)
-    tmpfiles = [os.path.abspath(os.path.join(tmpdir,f)) for f in tmpfiles if (prefix in f) and (suffix in f)]
-    return tmpfiles
+    directory = getTmpLpyDir()
+    files = []
+    for filename in os.listdir(directory):
+        stem, extension = os.path.splitext(filename)
+        if extension and stem.startswith(prefix) and stem[len(prefix):].isdecimal():
+            files.append(os.path.abspath(os.path.join(directory, filename)))
+    return files

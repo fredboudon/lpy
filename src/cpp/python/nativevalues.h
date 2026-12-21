@@ -2,6 +2,7 @@
 #pragma once
 
 #include "cpp/nativearguments.h"
+#include "cpp/runtime_graphic.h"
 #include <boost/python.hpp>
 #include <plantgl/math/util_vector.h>
 
@@ -48,6 +49,8 @@ inline cpp::ParameterValue pattern_value(const bp::object& object)
 
 inline bp::object python_object(const cpp::detail::ObjectView* object)
 {
+    if (object && object->graphic)
+        return bp::object(cpp::detail::RuntimeGraphicData::get(*object).object->deepcopy());
     if (object && object->isTurtleVector()) {
         const auto& vector = *static_cast<const cpp::detail::TurtleVector*>(object->value);
         return bp::object(TOOLS(Vector3)(vector[0], vector[1], vector[2]));

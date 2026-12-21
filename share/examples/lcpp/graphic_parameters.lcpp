@@ -1,0 +1,28 @@
+LPY_PARAMETER(lpy::model::Appearance, paint, lpy::model::Appearance{});
+LPY_PARAMETER(lpy::model::Curve2D, profile, lpy::model::Curve2D{});
+LPY_PARAMETER(lpy::model::Function, growth, lpy::model::Function{});
+LPY_PARAMETER(lpy::model::Geometry, leaf, lpy::model::Geometry{});
+
+module Shoot(double length)
+
+Axiom: Shoot(1)
+derivation length: 1
+
+production:
+Shoot(length):
+    produce Shoot(growth ? growth(0.5) : double(length))
+
+interpretation:
+Shoot(length):
+    if (paint) {
+        nproduce SetColor(paint)
+    }
+    if (profile) {
+        nproduce SetContour(profile)
+    }
+    if (leaf) {
+        nproduce @g(leaf)
+    }
+    produce F(length)
+
+endlsystem

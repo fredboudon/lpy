@@ -64,7 +64,20 @@ struct SourceTypedModule {
 
 inline std::string typedModuleSymbol(std::size_t index) { return "lpy_make_params_" + std::to_string(index); }
 
+// Copied on the model thread. No class objects or registry references cross
+// into the parser and code generator.
+struct ModuleNames {
+    std::map<std::string, core::ModuleKind, std::less<>> kinds;
+    std::size_t longest = 0;
+};
+
 struct SourceModel {
+    ModuleNames names;
+    // Resolution decisions made by the lowerer, independent of unrelated
+    // additions to the module registry.
+    using NameResolution = std::vector<std::variant<std::size_t, core::ModuleKind>>;
+    NameResolution resolution;
+
     // Each entry points at the generated data for one node in the source document.
     std::unordered_map<const void*, std::size_t> symbolIndices;
 
@@ -92,7 +105,7 @@ struct SourceModel {
 };
 
 SourceModel lowerModel(std::string_view source, std::string_view layout, const core::syntax::SyntaxTree& tree,
-                       core::LsystemBuildPlan& plan);
+                       core::LsystemBuildPlan& plan, ModuleNames names);
 
 } // namespace cpp::detail
 } // namespace lpy

@@ -1,12 +1,12 @@
 from openalea.lpy.lsysparameters.scalar import *
 from . import generate_ui
-import sys
+from math import copysign, isfinite
 
 import openalea.lpy.gui.scalarmetaedit as sme
 
-from openalea.plantgl.gui.qt.QtCore import QDataStream, QIODevice, QObject, Qt, Signal
+from openalea.plantgl.gui.qt.QtCore import QDataStream, QIODevice, QObject, QPersistentModelIndex, Qt, Signal
 from openalea.plantgl.gui.qt.QtGui import QBrush, QColor, QStandardItem, QStandardItemModel
-from openalea.plantgl.gui.qt.QtWidgets import QDialog, QDoubleSpinBox, QHBoxLayout, QItemDelegate, QLabel, QMenu, QPushButton, QSlider, QSpinBox, QTreeView, QWidget
+from openalea.plantgl.gui.qt.QtWidgets import QDialog, QDoubleSpinBox, QHBoxLayout, QItemDelegate, QLabel, QLineEdit, QMenu, QPushButton, QSlider, QSpinBox, QTreeView, QWidget
 
 
 class ScalarDialog(QDialog,sme.Ui_ScalarDialog):
@@ -179,27 +179,47 @@ class ScalarEditorDelegate(QItemDelegate):
         self.maineditor = maineditor
 
     def createEditor(self, parent, option, index):
-        """ Create the editor """
         item = index.model().itemFromIndex(index)
-        if not item.scalar.isBool():
-            editor = ItemSlider(Qt.Horizontal,parent,item)
-            editor.valueChanged.connect(self.maineditor.internalValueChanged) # QObject.connect(editor,SIGNAL('valueChanged(PyQt_PyObject)'),self.maineditor.internalValueChanged)
+        scalar = item.scalar
+        if scalar.isBool() or scalar.isCategory():
+            return None
+        if self.maineditor.runtimeMode or isinstance(scalar, StringScalar):
+            # Qt's numeric widgets take C int ranges and round doubles to a
+            # fixed number of decimal places. Edit the exact value as text.
+            editor = QLineEdit(parent)
+            editor.setMaxLength(2**31 - 1)
             return editor
-    
+        editor = ItemSlider(Qt.Horizontal, parent, item)
+        editor.valueChanged.connect(self.maineditor.internalValueChanged)
+        return editor
+
     def setEditorData(self, editor, index):
-        """ Accessor """
         scalar = index.model().itemFromIndex(index).scalar
-        if not scalar.isBool():
-            editor.setRange(scalar.minvalue,scalar.maxvalue)
+        if isinstance(editor, QLineEdit):
+            editor.setText(str(scalar.value))
+            editor.selectAll()
+        elif not scalar.isBool():
+            editor.setRange(scalar.minvalue, scalar.maxvalue)
             editor.setValue(scalar.value)
 
     def setModelData(self, editor, model, index):
-        """ Accessor """
-        #value = editor.value()
-        #model.itemFromIndex(index).scalar.value = value
-        #model.itemFromIndex(index).setText(str(value))
+        if not isinstance(editor, QLineEdit):
+            return
+        item = model.itemFromIndex(index)
+        scalar = item.scalar
+        try:
+            value = scalar.targettype(editor.text())
+            if scalar.targettype is float and not isfinite(value):
+                raise ValueError("enter a finite real number")
+            if scalar.targettype in (int, float) and not scalar.minvalue <= value <= scalar.maxvalue:
+                raise ValueError(f"value must be between {scalar.minvalue} and {scalar.maxvalue}")
+        except ValueError as error:
+            self.maineditor.editRejected.emit(f"{scalar.name}: {error}")
+            return
 
-        
+        self.maineditor.commitValue(item, value)
+
+
 class MyItemModel(QStandardItemModel):
     
     moveRequest = Signal(int,int)
@@ -223,10 +243,13 @@ class MyItemModel(QStandardItemModel):
 class ScalarEditor (QTreeView):
     valueChanged = Signal()
     itemValueChanged = Signal('PyQt_PyObject')
+    editRejected = Signal(str)
     def __init__(self,parent):
         QTreeView.__init__(self,parent)
         self.scalars = []
         self.scalarmap = {}
+        self.runtimeMode = False
+        self.syncingValue = False
         self.initTable()
         self.scalarDelegate = ScalarEditorDelegate(self)
         self.setItemDelegateForColumn(1,self.scalarDelegate)
@@ -243,10 +266,26 @@ class ScalarEditor (QTreeView):
         self.scalarModel.setHorizontalHeaderLabels(["Parameter", "Value" ])
         self.setModel(self.scalarModel)
 
+    def setRuntimeMode(self, enabled):
+        """Use the declared parameters as fixed rows, with editable values."""
+        if self.runtimeMode == enabled:
+            return
+        self.runtimeMode = enabled
+        if enabled:
+            self.legacyDragDropMode = self.dragDropMode()
+            self.setDragDropMode(QTreeView.NoDragDrop)
+        else:
+            self.setDragDropMode(self.legacyDragDropMode)
+        self.replotScalars()
+
     def contextMenuEvent(self,event):
+        if self.runtimeMode:
+            return
         items = self.selection()
         self.deleteAction.setEnabled(len(items) > 0)
-        self.editAction.setEnabled(len(items) == 1 and not(self.scalars[items[0]].isCategory() or self.scalars[items[0]].isBool()))
+        self.editAction.setEnabled(
+            len(items) == 1 and self.scalars[items[0]].targettype in (int, float)
+        )
         self.menu.exec_(event.globalPos())
     def createContextMenu(self):
         self.menu = QMenu("Scalar Edit",self)
@@ -286,22 +325,22 @@ class ScalarEditor (QTreeView):
         if res: return metaEdit.getScalar()
     def getItems(self,scalar):
         si_name = QStandardItem(scalar.name)
-        si_name.setEditable(True)
+        si_name.setEditable(not self.runtimeMode)
         #si_name.setData(scalar)
         si_name.scalar = scalar
-        si_name.nameEditor = True
+        if not self.runtimeMode:
+            si_name.nameEditor = True
         if scalar.isCategory():
             b = QBrush(QColor(255,255,255))
             si_name.setForeground(b)
             b = QBrush(QColor(0,0,0))
             si_name.setBackground(b)
             return [si_name]
-            si_value = QStandardItem()
-            si_value.setEditable(False)
-            si_value.setBackground(b)
         elif scalar.isBool():
             si_value = QStandardItem()
             si_value.setCheckable(True)
+            if self.runtimeMode:
+                si_value.setEditable(False)
             si_value.setCheckState(Qt.Checked if scalar.value else Qt.Unchecked)
             si_value.stdEditor = True
         else:
@@ -341,6 +380,7 @@ class ScalarEditor (QTreeView):
     def getScalars(self):
         return self.scalars
     def replotScalars(self):
+        self.scalarmap.clear()
         self.initTable()
         ri = self.scalarModel.indexFromItem(self.scalarModel.invisibleRootItem())
         for i, sc in enumerate(self.scalars):
@@ -350,14 +390,49 @@ class ScalarEditor (QTreeView):
     def internalValueChanged(self,scalar):
         self.itemValueChanged.emit(scalar) # self.emit(SIGNAL('itemValueChanged(PyQt_PyObject)'),scalar) # AUTO SIGNAL TRANSLATION
         self.valueChanged.emit()
+    @staticmethod
+    def sameValue(a, b):
+        if type(a) is float and a == b == 0:
+            return copysign(1, a) == copysign(1, b)
+        return a == b
+
+    def commitValue(self, item, value):
+        scalar = item.scalar
+        old_value = scalar.value
+        if self.sameValue(old_value, value):
+            return
+        index = QPersistentModelIndex(item.index())
+        scalar.value = value
+        self.itemValueChanged.emit(scalar)
+        # A listener can reject or normalize the value, or replace the model.
+        if index.isValid() and index.model() is self.model():
+            self.syncingValue = True
+            try:
+                if scalar.isBool():
+                    item.setCheckState(Qt.Checked if scalar.value else Qt.Unchecked)
+                else:
+                    item.setText(str(scalar.value))
+            finally:
+                self.syncingValue = False
+            if not self.sameValue(old_value, scalar.value):
+                self.valueChanged.emit()
+
     def internalItemChanged(self,item):
+        if self.syncingValue:
+            return
         if hasattr(item,'nameEditor'):
             item.scalar.name = str(item.text())
             self.valueChanged.emit()
         elif hasattr(item,'stdEditor'):
-            item.scalar.value = item.checkState() == Qt.Checked
-            self.valueChanged.emit()
+            value = item.checkState() == Qt.Checked
+            if self.runtimeMode:
+                self.commitValue(item, value)
+            else:
+                item.scalar.value = value
+                self.valueChanged.emit()
     def moveItem(self, r0, r1):
+        if self.runtimeMode:
+            return
         item = self.scalars.pop(r0)
         if r1 == -1:
             self.scalars.append(item)

@@ -58,7 +58,7 @@ object wrapModel(std::unique_ptr<System> system)
     return object(handle<>(Wrap{}(system.release())));
 }
 
-object load_model(const object& filename)
+const core::ModelLoaderRegistry<object>& modelLoaders()
 {
     static const auto registry = [] {
         core::ModelLoaderRegistry<object> loaders;
@@ -66,7 +66,17 @@ object load_model(const object& filename)
         loaders.registerBackend<cpp::Lsystem>(wrapModel<cpp::Lsystem>);
         return loaders;
     }();
-    return registry.load(filesystem_path(filename));
+    return registry;
+}
+
+object load_model(const object& filename)
+{
+    return modelLoaders().load(filesystem_path(filename));
+}
+
+std::string resolve_model_language(std::string source, const object& filename, const std::string& fallback)
+{
+    return modelLoaders().resolveLanguage(std::move(source), filesystem_path(filename), fallback);
 }
 
 } // namespace
@@ -131,5 +141,8 @@ BOOST_PYTHON_MODULE(__lpy_kernel__)
     export_cpp_lsystem();
     def("load_model", &load_model, arg("filename"),
         "Load an L-system using its %language header or its legacy file extension.");
+    def("resolve_model_language", &resolve_model_language,
+        (arg("source"), arg("filename") = "", arg("fallback") = ""),
+        "Resolve an L-system source buffer's language without loading the model.");
 	def("cleanLpy",&cleanLpy);
 };

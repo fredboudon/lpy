@@ -3,6 +3,7 @@
 
 #include <iosfwd>
 #include <string>
+#include <string_view>
 
 namespace lpy::cpp::detail {
 
@@ -19,6 +20,6 @@ inline constexpr const char* hookNames[] = {
     "Start", "End", "StartEach", "EndEach", "PostDraw", "StartInterpretation", "EndInterpretation"
 };
 
-void writeSource(std::ostream& output, const SourceModel& model);
+void writeSource(std::ostream& output, const SourceModel& model, std::string_view sourceLabel);
 
 } // namespace lpy::cpp::detail

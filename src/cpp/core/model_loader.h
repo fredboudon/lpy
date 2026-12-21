@@ -62,20 +62,15 @@ public:
     }
 
     Result loadSource(std::string source, const std::string& filename) const {
-        const auto label = filename.empty() ? std::string("<string>") : filename;
-        const auto declaration = syntax::takeModelLanguage(source, filename);
-        const auto backend = declaration ? loaders_.find(declaration->name)
-                                         : byExtension(std::filesystem::u8path(filename).extension());
-        if (!declaration && backend == loaders_.end())
-            throw std::invalid_argument(label + ": cannot determine the model language; add %language: <backend>");
-
-        if (backend == loaders_.end() || !backend->second.loader) {
-            const auto location = declaration ? label + ": line " + std::to_string(declaration->line) : label;
-            if (backend == loaders_.end())
-                throw std::invalid_argument(location + ": unknown model backend '" + declaration->name + "'");
-            throw std::invalid_argument(location + ": unavailable model backend '" + backend->first + "'");
-        }
+        const auto backend = resolveBackend(source, filename, {});
         return backend->second.loader(std::move(source), filename);
+    }
+
+    // Resolve an editor buffer without invoking the loader or modifying the caller's source.
+    // A fallback only applies when neither a declaration nor a registered suffix is present.
+    std::string resolveLanguage(std::string source, const std::string& filename,
+                                const std::string& fallback = {}) const {
+        return resolveBackend(source, filename, fallback)->first;
     }
 
 private:
@@ -84,6 +79,27 @@ private:
         Extensions extensions;
     };
     std::unordered_map<std::string, Entry> loaders_;
+
+    auto resolveBackend(std::string& source, const std::string& filename, const std::string& fallback) const {
+        const auto label = filename.empty() ? std::string("<string>") : filename;
+        const auto declaration = syntax::takeModelLanguage(source, filename);
+        auto backend = declaration ? loaders_.find(declaration->name)
+                                   : byExtension(std::filesystem::u8path(filename).extension());
+        if (!declaration && backend == loaders_.end()) {
+            if (fallback.empty())
+                throw std::invalid_argument(label + ": cannot determine the model language; add %language: <backend>");
+            backend = loaders_.find(fallback);
+        }
+
+        if (backend == loaders_.end() || !backend->second.loader) {
+            const auto location = declaration ? label + ": line " + std::to_string(declaration->line) : label;
+            if (backend == loaders_.end())
+                throw std::invalid_argument(location + ": unknown model backend '" +
+                                            (declaration ? declaration->name : fallback) + "'");
+            throw std::invalid_argument(location + ": unavailable model backend '" + backend->first + "'");
+        }
+        return backend;
+    }
 
     // Backends predating extension registration still support explicit headers.
     template<class Backend>

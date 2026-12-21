@@ -1,0 +1,17 @@
+LPY_PARAMETER(double, initial_length, 2.0);
+LPY_PARAMETER(double, growth, 1.5);
+
+module RuntimeShoot(double length)
+
+Axiom: RuntimeShoot(initial_length)
+derivation length: 3
+
+production:
+RuntimeShoot(length):
+    produce RuntimeShoot(length * growth)
+
+interpretation:
+RuntimeShoot(length):
+    produce F(length)
+
+endlsystem

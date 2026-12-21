@@ -11,6 +11,11 @@ LPY_MODEL_OBJECT(
         void (*destroy)(void*) noexcept;
     };
 
+    struct GraphicAccess {
+        GraphicKind kind;
+        bool (*sample)(const void*, double, double*) noexcept;
+    };
+
     struct ObjectView {
         const void* value;
         const void* type;
@@ -18,6 +23,7 @@ LPY_MODEL_OBJECT(
         void (*release)(const ObjectView*) noexcept;
         bool modelBound;
         const CoordinateAccess* coordinates;
+        const GraphicAccess* graphic;
 
         // A coordinate object with no model type is the built-in query vector.
         bool isTurtleVector() const noexcept { return !type && coordinates && coordinates->dimension == 3; }
@@ -26,8 +32,9 @@ LPY_MODEL_OBJECT(
     class ObjectValue {
         template<class Owner>
         struct Storage : ObjectView {
-            Storage(const void* value, const void* type, Owner owner, bool modelBound, const CoordinateAccess* coordinates)
-                : ObjectView{value, type, retainStorage, releaseStorage, modelBound, coordinates}, owner(std::move(owner)) {}
+            Storage(const void* value, const void* type, Owner owner, bool modelBound,
+                    const CoordinateAccess* coordinates, const GraphicAccess* graphic)
+                : ObjectView{value, type, retainStorage, releaseStorage, modelBound, coordinates, graphic}, owner(std::move(owner)) {}
 
             static void retainStorage(const ObjectView* view) noexcept {
                 static_cast<const Storage*>(view)->references.fetch_add(1, std::memory_order_relaxed);
@@ -42,8 +49,9 @@ LPY_MODEL_OBJECT(
 
     public:
         template<class Owner>
-        static ObjectValue make(const void* value, const void* type, Owner owner, bool modelBound = false, const CoordinateAccess* coordinates = nullptr) {
-            return ObjectValue(new Storage<Owner>(value, type, std::move(owner), modelBound, coordinates));
+        static ObjectValue make(const void* value, const void* type, Owner owner, bool modelBound = false,
+                                const CoordinateAccess* coordinates = nullptr, const GraphicAccess* graphic = nullptr) {
+            return ObjectValue(new Storage<Owner>(value, type, std::move(owner), modelBound, coordinates, graphic));
         }
         static ObjectValue share(const ObjectView& view) noexcept {
             view.retain(&view);

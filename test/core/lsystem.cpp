@@ -1,9 +1,14 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #include "cpp/lsystem.h"
+#include "cpp/compilation.h"
 #include "core/model_loader.h"
 #include "core/parsing/lpy_parser.h"
 #include "core/render/plot.h"
 #include "core/render/text.h"
+#include <plantgl/scenegraph/appearance/material.h>
+#include <plantgl/scenegraph/geometry/sphere.h>
+#include <plantgl/scenegraph/scene/shape.h>
+#include <plantgl/scenegraph/transformation/scaled.h>
 
 #include <atomic>
 #include <cassert>
@@ -44,6 +49,166 @@ LsysRule rename(const char* input, const char* output)
     return LsysRule({capture(input, "value")}, [output](const MatchArguments& arguments) {
         return AxialTree{numbered(output, std::get<std::int64_t>(std::get<PatternValue>(arguments[0].value)))};
     });
+}
+
+void compile_on_worker_and_load_on_host()
+{
+    const std::string source = "module PendingNative(int i)\nAxiom: PendingNative(4)QZT\n";
+    const std::string filename = "pending.lcpp";
+    const auto& classes = lpy::core::ModuleClassTable::get();
+    AxialTree retained;
+    {
+        lpy::cpp::Compilation job(source, filename);
+        assert(!job.isCurrent());
+        // The worker must use the original snapshot, in which QZT means
+        // three single-letter modules. A later compilation would see one.
+        auto added = lpy::core::ModuleClassTable::get().declare("QZT");
+        std::thread worker([&] { job.compile(); });
+        worker.join();
+        assert(!classes.find("PendingNative"));
+        assert(!job.isCurrent());
+        auto loaded = job.load();
+        assert(loaded->getFilename() == filename);
+        retained = loaded->getAxiom();
+        assert(retained.size() == 4 && retained[1].name() == "Q");
+    }
+    assert(value(retained[0]) == 4);
+}
+
+void update_native_runtime_parameters()
+{
+    using lpy::core::RuntimeParameterValues;
+    const std::string source = R"lcpp(LPY_PARAMETER(int, increment, 2);
+static_assert(std::is_same_v<decltype(increment), const int&>);
+module NativeParameterInput(int value)
+Axiom: NativeParameterInput(increment)
+production:
+NativeParameterInput(value):
+    produce NativeParameterInput(value.as<std::int64_t>() + increment)
+)lcpp";
+
+    lpy::cpp::Compilation job(source, "runtime_parameters.lcpp");
+    job.compile();
+    auto system = job.load({{"increment", std::int64_t{3}}});
+    auto independent = job.load();
+    assert(value(system->getAxiom()[0]) == 3);
+    const auto parameters = system->runtimeParameters();
+    assert(parameters.size() == 1 && parameters[0].name == "increment");
+    assert(std::get<std::int64_t>(parameters[0].defaultValue) == 2);
+    assert(std::get<std::int64_t>(parameters[0].value) == 3);
+    assert((independent->runtimeParameterValues() == RuntimeParameterValues{{"increment", std::int64_t{2}}}));
+
+    const auto setIncrement = [&](int increment) {
+        system->setRuntimeParameter("increment", std::int64_t{increment});
+    };
+    setIncrement(5);
+    assert(value(system->derive(1)[0]) == 8);
+    assert(value(independent->derive(1)[0]) == 4);
+
+    {
+        Lsystem destination;
+        destination.setAxiom(system->getAxiom());
+        destination.addRulesFrom(*system);
+        try {
+            setIncrement(9);
+            assert(false && "A live copy of a native rule must pin its parameter state");
+        } catch (const std::runtime_error&) {
+        }
+        assert(value(destination.derive(1)[0]) == 8);
+    }
+    setIncrement(7);
+    assert(std::get<std::int64_t>(system->runtimeParameter("increment")) == 7);
+
+    {
+        // Copying an installed system shares its library rather than creating
+        // new slots. Both copies are frozen until the sharing copy disappears.
+        Lsystem copied = *system;
+        assert(value(copied.derive(1)[0]) == 10);
+        try {
+            copied.setRuntimeParameter("increment", std::int64_t{13});
+            assert(false && "A copied system must not mutate shared parameters");
+        } catch (const std::runtime_error&) {
+        }
+        try {
+            setIncrement(13);
+            assert(false && "An outstanding copy must pin source parameters");
+        } catch (const std::runtime_error&) {
+        }
+    }
+
+    struct BlockingDebugger : Lsystem::Debugger {
+        std::mutex mutex;
+        std::condition_variable changed;
+        bool entered = false;
+        bool resume = false;
+        void begin(const AxialTree&, lpy::core::eDirection) override {
+            std::unique_lock lock(mutex);
+            entered = true;
+            changed.notify_one();
+            changed.wait(lock, [&] { return resume; });
+        }
+    };
+    auto debugger = std::make_shared<BlockingDebugger>();
+    system->setDebugger(debugger);
+    AxialTree derived;
+    std::thread worker([&] { derived = system->derive(1); });
+    {
+        std::unique_lock lock(debugger->mutex);
+        debugger->changed.wait(lock, [&] { return debugger->entered; });
+        try {
+            setIncrement(11);
+            assert(false && "A running model must reject parameter updates");
+        } catch (const lpy::core::ConcurrentExecution&) {
+        }
+        debugger->resume = true;
+    }
+    debugger->changed.notify_one();
+    worker.join();
+    assert(value(derived[0]) == 10);
+    system->clearDebugger();
+    setIncrement(11);
+    assert(value(system->derive(1)[0]) == 14);
+}
+
+void render_native_graphical_parameters()
+{
+    using lpy::core::RuntimeGraphic;
+    using lpy::GraphicKind;
+    AxialTree retained;
+    PGL::ScenePtr scene;
+    const PGL::Color3 color(12, 34, 56);
+    {
+        lpy::cpp::Compilation job(R"lcpp(
+LPY_PARAMETER(lpy::model::Appearance, paint, lpy::model::Appearance{});
+LPY_PARAMETER(lpy::model::Geometry, mesh, lpy::model::Geometry{});
+module Drawable
+Axiom: Drawable
+interpretation:
+Drawable --> SetColor(paint) @g(mesh)
+)lcpp", "native_graphics.lcpp");
+        job.compile();
+        PGL::SpherePtr sphere(new PGL::Sphere(2));
+        auto system = job.load({{"paint", RuntimeGraphic{GraphicKind::Appearance, new PGL::Material(color)}},
+                                {"mesh", RuntimeGraphic{GraphicKind::Geometry, sphere.get()}}});
+        sphere->getRadius() = 3;
+        const auto snapshot = std::get<RuntimeGraphic>(system->runtimeParameter("mesh"));
+        assert(dynamic_cast<PGL::Sphere*>(snapshot.object.get())->getRadius() == 2);
+        retained = system->interpret(system->getAxiom());
+        scene = system->sceneInterpretation(system->getAxiom());
+        system->setRuntimeParameters({{"paint", RuntimeGraphic{}},
+                                      {"mesh", RuntimeGraphic{GraphicKind::Geometry, new PGL::Sphere(4)}}});
+        system->clear();
+    }
+    Lsystem reader;
+    for (const auto& rendered : {scene, reader.sceneInterpretation(retained)}) {
+        assert(rendered->size() == 1);
+        auto shape = dynamic_pointer_cast<PGL::Shape>(rendered->getAt(0));
+        assert(dynamic_pointer_cast<PGL::Material>(shape->getAppearance())->getAmbient() == color);
+        auto geometry = shape->getGeometry();
+        if (auto scaled = dynamic_pointer_cast<PGL::Scaled>(geometry)) geometry = scaled->getGeometry();
+        auto sphere = dynamic_pointer_cast<PGL::Sphere>(geometry);
+        assert(sphere && sphere->getRadius() == 2);
+    }
 }
 
 void load_registered_model()
@@ -589,6 +754,9 @@ int main()
 {
     static_assert(std::is_base_of_v<LPY(core::Lsystem), Lsystem>);
     load_registered_model();
+    compile_on_worker_and_load_on_host();
+    update_native_runtime_parameters();
+    render_native_graphical_parameters();
     derive_with_polymorphic_core();
     run_with_a_minimal_backend();
     apply_shared_module_declarations();

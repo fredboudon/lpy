@@ -1,7 +1,79 @@
+import re
+
 from openalea.plantgl.gui.qt import qt
 from openalea.plantgl.gui.qt.QtCore import QMimeData, QObject, QPoint, QRegularExpression, QTimer, Qt, Signal
-from openalea.plantgl.gui.qt.QtGui import QColor, QFont, QPainter, QPalette, QPen, QPixmap, QSyntaxHighlighter, QTextCharFormat, QTextCursor, QTextDocument, QTextOption
+from openalea.plantgl.gui.qt.QtGui import QColor, QFont, QPainter, QPalette, QPen, QPixmap, QSyntaxHighlighter, QTextCharFormat, QTextCursor, QTextDocument, QTextFormat, QTextOption
 from openalea.plantgl.gui.qt.QtWidgets import QLabel, QTextEdit, QWidget
+
+_CPP_SECTIONS = r'production|decomposition|homomorphism|interpretation'
+_CPP_DIRECTIVES = (
+    r'Axiom|axiom|derivation length|maximum depth|group|endgroup|consider|ignore|'
+    + _CPP_SECTIONS
+    + r'|endlsystem|module|undeclare|lpyimport|'
+      r'%language|%pastefile|%pastemodule'
+)
+_CPP_DIRECTIVE = re.compile(r'^([ \t]*)(?:' + _CPP_DIRECTIVES + r')(?!\w)')
+_CPP_SECTION = re.compile(r'^(?:' + _CPP_SECTIONS + r')[ \t]*:$')
+_CPP_PREPROCESSOR = re.compile(
+    r'^[ \t]*#[ \t]*(?:include|include_next|import|define|undef|if|ifdef|ifndef|'
+    r'elif|elifdef|elifndef|else|endif|line|error|warning|pragma|embed)\b'
+)
+_CPP_KEYWORDS = re.compile(
+    r'\b(?:alignas|alignof|and|and_eq|asm|auto|bitand|bitor|bool|break|case|catch|char|'
+    r'char8_t|char16_t|char32_t|class|compl|concept|const|consteval|constexpr|constinit|'
+    r'const_cast|continue|co_await|co_return|co_yield|decltype|default|delete|do|double|'
+    r'dynamic_cast|else|enum|explicit|export|extern|false|float|for|friend|goto|if|inline|'
+    r'int|long|mutable|namespace|new|noexcept|not|not_eq|nullptr|operator|or|or_eq|private|'
+    r'protected|public|register|reinterpret_cast|requires|return|short|signed|sizeof|static|'
+    r'static_assert|static_cast|struct|switch|template|this|thread_local|throw|true|try|'
+    r'typedef|typeid|typename|union|unsigned|using|virtual|void|volatile|wchar_t|while|xor|xor_eq)\b'
+)
+_CPP_TOKENS = re.compile(
+    r'(?P<line_comment>//.*)|(?P<block_comment>/\*)|'
+    r'(?P<raw_string>(?<!\w)(?:u8|[uUL])?R"(?P<delimiter>[^\s()\\]{0,16})\()|'
+    r"""(?P<string>(?:(?<!\w)(?:u8|[uUL]))?(?:"(?:\\.|[^"\\])*"?|'(?:\\.|[^'\\])*'?))|"""
+    r"(?P<number>(?<!\w)(?:0[xX][0-9a-fA-F']+|0[bB][01']+|"
+    r"(?:[0-9][0-9']*(?:\.[0-9']*)?|\.[0-9][0-9']*)(?:[eE][+-]?[0-9][0-9']*)?)"
+    r"[uUlLfFzZ]*(?!\w))"
+)
+_CPP_PRODUCTION_ARROW = re.compile(r'-static->|-->')
+_CPP_PRODUCTION = re.compile(r'\b(?:produce|nproduce|makestring)\b')
+
+
+def _cppLine(text, continuation=None):
+    """Return layout with comments and strings masked, their spans, and the next line's delimiter."""
+    layout = list(text)
+    tokens = []
+    start = pos = 0
+
+    def mask(start, end, kind):
+        layout[start:end] = ' ' * (end - start)
+        tokens.append((start, end, kind))
+
+    while continuation is not None or pos < len(text):
+        if continuation is not None:
+            close = text.find(continuation, pos)
+            end = len(text) if close < 0 else close + len(continuation)
+            mask(start, end, 'comment' if continuation == '*/' else 'string')
+            if close < 0:
+                break
+            pos = end
+            continuation = None
+        match = _CPP_TOKENS.search(text, pos)
+        if match is None:
+            break
+        start, pos = match.span()
+        if match.lastgroup == 'block_comment':
+            continuation = '*/'
+        elif match.lastgroup == 'raw_string':
+            continuation = ')' + match['delimiter'] + '"'
+        elif match.lastgroup == 'line_comment':
+            mask(start, pos, 'comment')
+        elif match.lastgroup == 'string':
+            mask(start, pos, 'string')
+        else:
+            tokens.append((start, pos, 'number'))
+    return ''.join(layout), tokens, continuation
 
 class LineData:
     def __init__(self,i = None,p = None):
@@ -23,6 +95,9 @@ class IdGenerator:
         self.stack.append(i)
         
 class LpySyntaxHighlighter(QSyntaxHighlighter):
+    # Keep C++ states above the legacy production states, without setting their 0x2 flag.
+    cppStateBase = 1 << 28
+
     def __init__(self,editor):
         QSyntaxHighlighter.__init__(self,editor)
         self.rules = []
@@ -81,6 +156,9 @@ class LpySyntaxHighlighter(QSyntaxHighlighter):
         self.tabviewactivated = True
         self.lineid = IdGenerator()
         self.linedata = {}
+        self.editorMode = 'python'
+        self.cppContinuations = {None: 0}
+        self.cppDelimiters = [None]
     def setDocument(self,doc):
         QSyntaxHighlighter.setDocument(self,doc)
     def genlineid(self):
@@ -95,10 +173,81 @@ class LpySyntaxHighlighter(QSyntaxHighlighter):
     def setTabViewActivation(self,value):
         self.tabviewactivated = value
         self.rehighlight()
+    def cppContinuation(self, state):
+        if state >= self.cppStateBase:
+            return self.cppDelimiters[(state - self.cppStateBase) >> 2]
+        return None
+
+    def cppRuleHeader(self, layout, state):
+        return (
+            state >= self.cppStateBase and state & 1 and layout
+            and not layout[0].isspace() and not _CPP_DIRECTIVE.match(layout)
+            and layout.endswith(':')
+        )
+
+    def highlightCppBlock(self, text):
+        current = self.currentBlockState()
+        if current in self.linedata:
+            self.releaselinedata(current)
+        previous = self.previousBlockState()
+        layout, tokens, continuation = _cppLine(text, self.cppContinuation(previous))
+        code = layout.rstrip()
+        inRules = previous >= self.cppStateBase and previous & 1
+        if _CPP_SECTION.fullmatch(code):
+            inRules = True
+        elif code == 'endlsystem':
+            inRules = False
+        if continuation not in self.cppContinuations:
+            self.cppContinuations[continuation] = len(self.cppDelimiters)
+            self.cppDelimiters.append(continuation)
+        state = self.cppStateBase + (self.cppContinuations[continuation] << 2) + inRules
+        self.setCurrentBlockState(state)
+        if not self.activated:
+            return
+
+        # Qt format offsets count UTF-16 code units.
+        offsets = [0]
+        for char in text:
+            offsets.append(offsets[-1] + (2 if ord(char) > 0xffff else 1))
+
+        def setFormat(start, end, fmt):
+            self.setFormat(offsets[start], offsets[end] - offsets[start], fmt)
+
+        for index, char in enumerate(layout):
+            if char in self.delimiterkeywords:
+                setFormat(index, index + 1, self.delimiterFormat)
+        if self.cppRuleHeader(code, state) or (inRules and _CPP_PRODUCTION_ARROW.search(code)):
+            setFormat(0, len(code), self.prodFormat)
+        for match in _CPP_KEYWORDS.finditer(layout):
+            setFormat(*match.span(), self.keywordFormat)
+        match = _CPP_PREPROCESSOR.match(layout)
+        if match:
+            start = len(layout) - len(layout.lstrip(' \t'))
+            setFormat(start, match.end(), self.keywordFormat)
+        match = _CPP_DIRECTIVE.match(layout)
+        if match:
+            setFormat(match.end(1), match.end(), self.lpykeywordFormat)
+        for pattern in (_CPP_PRODUCTION_ARROW, _CPP_PRODUCTION):
+            for match in pattern.finditer(layout):
+                setFormat(*match.span(), self.lpykeywordFormat)
+        formats = {'string': self.stringFormat, 'comment': self.commentFormat, 'number': self.numberFormat}
+        for start, end, kind in tokens:
+            setFormat(start, end, formats[kind])
+        if self.tabviewactivated:
+            for index, char in enumerate(text):
+                if char not in ' \t':
+                    break
+                setFormat(index, index + 1, self.tabFormat if char == '\t' else self.spaceFormat)
+
     def highlightBlock(self,text):
       text = str(text)
+      if self.editorMode == 'cpp':
+        self.highlightCppBlock(text)
+        return
       if self.activated:
-        lentxt = len(text)
+        # Keep Python indexing aligned with the offsets returned by QRegularExpression.
+        indexed = ''.join(c if ord(c) <= 0xffff else c * 2 for c in text)
+        lentxt = len(indexed)
         prevst = self.currentBlockState() 
         if text.find('production:') >= 0:
             self.setCurrentBlockState(1)
@@ -110,7 +259,7 @@ class LpySyntaxHighlighter(QSyntaxHighlighter):
             st = self.linedata.get(self.previousBlockState(),None)
             if not st is None:
                imbricatedParanthesis = st.imbricatedParanthesis
-            for i,c in enumerate(text):
+            for i,c in enumerate(indexed):
                 if c == '(': imbricatedParanthesis += 1
                 if c == ')': 
                     imbricatedParanthesis -= 1
@@ -121,7 +270,7 @@ class LpySyntaxHighlighter(QSyntaxHighlighter):
                 lid = self.currentBlockState()
                 self.setCurrentBlockState(st.previousProductionState)
             else:
-                self.setFormat(0,len(text),self.prodFormat)
+                self.setFormat(0,lentxt,self.prodFormat)
                 lid = self.currentBlockState()
                 if lid < 0 or (lid & 2) == 0 :
                     lid = self.genlineid()
@@ -135,7 +284,7 @@ class LpySyntaxHighlighter(QSyntaxHighlighter):
             self.setCurrentBlockState(self.previousBlockState())
         if prevst > 0 and (prevst & 2) and self.currentBlockState() < 2:
             self.releaselinedata(prevst)
-        for i,c in enumerate(text):
+        for i,c in enumerate(indexed):
             if c in self.delimiterkeywords:
                 self.setFormat(i, 1, self.delimiterFormat)
         if self.currentBlockState() == 1:
@@ -155,8 +304,8 @@ class LpySyntaxHighlighter(QSyntaxHighlighter):
                 index = match.capturedStart()
                 index_end = match.capturedEnd()
                 length = match.capturedLength()
-                if ((index==0 or not text[index-1].isalnum()) and 
-                   (index_end == lentxt or not text[index_end].isalnum())):
+                if ((index==0 or not indexed[index-1].isalnum()) and
+                   (index_end == lentxt or not indexed[index_end].isalnum())):
                     self.setFormat(index, length, rule[1])
 
             #index = expression.indexIn(text)
@@ -177,7 +326,7 @@ class LpySyntaxHighlighter(QSyntaxHighlighter):
                 index_end = match.capturedEnd()
                 length = index_end - index
                 #length = expression.matchedLength()
-                if index == 0 or not text[index-1].isalnum():
+                if index == 0 or not indexed[index-1].isalnum():
                     self.setFormat(index+rule[1], length-rule[1]-rule[3], rule[2])
                     #mt = expression.cap(0)
                     mt = match.capturedTexts()[0]
@@ -467,7 +616,18 @@ class LpyCodeEditor(QTextEdit):
         assert value > 0
         self.indentation = ' '*value
         self.setTabStopWidth(value*self.currentFont().pointSize())
-    def setLpyDocument(self,document):
+    @property
+    def editorMode(self):
+        return self.syntaxhighlighter.editorMode
+
+    def setEditorMode(self, mode):
+        if mode != self.editorMode:
+            self.syntaxhighlighter.editorMode = mode
+            self.syntaxhighlighter.rehighlight()
+
+    def setLpyDocument(self,document,editor_mode=None):
+        if editor_mode is not None:
+            self.syntaxhighlighter.editorMode = editor_mode
         self.syntaxhighlighter.setDocument(document)
         LpyCodeEditor.setDocument(self,document)
         self.syntaxhighlighter.rehighlight()
@@ -493,6 +653,8 @@ class LpyCodeEditor(QTextEdit):
         cursor = self.textCursor()
         self.positionLabel.setText('Line '+str(cursor.blockNumber()+1)+', Column '+str(cursor.columnNumber())+' ('+str(cursor.position())+')')
     def keyPressEvent(self,event):
+        if self.isReadOnly():
+            return super().keyPressEvent(event)
         if self.hasError:
             self.clearErrorHightlight()
         lcursor = self.textCursor()
@@ -520,6 +682,9 @@ class LpyCodeEditor(QTextEdit):
             if rev != self.document().revision():
                 self.sidebar.decalMarkers(bbn+sbn,-sbn)        
     def returnEvent(self):
+        if self.editorMode == 'cpp':
+            self.cppReturnEvent()
+            return
         cursor = self.textCursor()
         beg = cursor.selectionStart()
         end = cursor.selectionEnd()
@@ -554,6 +719,23 @@ class LpyCodeEditor(QTextEdit):
             cursor.joinPreviousEditBlock()
             cursor.insertText(txt)
             cursor.endEditBlock()
+    def cppReturnEvent(self):
+        cursor = self.textCursor()
+        previous = cursor.block().previous()
+        if cursor.hasSelection() or not previous.isValid():
+            return
+
+        text = previous.text()
+        indent = text[:len(text) - len(text.lstrip(' \t'))]
+        highlighter = self.syntaxhighlighter
+        layout, _, _ = _cppLine(text, highlighter.cppContinuation(previous.previous().userState()))
+        code = layout.rstrip()
+        if code.endswith('{') or highlighter.cppRuleHeader(code, previous.userState()):
+            indent += self.indentation if self.replaceTab else '\t'
+        cursor.joinPreviousEditBlock()
+        cursor.insertText(indent)
+        cursor.endEditBlock()
+
     def tabEvent(self):
         if self.replaceTab:
             cursor = self.textCursor()
@@ -691,6 +873,11 @@ class LpyCodeEditor(QTextEdit):
             nsource.setText(source.text())
             return QTextEdit.insertFromMimeData(self,nsource)
     def comment(self):
+        if self.isReadOnly():
+            return
+        if self.editorMode == 'cpp':
+            self.commentCppLines()
+            return
         cursor = self.textCursor()
         beg = cursor.selectionStart()
         end = cursor.selectionEnd()
@@ -708,6 +895,11 @@ class LpyCodeEditor(QTextEdit):
         cursor.endEditBlock()
         cursor.setPosition(pos,QTextCursor.MoveAnchor)
     def uncomment(self):
+        if self.isReadOnly():
+            return
+        if self.editorMode == 'cpp':
+            self.commentCppLines(uncomment=True)
+            return
         cursor = self.textCursor()
         beg = cursor.selectionStart()
         end = cursor.selectionEnd()
@@ -725,7 +917,30 @@ class LpyCodeEditor(QTextEdit):
             cursor.movePosition(QTextCursor.Left,QTextCursor.MoveAnchor)
         cursor.endEditBlock()
         cursor.setPosition(pos,QTextCursor.MoveAnchor)
+    def commentCppLines(self, uncomment=False):
+        cursor = self.textCursor()
+        block = self.document().findBlock(cursor.selectionStart())
+        last = self.document().findBlock(cursor.selectionEnd())
+        if cursor.hasSelection() and cursor.selectionEnd() == last.position():
+            last = last.previous()
+
+        cursor.beginEditBlock()
+        while block.isValid() and block.blockNumber() <= last.blockNumber():
+            text = block.text()
+            code = text.lstrip(' \t')
+            start = block.position() + len(text) - len(code)
+            cursor.setPosition(start)
+            if not uncomment:
+                cursor.insertText('//')
+            elif code.startswith('//'):
+                cursor.setPosition(start + 2, QTextCursor.KeepAnchor)
+                cursor.removeSelectedText()
+            block = block.next()
+        cursor.endEditBlock()
+
     def tab(self, initcursor = None):
+        if self.isReadOnly():
+            return
         if initcursor == False:
             initcursor = None
         cursor = self.textCursor() if initcursor is None else initcursor
@@ -749,6 +964,8 @@ class LpyCodeEditor(QTextEdit):
         if not initcursor : cursor.endEditBlock()
         cursor.setPosition(pos,QTextCursor.MoveAnchor)
     def untab(self):
+        if self.isReadOnly():
+            return
         cursor = self.textCursor()
         beg = cursor.selectionStart()
         end = cursor.selectionEnd()
@@ -771,29 +988,27 @@ class LpyCodeEditor(QTextEdit):
             cursor.movePosition(QTextCursor.StartOfBlock,QTextCursor.MoveAnchor)
         cursor.endEditBlock()
         cursor.setPosition(pos,QTextCursor.MoveAnchor)
-    def hightlightError(self,lineno):
-        if self.editor : self.editor.textEditionWatch = False
+    def hightlightError(self, lineno):
         if self.hasError:
-            self.clearErrorHightlight()        
-        if lineno < self.document().lineCount() :
-            self.sidebar.addMarkerAt(lineno,ErrorMarker)
-            self.errorLine = lineno
-            cursor = self.textCursor()
-            cursor.setPosition(0)
-            cursor.movePosition(QTextCursor.NextBlock,QTextCursor.MoveAnchor,lineno-1)
-            cursor.movePosition(QTextCursor.EndOfBlock,QTextCursor.KeepAnchor)
-            errorformat = QTextCharFormat() 
-            errorformat.setBackground(Qt.yellow)
-            cursor.setCharFormat(errorformat)
-            self.gotoLine(lineno)
-            self.hasError = True
-        if self.editor : self.editor.textEditionWatch = True
+            self.clearErrorHightlight()
+        if lineno is None or not 1 <= lineno <= self.document().blockCount():
+            return
+        selection = QTextEdit.ExtraSelection()
+        selection.cursor = QTextCursor(self.document().findBlockByNumber(lineno - 1))
+        selection.format.setBackground(Qt.yellow)
+        selection.format.setProperty(QTextFormat.FullWidthSelection, True)
+        self.setExtraSelections([selection])
+        self.sidebar.addMarkerAt(lineno, ErrorMarker)
+        self.errorLine = lineno
+        self.gotoLine(lineno)
+        self.hasError = True
+
     def clearErrorHightlight(self):
-        cursor = self.textCursor()
-        self.undo()
-        self.setTextCursor(cursor)
-        self.hasError = False  
-        self.sidebar.removeCurrentMarkerAt(self.errorLine)
+        self.setExtraSelections([])
+        if self.hasError and self.sidebar.hasMarkerTypeAt(self.errorLine, ErrorMarker):
+            self.sidebar.removeMarkerTypeAt(self.errorLine, ErrorMarker)
+        self.hasError = False
+
     def setEditionFontFamily(self,font):
         font.setPointSize( self.currentFont().pointSize() )
         self.setEditionFont(font)
@@ -826,10 +1041,13 @@ class LpyCodeEditor(QTextEdit):
         firstinit = simu.textdocument is None
         if firstinit:            
             simu.textdocument = self.document().clone()
-        self.setLpyDocument(simu.textdocument)
+        self.setLpyDocument(simu.textdocument, simu.backend.editor_mode)
         if firstinit:
-            self.clear()
-            self.setText(simu.code)
+            if self.editorMode == 'cpp':
+                self.setPlainText(simu.code)
+            else:
+                self.clear()
+                self.setText(simu.code)
         if not simu.cursor is None:
             self.setTextCursor(simu.cursor)
             self.horizontalScrollBar().setValue(simu.hvalue)
@@ -845,7 +1063,14 @@ class LpyCodeEditor(QTextEdit):
         simu.vvalue = self.verticalScrollBar().value()
         self.sidebar.saveState(simu)
 
+    def getSourceText(self, document=None):
+        # toPlainText() also converts non-breaking spaces and Unicode line separators.
+        document = self.document() if document is None else document
+        return document.toRawText().replace('\u2029', '\n')
+
     def getCode(self):
+        if self.editorMode == 'cpp':
+            return self.getSourceText()
         return str(self.toPlainText()).encode('iso-8859-1','replace').decode('iso-8859-1')
 
     def codeToExecute(self):
