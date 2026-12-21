@@ -403,16 +403,70 @@ cycle Studio, l'exemple, le benchmark et le suivi. Aucun push.
 interface. Le commit suivant intègre les contrôles et les sauvegardes
 Studio, les tests et la documentation.
 
-## Reprise — Session 6
+## Session 6 — Objets PlantGL
 
-Connecter les objets PlantGL au stockage et au transport natif. Vérifier
-l'affichage, la durée de vie après remplacement et l'aller-retour des
-objets avec le compagnon du document.
+- `LPY_PARAMETER` accepte les handles `Appearance`, `Curve2D`, `Function`
+  et `Geometry`, avec une valeur par défaut vide et typée. Le moteur copie
+  les objets entrants et renvoie des copies via les bindings. Les valeurs
+  émises gardent leurs ressources en vie. Un rendu déjà publié conserve
+  ses objets après remplacement du paramètre ou destruction du moteur.
+- Les mises à jour graphiques réutilisent la transaction, la garde d'exécution
+  et les leases des scalaires. La bibliothèque du modèle n'a pas besoin de
+  lier PlantGL. Elle retient ses objets via l'ABI natif et la courbe source
+  d'une fonction est quantifiée à l'application côté hôte. Les productions
+  ne passent pas par Python pour évaluer la fonction.
+- Studio liste les slots déclarés dans le panneau des paramètres et s'appuie
+  sur les éditeurs PlantGL disponibles pour les matériaux, courbes, fonctions
+  et patchs NURBS. L'import JSON accepte les autres géométries compatibles
+  et les textures. Les modifications et l'effacement s'appliquent au moteur
+  sans recompilation. Un dialogue ouvert avant un changement d'onglet ne
+  peut pas publier dans le document suivant.
+- Le compagnon conserve les objets nommés dans les catégories
+  `LsystemParameters`, sous la forme `NativeGraphic`. Les chemins relatifs
+  d'images sont résolus depuis le fichier qui les contient. Enregistrer sous
+  préserve ces références. `load_cpp_model()` charge le même fichier hors
+  Studio. Les palettes indexées et `NurbsPatch3D` Python restent en dehors
+  des slots C++. Les géométries sans éditeur compatible s'importent en JSON.
+- Astra 6.3 High a implémenté le transport natif et les bindings.
+  Sol 6.2 High a réalisé le compagnon et ses tests. Un second Sol 6.2 High
+  a effectué la revue indépendante. La revue a reproduit la perte du rayon
+  d'une sphère avec la copie Python, l'impossibilité de réutiliser les objets
+  renvoyés par le binding et le coût d'un stride excessif pour une fonction.
+  L'intégration utilise la copie PlantGL, corrige l'extraction des objets
+  du binding et borne l'échantillonnage des courbes paramétriques.
+
+### Vérifications
+
+- CTest avec bindings 11/11 sous Python 3.12 et 3.14. CTest sans
+  bindings 9/9, dont le cas natif qui conserve une scène après remplacement
+  du matériau et destruction du moteur.
+- Les deux suites complètes passent à 845 tests (337 avertissements),
+  avec le test historique `test/test_ui.py` exclu comme en CI. Les 24 tests
+  dédiés passent également en isolation sous Python 3.12. Ils couvrent
+  le transport et la propriété des objets, la réinjection des snapshots,
+  le calcul de fonction, le rendu et l'aller-retour JSON. Un compteur
+  vérifie l'absence de recompilation après une édition graphique.
+- Sur macOS, la visionneuse OpenGL externe de Studio produit deux PNG de
+  605 × 290 pixels distincts avant et après modification du matériau.
+  Les parcours d'édition et de sauvegarde sont aussi testés sous Qt hors
+  écran. Les éditeurs OpenGL de chaque plugin, Windows et Linux
+  n'ont pas fait l'objet d'une validation interactive.
+
+### Commits locaux
+
+`04bd4d8` ajoute le format JSON et `26afa70` le transport natif.
+Le commit d'intégration ajoute Studio, l'exemple et la documentation.
+
+## Reprise — Session 7
+
+Consolider les parcours Python et C++, leur coexistence dans Studio et les
+chargements hors interface. Mesurer les régressions et documenter l'ajout
+d'un backend tiers.
 
 ### Environnement de validation
 
-Les builds de la session 3 se trouvent dans `/private/tmp/lpy-s3-312`,
-`/private/tmp/lpy-s3-314` et `/private/tmp/lpy-s3-OFF`. Pour reproduire la
+Les builds de la session 6 se trouvent dans `/private/tmp/lpy-s6-312`,
+`/private/tmp/lpy-s6-314` et `/private/tmp/lpy-s6-OFF`. Pour reproduire la
 validation avec bindings sur cet hôte, choisir la variante 312 ou 314 :
 
 ```sh
@@ -423,7 +477,7 @@ export PATH="$CONDA_PREFIX/bin:$HOME/Develop/miniforge3/envs/plantgl-devel/bin:$
 export SDKROOT="$HOME/Develop/SDK/MacOSX14.5.sdk"
 export CXX=/usr/bin/c++
 export QT_QPA_PLATFORM=offscreen
-build_dir="/private/tmp/lpy-s3-$variant"
+build_dir="/private/tmp/lpy-s6-$variant"
 cmake --build "$build_dir" --parallel 4
 ctest -j4 --test-dir "$build_dir" --output-on-failure --no-tests=error
 export LPY_TEST_BUILD_DIR="$build_dir"

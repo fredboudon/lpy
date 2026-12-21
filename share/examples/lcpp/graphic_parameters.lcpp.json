@@ -1,0 +1,53 @@
+{
+    "schema": "lpy",
+    "version": "1.0",
+    "parameters": [
+        {
+            "name": "Growth",
+            "enabled": true,
+            "scalars": [],
+            "items": [
+                {
+                    "type": "NativeGraphic",
+                    "name": "growth",
+                    "kind": "function",
+                    "value": {
+                        "type": "Polyline2D",
+                        "pointList": {"type": "Point2Array", "data": [[0.0, 1.0], [1.0, 3.0]]}
+                    }
+                }
+            ]
+        },
+        {
+            "name": "Appearance and form",
+            "enabled": true,
+            "scalars": [],
+            "items": [
+                {
+                    "type": "NativeGraphic",
+                    "name": "paint",
+                    "kind": "appearance",
+                    "value": {"type": "Material", "ambient": [24, 123, 61], "diffuse": 1.0}
+                },
+                {
+                    "type": "NativeGraphic",
+                    "name": "profile",
+                    "kind": "curve2d",
+                    "value": {
+                        "type": "Polyline2D",
+                        "pointList": {
+                            "type": "Point2Array",
+                            "data": [[1.0, 0.0], [0.0, 0.6], [-1.0, 0.0], [0.0, -0.6], [1.0, 0.0]]
+                        }
+                    }
+                },
+                {
+                    "type": "NativeGraphic",
+                    "name": "leaf",
+                    "kind": "geometry",
+                    "value": {"type": "Sphere", "radius": 0.25}
+                }
+            ]
+        }
+    ]
+}

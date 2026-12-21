@@ -60,7 +60,7 @@ Run or rewind the model to populate Studio's scalar table. You can edit the
 values after a successful load. Names and types come from the C++ declarations.
 The JSON categories group the rows, and numeric bounds constrain edits. The
 category's ``enabled`` field is preserved as presentation metadata. The
-companion uses the existing L-Py JSON schema for scalars. It accepts boolean,
+companion uses the existing L-Py JSON schema. The scalar table accepts boolean,
 integer, finite real and text values. Use decimal or exponent notation such as
 ``2.0`` for a real parameter.
 
@@ -108,6 +108,55 @@ the overrides before the engine builds its axiom and rules. Pass
     system = load_cpp_model("forest.lcpp")
     print(system.runtimeParameterValues())
     tree = system.derive()
+
+.. _cpp_graphic_parameters:
+
+Graphical parameters for C++ models
+===================================
+
+A C++ model declares a named graphical slot with ``LPY_PARAMETER``.
+Use an empty handle as the compiled default.
+
+.. code-block:: cpp
+
+    LPY_PARAMETER(lpy::model::Appearance, paint, lpy::model::Appearance{});
+    LPY_PARAMETER(lpy::model::Geometry, leaf, lpy::model::Geometry{});
+
+A model can test whether a slot is set with ``if (paint)``. In an
+interpretation rule, ``SetColor(paint)`` selects an appearance and
+``@g(leaf)`` draws a geometry at the turtle's location. Use
+``SetContour(profile)`` for a ``lpy::model::Curve2D`` and evaluate a
+``lpy::model::Function`` with ``growth(x)``. A function is supplied as
+its source 2D curve and quantised when applied to the model.
+
+In the Scalar Parameters dock, Studio lists the declared graphical slots after a
+successful Run or Rewind. Choose a slot to edit a material, curve,
+function or NURBS patch using the available PlantGL editors. Import JSON
+can fill or replace any supported slot with a standalone PlantGL JSON
+object. Clear leaves the slot unset. These changes apply at the next
+operation on the existing engine, without recompilation.
+
+Graphical values are stored under the category's ``items`` in the same
+companion file as the scalars. Each entry has a name, a native kind and a
+PlantGL JSON value. Use ``null`` for an explicitly empty slot.
+
+.. code-block:: json
+
+    {
+      "type": "NativeGraphic",
+      "name": "paint",
+      "kind": "appearance",
+      "value": {"type": "Material", "ambient": [24, 123, 61], "diffuse": 1.0}
+    }
+
+The kinds are ``appearance``, ``curve2d``, ``function`` and
+``geometry``. Relative image paths are resolved against the file containing
+the PlantGL object. Named appearances include materials and textures.
+Indexed turtle palettes remain part of the Python parameter format.
+
+Open ``share/examples/lcpp/graphic_parameters.lcpp`` with its companion
+for a model that uses all four kinds. The same document runs outside
+Studio with ``load_cpp_model()``.
 
 Parallel C++ production
 =======================

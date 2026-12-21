@@ -174,6 +174,33 @@ for Studio editing and serialization. The new scalar transport uses the model's 
 view ABI, and independent DLLs never exchange ownership of STL values.
 Native C++ consumers must rebuild against the updated class layouts.
 
+### Graphical runtime parameters
+
+The declared types `lpy::model::Appearance`, `Curve2D`, `Function` and
+`Geometry` are owning handles. Give each slot an empty handle as its C++
+default and test an optional handle before evaluating or emitting it.
+`Function` uses a 2D source curve that increases in x. The host quantises the
+curve once when applying a value. A model evaluates it via `function(x)`.
+A `Curve2D` provides `getPointAt(t)` in its knot domain.
+
+The C++ host uses `core::RuntimeGraphic` to exchange a kind and a PlantGL
+scene object. The Python binding exchanges PlantGL objects and `None`.
+For a function the host exposes the source curve. Graphical values take
+part in the same execution guard, lease and batch validation as scalars.
+The generated library sees the POD object view and uses native retain and
+release callbacks. Function and curve evaluation call host C++ code. They
+require no Python invocation, PlantGL headers or extra link flags in the
+compiled model.
+
+The host copies incoming mutable PlantGL objects when preparing an update.
+Getters and turtle output remain independent of slots so that changing an
+exported object or replacing a slot leaves the previous geometry and
+appearance intact. Typed modules may retain old handles and their native
+records keep the compiled library alive through destruction. The JSON
+companion stores named values, including the source curve for a function
+and a null entry for an explicitly unset slot. See
+[the graphical parameter workflow](user/integration.rst#cpp-graphic-parameters).
+
 ### Optional `SystemExecution` overrides
 
 - `clearBackendState()` for host resources after the shared derivation,

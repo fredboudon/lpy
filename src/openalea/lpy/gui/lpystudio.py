@@ -32,6 +32,7 @@ from .studio_backend import StudioCapability
 from .studio_compilation import StudioCompilation
 from .killsimulationdialog import KillSimulationDialog
 from .objectpanel import ObjectPanelManager
+from .runtimeobjecteditor import RuntimeObjectEditor
 
 try:
     import matplotlib
@@ -106,6 +107,8 @@ class LPyWindow(QMainWindow, lsmw.Ui_MainWindow, ComputationTaskManager) :
 
         self.withinterpreter = withinterpreter
         self.setupUi(self)
+        self.runtimeObjectEditor = RuntimeObjectEditor(self.scalarDock.widget())
+        self.scalarDock.widget().layout().addWidget(self.runtimeObjectEditor, 1, 0)
         self.editToolBar.hide()
         lpydock.initDocks(self)
 
@@ -233,6 +236,8 @@ class LPyWindow(QMainWindow, lsmw.Ui_MainWindow, ComputationTaskManager) :
         self.materialed.valueChanged.connect(self.projectEdited) 
         self.scalarEditor.valueChanged.connect(self.scalarEditorChanged)
         self.scalarEditor.itemValueChanged.connect(self.runtimeScalarChanged)
+        self.runtimeObjectEditor.valueChanged.connect(self.runtimeObjectChanged)
+        self.runtimeObjectEditor.editRejected.connect(lambda message: self.statusBar().showMessage(message, 6000))
         self.scalarEditor.editRejected.connect(lambda message: self.statusBar().showMessage(message, 6000))
         self.actionPrint.triggered.connect(self.printCode) 
         self.actionView3D.setEnabled(self.use_own_view3D)
@@ -724,6 +729,11 @@ class LPyWindow(QMainWindow, lsmw.Ui_MainWindow, ComputationTaskManager) :
         simulation = self.currentSimulation()
         if self.textEditionWatch and StudioCapability.RUNTIME_PARAMETERS in simulation.backend.capabilities:
             simulation.editRuntimeParameter(scalar)
+
+    def runtimeObjectChanged(self, name, value):
+        simulation = self.currentSimulation()
+        if self.textEditionWatch and StudioCapability.RUNTIME_PARAMETERS in simulation.backend.capabilities:
+            simulation.editRuntimeObject(name, value)
 
     def projectParameterEdited(self,primitiveChanged=False):
         simulation = self.currentSimulation()

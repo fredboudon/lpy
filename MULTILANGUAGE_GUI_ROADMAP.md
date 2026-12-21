@@ -41,7 +41,9 @@ restent des critères de validation à chaque étape.
   lien avec le document C++ repose sur un compagnon `<source>.json` qui
   réutilise les catégories et le schéma de `LsystemParameters`. Les widgets
   éditent les valeurs scalaires à chaud. Le même fichier s'applique hors Studio
-  avec `load_cpp_model`. Les objets graphiques relèvent de la session 6.
+  avec `load_cpp_model`. Les catégories regroupent aussi les apparences,
+  courbes 2D, fonctions quantifiées et géométries PlantGL nommées pour les
+  slots graphiques C++.
 - **Concurrence**. L'interface et les documents Qt restent sur le thread GUI.
   Une tâche de compilation reçoit désormais un instantané de source, de chemin,
   de génération et de l’environnement du compilateur. Les valeurs scalaires
@@ -65,7 +67,7 @@ restent des critères de validation à chaque étape.
 | 3 — Interaction et compilation ✓ | Définir les contrôles compatibles pour les deux moteurs, isoler la compilation, transmettre les diagnostics vers Qt, sécuriser la publication et l'annulation. | Session 2. Tester la réactivité pendant une compilation, l'invalidation par édition ou fermeture, l'annulation et le maintien du dernier résultat valide après un échec. |
 | 4 — Paramètres C++ à chaud ✓ | Définir un contrat natif d'application et de lecture des paramètres. Vérifier l'ownership des valeurs et les points sûrs de mise à jour. | Validé : deux suites pytest complètes (791/791 chacune), CTest avec Python 3.12, 3.14 et sans bindings ; exemple avec changement scalaire sans recompilation ni callback Python et mesures de performance consignées dans le suivi. |
 | 5 — Contrôles et JSON ✓ | Réutiliser les scalaires, catégories et schémas de `LsystemParameters`. Définir le chargement et l'enregistrement des paramètres du document C++. | Session 4. Tester valeurs par défaut, types, aller-retour JSON, diagnostics et utilisation identique hors GUI. |
-| 6 — Objets graphiques | Connecter matériaux, courbes, fonctions et objets PlantGL au stockage et au transport natif. | Sessions 4 et 5. Vérifier rendu, durée de vie après remplacement et aller-retour des objets. |
+| 6 — Objets graphiques ✓ | Connecter matériaux, courbes, fonctions et objets PlantGL au stockage et au transport natif. | Sessions 4 et 5. Vérifier rendu, durée de vie après remplacement et aller-retour des objets. |
 | 7 — Consolidation | Étendre les tests d'intégration, mesurer les régressions et documenter l'ajout d'un backend tiers. | Sessions 1 à 6. Tester les workflows des deux langages, la coexistence des onglets et la dérivation hors GUI. |
 
 ## Références

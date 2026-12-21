@@ -244,6 +244,12 @@ def _default_scalar(name, description):
     return scalar_type(name, value)
 
 
+def _copy_graphic(value):
+    # SceneObject.deepcopy() preserves fields that the Python copy protocol
+    # can omit on objects such as Sphere.
+    return None if value is None else value.deepcopy()
+
+
 def parameters_from_runtime(metadata, existing=None):
     """Snapshot current native values, keeping existing categories and presentation metadata."""
     validate_parameters(metadata, existing)
@@ -263,14 +269,14 @@ def parameters_from_runtime(metadata, existing=None):
                 refreshed.add_scalar(update)
             for name, (slot, _) in category.items.items():
                 description = remaining.pop(name)
-                value = copy.deepcopy(description["value"])
+                value = _copy_graphic(description["value"])
                 slot.validate(value)
                 refreshed.add_item(slot, value)
     for name, description in remaining.items():
         kind = description["type"]
         if kind in _GRAPHIC_TYPES:
             set_graphic_parameter(parameters, parameters.default_category_name,
-                                  name, kind, copy.deepcopy(description["value"]))
+                                  name, kind, _copy_graphic(description["value"]))
         else:
             scalar = _default_scalar(name, description)
             scalar.category = parameters.default_category_name

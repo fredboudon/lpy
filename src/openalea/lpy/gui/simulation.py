@@ -15,7 +15,8 @@ from typing import Callable, Optional
 from .lpystudiodebugger import AbortDebugger
 from openalea.lpy.lsysparameters.scalar import *
 from openalea.lpy.lsysparameters.native import (
-    parameter_overrides, parameters_from_runtime, read_parameters, sidecar_path, write_parameters,
+    graphic_parameters, parameter_overrides, parameters_from_runtime, read_parameters,
+    set_graphic_parameter, sidecar_path, write_parameters,
 )
 import cProfile as profiling
 from .lpyprofiling import *
@@ -618,6 +619,7 @@ class LpySimulation (AbstractSimulation):
             panel.setInfo(panelinfo)
             panel.setObjects(objects)
         self.lpywidget.scalarEditor.setRuntimeMode(False)
+        self.lpywidget.runtimeObjectEditor.setParameters({})
         self.lpywidget.scalarEditor.setScalars(self.scalars)
         if not self.lpywidget.interpreter is None:
             self.lpywidget.interpreter.locals['lstring'] = self.tree
@@ -1253,9 +1255,10 @@ class CppSimulation(AbstractSimulation):
         explicit = parameter_overrides(configured).keys() | self.parameterEdits.keys()
         parameters = parameters_from_runtime(self.lsystem.runtimeParameters(), configured)
         for category in parameters.categories.values():
-            for name in tuple(category.scalars):
-                if name not in explicit:
-                    del category.scalars[name]
+            for values in (category.scalars, category.items):
+                for name in tuple(values):
+                    if name not in explicit:
+                        del values[name]
         return parameters
 
     def saveRecovery(self, filename):
@@ -1318,6 +1321,7 @@ class CppSimulation(AbstractSimulation):
     def showRuntimeParameters(self):
         parameters = self.runtimeParameters
         self.lpywidget.scalarEditor.setScalars(parameters.get_scalar_list() if parameters is not None else [])
+        self.lpywidget.runtimeObjectEditor.setParameters(graphic_parameters(parameters))
 
     def textEdited(self):
         super().textEdited()
@@ -1326,7 +1330,9 @@ class CppSimulation(AbstractSimulation):
     def updateParameterEditor(self, idle):
         has_values = self.runtimeParameters is not None and bool(self.runtimeParameters.get_scalars())
         current_schema = self.parameterGeneration == self.documentGeneration
-        self.lpywidget.scalarEditor.setEnabled(idle and has_values and current_schema and not self.readonly)
+        editable = idle and current_schema and not self.readonly
+        self.lpywidget.scalarEditor.setEnabled(editable and has_values)
+        self.lpywidget.runtimeObjectEditor.setEnabled(editable)
 
     def editRuntimeParameter(self, scalar):
         old_value = self.lsystem.runtimeParameter(scalar.name)
@@ -1351,19 +1357,39 @@ class CppSimulation(AbstractSimulation):
             self.setEdited(True)
             self.lpywidget.projectParameterEdited()
 
+    def editRuntimeObject(self, name, value):
+        if self.readonly or self.lpywidget.isRunning() or self.parameterGeneration != self.documentGeneration:
+            return
+        editor = self.lpywidget.runtimeObjectEditor
+        category, kind, _ = editor.parameters[name]
+        try:
+            if self.parameterState(self.parameterRecovery or self.fname) != self.parameterFileState:
+                raise ValueError("The parameter companion changed on disk. Run the model to refresh the controls.")
+            self.lsystem.setRuntimeParameter(name, value)
+            current = self.lsystem.runtimeParameter(name)
+            set_graphic_parameter(self.runtimeParameters, category, name, kind, current)
+        except (OSError, RuntimeError, ValueError, TypeError) as error:
+            self.lpywidget.statusBar().showMessage(str(error), 6000)
+            return
+        self.parameterEdits[name] = current
+        editor.setParameters(graphic_parameters(self.runtimeParameters))
+        self.setEdited(True)
+        self.lpywidget.projectParameterEdited(True)
+
     def prepareExecution(self, artifact, same_artifact, resume):
         configured, state = self.configuredParameters(self.fname)
         same_parameters = state == self.parameterFileState
         # A changed companion starts a new execution so load-time expressions
         # and the starting tree see its overrides together.
         resume = resume and same_parameters
-        overrides = {}
-        if same_artifact and same_parameters:
-            overrides.update(self.lsystem.runtimeParameterValues())
-        overrides.update(parameter_overrides(configured))
-        overrides.update(self.parameterEdits)
         try:
-            model = self.lsystem if resume else artifact.load(overrides)
+            if resume:
+                model = self.lsystem
+            else:
+                overrides = self.lsystem.runtimeParameterValues() if same_artifact and same_parameters else {}
+                overrides.update(parameter_overrides(configured))
+                overrides.update(self.parameterEdits)
+                model = artifact.load(overrides)
             parameters = parameters_from_runtime(model.runtimeParameters(), configured)
         except (RuntimeError, ValueError, OverflowError, TypeError) as error:
             if configured is None:
