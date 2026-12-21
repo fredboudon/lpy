@@ -121,7 +121,11 @@ private:
     QLibrary library_;
     ReadRuntimeParameter readRuntimeParameter_ = nullptr;
     WriteRuntimeParameters writeRuntimeParameters_ = nullptr;
-    std::map<std::string, const void*> runtimeParameterSlots_;
+    struct ParameterSlot {
+        const void* address;
+        GraphicKind graphicKind;
+    };
+    std::map<std::string, ParameterSlot> runtimeParameterSlots_;
 };
 
 } // namespace lpy::cpp::detail

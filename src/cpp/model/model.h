@@ -11,6 +11,10 @@ using String = detail::LpyString;
 using Iterator = detail::LpyIterator;
 using Capture = detail::LpyCapture;
 using Captures = detail::LpyCaptures;
+using Appearance = detail::Graphic<GraphicKind::Appearance>;
+using Curve2D = detail::Graphic<GraphicKind::Curve2D>;
+using Function = detail::Graphic<GraphicKind::Function>;
+using Geometry = detail::Graphic<GraphicKind::Geometry>;
 
 } // namespace lpy::model
 

@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #include "compiled_model.h"
+#include "runtime_graphic.h"
 
 #include <QCryptographicHash>
 #include <QDir>
@@ -271,7 +272,7 @@ CompiledModel::CompiledModel(std::unique_ptr<QTemporaryDir> directory) : directo
             const std::string name(view.name);
             if (!view.validDefault)
                 throw std::invalid_argument("Invalid default for runtime parameter '" + name + "'");
-            if (!runtimeParameterSlots_.emplace(name, slot).second)
+            if (!runtimeParameterSlots_.emplace(name, ParameterSlot{slot, view.graphicKind}).second)
                 throw std::invalid_argument("Duplicate runtime parameter '" + name + "'");
         }
     } catch (...) {
@@ -281,7 +282,7 @@ CompiledModel::CompiledModel(std::unique_ptr<QTemporaryDir> directory) : directo
 }
 
 namespace {
-core::RuntimeParameterValue runtimeParameterValue(ScalarView view)
+core::RuntimeParameterValue runtimeParameterValue(ScalarView view, GraphicKind kind)
 {
     switch (view.kind) {
     case ScalarKind::Boolean: return view.boolean;
@@ -289,6 +290,9 @@ core::RuntimeParameterValue runtimeParameterValue(ScalarView view)
     case ScalarKind::Unsigned: return view.unsignedInteger;
     case ScalarKind::Real: return view.real;
     case ScalarKind::Text: return std::string(view.text, view.textSize);
+    case ScalarKind::Object:
+        return core::RuntimeGraphic{kind, view.object ? RuntimeGraphicData::get(*view.object).object->deepcopy()
+                                                     : PGL::SceneObjectPtr{}};
     default: throw std::runtime_error("Invalid type in runtime parameter descriptor");
     }
 }
@@ -301,7 +305,8 @@ std::vector<core::RuntimeParameterInfo> CompiledModel::runtimeParameters() const
     RuntimeParameterView view{};
     const void* slot = nullptr;
     while ((slot = readRuntimeParameter_(slot, &view))) {
-        parameters.push_back({view.name, runtimeParameterValue(view.defaultValue), runtimeParameterValue(view.value)});
+        parameters.push_back({view.name, runtimeParameterValue(view.defaultValue, view.graphicKind),
+                              runtimeParameterValue(view.value, view.graphicKind)});
     }
     return parameters;
 }
@@ -310,6 +315,7 @@ void CompiledModel::setRuntimeParameters(const core::RuntimeParameterValues& val
 {
     if (values.empty()) return;
     std::vector<RuntimeParameterUpdate> updates;
+    std::vector<ObjectValue> graphics;
     std::vector<const std::string*> names;
     updates.reserve(values.size());
     names.reserve(values.size());
@@ -317,8 +323,26 @@ void CompiledModel::setRuntimeParameters(const core::RuntimeParameterValues& val
         const auto slot = runtimeParameterSlots_.find(name);
         if (slot == runtimeParameterSlots_.end())
             throw std::invalid_argument("Unknown runtime parameter '" + name + "'");
-        updates.push_back({slot->second, std::visit([](const auto& scalar) {
-            return scalarViewOf(scalar);
+        updates.push_back({slot->second.address, std::visit([&, &parameterName = name](const auto& scalar) {
+            if constexpr (std::is_same_v<std::decay_t<decltype(scalar)>, core::RuntimeGraphic>) {
+                const auto kind = slot->second.graphicKind;
+                if (kind == GraphicKind::None || (scalar.kind != GraphicKind::None && scalar.kind != kind))
+                    throw std::invalid_argument("Invalid graphical type for runtime parameter '" + parameterName + "'");
+                ScalarView view;
+                view.kind = ScalarKind::Object;
+                view.object = nullptr;
+                if (scalar.object) {
+                    try {
+                        graphics.push_back(RuntimeGraphicData::create(kind, scalar));
+                    } catch (const std::invalid_argument& error) {
+                        throw std::invalid_argument("Invalid runtime parameter '" + parameterName + "': " + error.what());
+                    }
+                    view.object = graphics.back().view();
+                }
+                return view;
+            } else {
+                return scalarViewOf(scalar);
+            }
         }, value)});
         names.push_back(&name);
     }

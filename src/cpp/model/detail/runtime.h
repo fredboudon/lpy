@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #pragma once
 
+#include "../graphic_kind.h"
 #include <algorithm>
 #include <any>
 #include <array>
@@ -54,6 +55,45 @@ Result lpy_directive_integer(Value value) {
 }
 
 
+// Graphical values only own a reference to a host snapshot. No PlantGL
+// headers, linked symbols or C++ library types cross the model boundary.
+template<GraphicKind Kind>
+class Graphic {
+public:
+    static constexpr GraphicKind kind = Kind;
+    Graphic() = default;
+    explicit Graphic(ScalarView source) {
+        if (source.kind != ScalarKind::Object ||
+            (source.object && (!source.object->graphic || source.object->graphic->kind != Kind)))
+            throw std::invalid_argument("Incompatible graphical parameter");
+        if (source.object) owner_.emplace(ObjectValue::share(*source.object));
+    }
+    const ObjectView* view() const noexcept { return owner_ ? owner_->view() : nullptr; }
+    explicit operator bool() const noexcept { return view() != nullptr; }
+
+    double operator()(double x) const {
+        static_assert(Kind == GraphicKind::Function, "Only a Function can be evaluated");
+        return sample(x)[0];
+    }
+    std::array<double, 2> getPointAt(double t) const {
+        static_assert(Kind == GraphicKind::Curve2D, "getPointAt requires a Curve2D");
+        return sample(t);
+    }
+
+private:
+    std::array<double, 2> sample(double x) const {
+        std::array<double, 2> result{};
+        const auto* object = view();
+        if (!object || !object->graphic->sample(object->value, x, result.data()))
+            throw std::out_of_range("Cannot sample graphical parameter");
+        return result;
+    }
+    std::optional<ObjectValue> owner_;
+};
+
+template<class T> inline constexpr GraphicKind graphicKind = GraphicKind::None;
+template<GraphicKind Kind> inline constexpr GraphicKind graphicKind<Graphic<Kind>> = Kind;
+
 class LpyCapture;
 
 template<class T> inline constexpr char lpy_object_type = 0;
@@ -101,11 +141,16 @@ public:
     template<class T, class Value = std::decay_t<T>, std::enable_if_t<
         (std::is_class_v<Value> || std::is_enum_v<Value>) && !std::is_convertible_v<T, std::string_view> &&
         !std::is_same_v<Value, LpyCapture> && !std::is_same_v<Value, LpyScalar> &&
-        !std::is_same_v<Value, ScalarView> && !std::is_same_v<Value, ObjectValue>, int> = 0>
+        !std::is_same_v<Value, ScalarView> && !std::is_same_v<Value, ObjectValue> &&
+        graphicKind<Value> == GraphicKind::None, int> = 0>
     LpyScalar(T&& value) : value_(ownObject<Value>(std::forward<T>(value))) {}
+    template<GraphicKind Kind>
+    LpyScalar(const Graphic<Kind>& value) : LpyScalar(scalarViewOf(value)) {}
 
-    template<class T> const T& as() const {
-        if constexpr (std::is_same_v<T, bool> || std::is_same_v<T, std::int64_t> ||
+    template<class T> decltype(auto) as() const {
+        if constexpr (graphicKind<T> != GraphicKind::None) {
+            return T(value_.view());
+        } else if constexpr (std::is_same_v<T, bool> || std::is_same_v<T, std::int64_t> ||
                       std::is_same_v<T, std::uint64_t> || std::is_same_v<T, double> ||
                       std::is_same_v<T, std::string>) {
             return value_.get<T>();
@@ -359,7 +404,7 @@ public:
     const List& items() const { return std::get<List>(value_); }
     const Keywords& keywords() const { return std::get<Keywords>(value_); }
     const LpyScalar& scalar() const { return std::get<LpyScalar>(value_); }
-    template<class T> const T& as() const { return scalar().as<T>(); }
+    template<class T> decltype(auto) as() const { return scalar().as<T>(); }
     const std::string& text() const { return scalar().text(); }
     const LpyModule& module() const { return std::get<LpyModule>(value_); }
     std::size_t position() const { return std::get<LpyIterator>(value_).position(); }
@@ -433,7 +478,7 @@ FieldView lpy_read_field(const void* address) {
     const auto& value = std::launder(static_cast<const Params*>(address))->*Field;
     using T = std::decay_t<decltype(value)>;
     FieldView field{};
-    if constexpr (std::is_arithmetic_v<T> || std::is_same_v<T, std::string>) {
+    if constexpr (std::is_arithmetic_v<T> || std::is_same_v<T, std::string> || graphicKind<T> != GraphicKind::None) {
         field.scalar = scalarViewOf(value);
     } else {
         field.address = &value;

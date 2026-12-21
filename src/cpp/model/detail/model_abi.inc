@@ -21,6 +21,7 @@ LPY_MODEL_ABI(
         ScalarView defaultValue;
         ScalarView value;
         bool validDefault;
+        GraphicKind graphicKind = GraphicKind::None;
     };
 
     struct RuntimeParameterUpdate {

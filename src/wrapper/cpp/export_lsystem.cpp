@@ -49,7 +49,12 @@ core::RuntimeParameterValue native_runtime_parameter(PyObject* value)
     }
     if (PyFloat_Check(value)) return PyFloat_AS_DOUBLE(value);
     if (PyUnicode_Check(value)) return runtime_parameter_text(value);
-    python_error(PyExc_TypeError, "runtime parameter values must be bool, int, float or str");
+    if (value == Py_None) return core::RuntimeGraphic{};
+    // Both concrete Python constructors and exported SceneObjectPtr snapshots
+    // expose the base class reference, but use different smart-pointer holders.
+    const bp::extract<PGL::SceneObject&> graphic(value);
+    if (graphic.check()) return core::RuntimeGraphic{GraphicKind::None, &graphic()};
+    python_error(PyExc_TypeError, "runtime parameter values must be bool, int, float, str, PlantGL objects or None");
     return false;
 }
 
@@ -78,6 +83,8 @@ bp::object python_runtime_parameter(const core::RuntimeParameterValue& value)
     return std::visit([](const auto& scalar) -> bp::object {
         if constexpr (std::is_same_v<std::decay_t<decltype(scalar)>, std::string>)
             return runtime_parameter_string(scalar);
+        else if constexpr (std::is_same_v<std::decay_t<decltype(scalar)>, core::RuntimeGraphic>)
+            return scalar.object ? bp::object(scalar.object) : bp::object();
         else
             return bp::object(scalar);
     }, value);
@@ -91,6 +98,15 @@ const char* runtime_parameter_type(const core::RuntimeParameterValue& value)
         else if constexpr (std::is_same_v<Type, std::int64_t>) return "signed";
         else if constexpr (std::is_same_v<Type, std::uint64_t>) return "unsigned";
         else if constexpr (std::is_same_v<Type, double>) return "real";
+        else if constexpr (std::is_same_v<Type, core::RuntimeGraphic>) {
+            switch (scalar.kind) {
+            case GraphicKind::Appearance: return "appearance";
+            case GraphicKind::Curve2D: return "curve2d";
+            case GraphicKind::Function: return "function";
+            case GraphicKind::Geometry: return "geometry";
+            default: throw std::logic_error("Unknown graphical runtime parameter");
+            }
+        }
         else return "text";
     }, value);
 }

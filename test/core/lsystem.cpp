@@ -5,6 +5,10 @@
 #include "core/parsing/lpy_parser.h"
 #include "core/render/plot.h"
 #include "core/render/text.h"
+#include <plantgl/scenegraph/appearance/material.h>
+#include <plantgl/scenegraph/geometry/sphere.h>
+#include <plantgl/scenegraph/scene/shape.h>
+#include <plantgl/scenegraph/transformation/scaled.h>
 
 #include <atomic>
 #include <cassert>
@@ -164,6 +168,47 @@ NativeParameterInput(value):
     system->clearDebugger();
     setIncrement(11);
     assert(value(system->derive(1)[0]) == 14);
+}
+
+void render_native_graphical_parameters()
+{
+    using lpy::core::RuntimeGraphic;
+    using lpy::GraphicKind;
+    AxialTree retained;
+    PGL::ScenePtr scene;
+    const PGL::Color3 color(12, 34, 56);
+    {
+        lpy::cpp::Compilation job(R"lcpp(
+LPY_PARAMETER(lpy::model::Appearance, paint, lpy::model::Appearance{});
+LPY_PARAMETER(lpy::model::Geometry, mesh, lpy::model::Geometry{});
+module Drawable
+Axiom: Drawable
+interpretation:
+Drawable --> SetColor(paint) @g(mesh)
+)lcpp", "native_graphics.lcpp");
+        job.compile();
+        PGL::SpherePtr sphere(new PGL::Sphere(2));
+        auto system = job.load({{"paint", RuntimeGraphic{GraphicKind::Appearance, new PGL::Material(color)}},
+                                {"mesh", RuntimeGraphic{GraphicKind::Geometry, sphere.get()}}});
+        sphere->getRadius() = 3;
+        const auto snapshot = std::get<RuntimeGraphic>(system->runtimeParameter("mesh"));
+        assert(dynamic_cast<PGL::Sphere*>(snapshot.object.get())->getRadius() == 2);
+        retained = system->interpret(system->getAxiom());
+        scene = system->sceneInterpretation(system->getAxiom());
+        system->setRuntimeParameters({{"paint", RuntimeGraphic{}},
+                                      {"mesh", RuntimeGraphic{GraphicKind::Geometry, new PGL::Sphere(4)}}});
+        system->clear();
+    }
+    Lsystem reader;
+    for (const auto& rendered : {scene, reader.sceneInterpretation(retained)}) {
+        assert(rendered->size() == 1);
+        auto shape = dynamic_pointer_cast<PGL::Shape>(rendered->getAt(0));
+        assert(dynamic_pointer_cast<PGL::Material>(shape->getAppearance())->getAmbient() == color);
+        auto geometry = shape->getGeometry();
+        if (auto scaled = dynamic_pointer_cast<PGL::Scaled>(geometry)) geometry = scaled->getGeometry();
+        auto sphere = dynamic_pointer_cast<PGL::Sphere>(geometry);
+        assert(sphere && sphere->getRadius() == 2);
+    }
 }
 
 void load_registered_model()
@@ -711,6 +756,7 @@ int main()
     load_registered_model();
     compile_on_worker_and_load_on_host();
     update_native_runtime_parameters();
+    render_native_graphical_parameters();
     derive_with_polymorphic_core();
     run_with_a_minimal_backend();
     apply_shared_module_declarations();

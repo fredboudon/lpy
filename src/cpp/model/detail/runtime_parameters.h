@@ -31,7 +31,9 @@ struct RuntimeParameterSlotBase {
 template<class T>
 T runtimeParameterValue(ScalarView value)
 {
-    if constexpr (std::is_same_v<T, bool>) {
+    if constexpr (graphicKind<T> != GraphicKind::None) {
+        return T(value);
+    } else if constexpr (std::is_same_v<T, bool>) {
         if (value.kind == ScalarKind::Boolean) return value.boolean;
     } else if constexpr (std::is_integral_v<T>) {
         if (value.kind == ScalarKind::Signed) return lpy_directive_integer<T>(value.signedInteger);
@@ -49,7 +51,9 @@ template<class T, class Source>
 T runtimeParameterDefault(Source&& source)
 {
     using Value = std::decay_t<Source>;
-    if constexpr (std::is_same_v<T, std::string> && std::is_same_v<Value, std::nullptr_t>) {
+    if constexpr (graphicKind<T> != GraphicKind::None && std::is_same_v<T, Value>) {
+        if (!source) return T{};
+    } else if constexpr (std::is_same_v<T, std::string> && std::is_same_v<Value, std::nullptr_t>) {
         throw std::invalid_argument("Null runtime parameter string default");
     } else if constexpr (std::is_same_v<T, std::string> && std::is_constructible_v<T, Source>) {
         if constexpr (std::is_pointer_v<Value>) {
@@ -72,8 +76,9 @@ template<class T>
 class RuntimeParameterSlot final : public RuntimeParameterSlotBase {
     static_assert(std::is_same_v<T, std::remove_cv_t<T>> &&
                   ((std::is_integral_v<T> && sizeof(T) <= sizeof(std::uint64_t)) ||
-                   std::is_same_v<T, float> || std::is_same_v<T, double> || std::is_same_v<T, std::string>),
-                  "LPY_PARAMETER requires bool, an integer up to 64 bits, float, double, or std::string");
+                   std::is_same_v<T, float> || std::is_same_v<T, double> || std::is_same_v<T, std::string> ||
+                   graphicKind<T> != GraphicKind::None),
+                  "LPY_PARAMETER requires a supported scalar or graphical type");
 
 public:
     template<class Initializer>
@@ -90,7 +95,7 @@ public:
     const T& get() const noexcept { return value_; }
 
     RuntimeParameterView read() const noexcept override {
-        return {name, scalarViewOf(default_), scalarViewOf(value_), validDefault_};
+        return {name, scalarViewOf(default_), scalarViewOf(value_), validDefault_, graphicKind<T>};
     }
 
     void prepare(ScalarView value) override { pending_.emplace(runtimeParameterValue<T>(value)); }

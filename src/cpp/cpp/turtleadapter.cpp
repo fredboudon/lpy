@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #include "lsystem.h"
+#include "runtime_graphic.h"
 #include "../core/render/axialtree.h"
 #include "../core/render/text.h"
 #include "../core/render/plot.h"
@@ -57,6 +58,23 @@ protected:
                 return readVector<3>(source, result, checkOnly);
             } else if constexpr (std::is_same_v<T, TOOLS(Vector2)>) {
                 return readVector<2>(source, result, checkOnly);
+            } else if constexpr (std::is_same_v<T, PGL::GeometryPtr> || std::is_same_v<T, PGL::AppearancePtr> ||
+                                 std::is_same_v<T, PGL::Curve2DPtr> || std::is_same_v<T, PGL::LineicModelPtr> ||
+                                 std::is_same_v<T, PGL::QuantisedFunctionPtr>) {
+                if (source.scalar.kind != detail::ScalarKind::Object || !source.scalar.object ||
+                    !source.scalar.object->graphic) return false;
+                const auto& graphic = detail::RuntimeGraphicData::get(*source.scalar.object);
+                if constexpr (std::is_same_v<T, PGL::QuantisedFunctionPtr>) {
+                    if (!graphic.function) return false;
+                    if (!checkOnly) result = graphic.function;
+                } else {
+                    // A scene may escape to Python. Never hand it a mutable
+                    // reference into a parameter snapshot or an earlier tree.
+                    using Element = std::remove_pointer_t<decltype(result.get())>;
+                    if (graphic.function || !dynamic_cast<Element*>(graphic.object.get())) return false;
+                    if (!checkOnly) result = graphic.object->casted_deepcopy<Element>();
+                }
+                return true;
             } else {
                 return false;
             }

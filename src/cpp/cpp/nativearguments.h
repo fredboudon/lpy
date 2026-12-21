@@ -3,6 +3,7 @@
 
 #include "../core/module.h"
 #include "../core/parameterrecord.h"
+#include "../model/graphic_kind.h"
 #include <boost/iterator/iterator_facade.hpp>
 #include <algorithm>
 #include <any>
